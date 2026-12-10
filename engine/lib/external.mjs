@@ -254,8 +254,21 @@ export function runExternal(name, dir, opts = {}) {
   };
 }
 
-function runExternalOnce(name, dir, opts = {}) {
-  const a = ADAPTERS[name];
+// 退出码要能指向一种病，否则它只是把困惑往后推了一层。
+//
+// 这三种是实测撞过的：
+//   5    —— 系统拒绝了子进程（受限账户 / 受限运行环境）。**不是项目的错**，
+//           换命令、重装依赖、改配置都不会好。
+//   9009 —— cmd.exe 找不到这条命令（npx.cmd 不在 PATH，或者引号被 /s 剥掉后按空格切了）
+//   1 + 有 stderr —— 那是检查器自己报的，stderr 原样带出去就行
+function hintFor(status, stderr) {
+  if (stderr && String(stderr).trim()) return '';
+  if (status === 5) return '（退出码 5 = 系统拒绝启动这个子进程，常见于受限运行环境或受限账户；不是这个项目的问题）';
+  if (status === 9009) return '（9009 = cmd 找不到这条命令；检查 npx 是否在 PATH）';
+  return '';
+}
+
+function runExternalOnce(name, dir, opts = {}) {  const a = ADAPTERS[name];
   if (!a) return { ok: false, checker: name, reason: `不支持的检查器：${name}` };
 
   if (!fs.existsSync(dir)) {
@@ -298,7 +311,7 @@ function runExternalOnce(name, dir, opts = {}) {
       ].filter(Boolean).join(' ');
       return {
         ok: false, checker: name, via,
-        reason: `没有输出（退出码 ${e.status}；${why}）${stderr ? '：' + stderr.slice(0, 200) : ''}`,
+        reason: `没有输出（退出码 ${e.status}；${why}）${stderr ? '：' + stderr.slice(0, 200) : ''}${hintFor(e.status, stderr)}`,
       };
     }
   }
