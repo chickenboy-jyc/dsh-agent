@@ -584,6 +584,17 @@ ok('证据推导：有域没查成 → 不能算全绿',
   ok('真实形态：obj.test(...) 不判布尔', literalType('t.test(cfg, token)') === null,
     String(literalType('t.test(cfg, token)')));
 
+  // ④b 但**正则**上的 test 是语言规定，不是猜测 —— 这条上一轮为了消假阳性被整个删了，
+  // 结果把最真实的形态（线上那起 `_isSale7.test is not a function`）一起删掉了。
+  // 判据落在接收者上：只有接收者可证是正则才认。
+  ok('真实形态：正则字面量 .test() 判布尔（线上那起 TypeError 的形态）',
+    literalType("/满\\d+减/.test(q)") === 'boolean', String(literalType("/满\\d+减/.test(q)")));
+  ok('真实形态：new RegExp().test() 也判布尔',
+    literalType("new RegExp(re, 'g').test(s)") === 'boolean',
+    String(literalType("new RegExp(re, 'g').test(s)")));
+  ok('真实形态：普通对象 .test() 仍然不判（不能靠方法名猜）',
+    literalType('warehouse.test(item)') === null, String(literalType('warehouse.test(item)')));
+
   // ⑤ fetch 后 if (resp.ok) 算校验
   const { scan: scanForGuard } = await import(pathToFileURL(path.join(ENGINE_ROOT, 'lib', 'engine.mjs')).href);
   const os2 = await import('node:os');
@@ -599,6 +610,189 @@ ok('证据推导：有域没查成 → 不能算全绿',
   const r5 = await scanForGuard([f5], { only: ['no-guard'] });
   ok('真实形态：fetch 后 if (resp.ok) 不算"无校验"',
     (r5.findings || []).length === 0, JSON.stringify((r5.findings || []).map(f => f.line)));
+}
+
+// ---------- silent-catch：判据从"引用没引用 e"改成"失败有没有送出去" ----------
+//
+// 这条规则的第一版判据是"catch 块里有没有引用异常变量"。在真实项目上跑出 70 条，
+// 逐条核对后 68 条是**正确写法** —— 它们连 e 都没引用，但把失败送出去了。
+// 而同一批代码里有一处真危险（配置读失败当 {}，紧接着覆盖写回同一个文件），
+// 旧版只给了 medium，跟那 68 条混在一起，谁也看不见。
+//
+// 下面 9 个形态全部来自那个真实项目，一条也不是我编的片段。
+// 判据的核心不是"有没有引用 e"，是两件事：
+//   ① 失败有没有被送出去（日志 / 返回值 / 计数器 / 用户输出 / 重抛）
+//   ② 送不出去的时候，后果是哪一类 —— 静默 / 伪装 / 破坏
+{
+  const { scan: scanSC } = await import(pathToFileURL(path.join(ENGINE_ROOT, 'lib', 'engine.mjs')).href);
+  const os3 = await import('node:os');
+  const dirSC = fs.mkdtempSync(path.join(os3.tmpdir(), 'dsh-sc-'));
+  const fSC = path.join(dirSC, 'real-forms.js');
+
+  const L = [
+    '// ① 失败作为数据传出：不带异常变量，但带了 ok:false',
+    'export function parseFails(text) {',
+    '  try { return JSON.parse(text); }',
+    "  catch (err) { return { ok: false, reason: 'bad json' }; }",
+    '}',
+    '// ② 明确失败信号',
+    'export function tryRun(fn) {',
+    '  try { return fn(); } catch (err) { return false; }',
+    '}',
+    '// ③ 计量了',
+    'export function countBad(list) {',
+    '  let badLines = 0;',
+    '  for (const l of list) {',
+    '    try { JSON.parse(l); } catch (e) { badLines += 1; }',
+    '  }',
+    '  return badLines;',
+    '}',
+    '// ④ 已经写给用户了',
+    'export function sse(res, text) {',
+    "  try { return JSON.parse(text); } catch (e) { res.write('[data: error]'); }",
+    '}',
+    '// ⑤ 记了日志',
+    'export function logged(text) {',
+    "  try { return JSON.parse(text); } catch (e) { console.warn('parse failed'); }",
+    '}',
+    '// ⑥ 空块 + 注释声明意图（降级待核，不隐藏）',
+    'export function bestEffort(oldPath, newPath) {',
+    '  try { return fs.statSync(oldPath); } catch (err) {',
+    '    /* 尽力：解不掉就让下面的 rename 报真实原因 */',
+    '  }',
+    '  return fs.renameSync(oldPath, newPath);',
+    '}',
+    '// ⑦ 真危险：读配置失败当空，然后覆盖写回同一路径',
+    'export function patchConfig(f, patch) {',
+    '  let existing = {};',
+    '  try {',
+    "    if (fs.existsSync(f)) existing = JSON.parse(fs.readFileSync(f, 'utf8'));",
+    '  } catch (e) {',
+    '    existing = {};',
+    '  }',
+    '  fs.writeFileSync(f, JSON.stringify({ ...existing, ...patch }, null, 2));',
+    '}',
+    '// ⑧ 看着像⑦但不是：兜空的变量写去**另一个**文件',
+    'export function saveWithBackup(file, marker) {',
+    "  let backup = '';",
+    "  try { backup = fs.readFileSync(file + '.bak', 'utf8'); } catch (err) { backup = ''; }",
+    '  fs.writeFileSync(marker, JSON.stringify({ backup }));',
+    '}',
+    "// ⑨ 查询函数把失败兜成 null —— 调用方分不清'本来没有'和'读失败了'",
+    'export function findUser(id) {',
+    '  try { return db.get(id); } catch (e) { return null; }',
+    '}',
+  ];
+  fs.writeFileSync(fSC, L.join('\n'));
+
+  // 锚点取 catch 那一行本身（规则报的是 catch 关键字所在行）
+  const atSC = (needle) => {
+    const i = L.findIndex(s => s.includes(needle));
+    if (i < 0) throw new Error(`样本里找不到锚点：${needle}`);
+    return i + 1;
+  };
+
+  const resSC = await scanSC([fSC], { only: ['silent-catch'] });
+  const got = resSC.findings || [];
+  const sevAt = (ln) => (got.find(x => x.line === ln) || {}).severity;
+  const msgAt = (ln) => (got.find(x => x.line === ln) || {}).message || '';
+
+  const L1 = atSC('ok: false, reason'), L2 = atSC('catch (err) { return false; }'),
+        L3 = atSC('badLines += 1'), L4 = atSC('res.write('), L5 = atSC('console.warn('),
+        L6 = atSC('fs.statSync(oldPath)'), L7 = atSC('  } catch (e) {'),
+        L8 = atSC('catch (err) { backup'), L9 = atSC('catch (e) { return null; }');
+
+  // 前 5 条是"正确写法"，旧版全报 —— 这就是那 68 条噪音的最小复现
+  ok('silent-catch：失败作为数据传出（ok:false）不报', sevAt(L1) === undefined,
+    `L${L1} → ${sevAt(L1)}`);
+  ok('silent-catch：return false 是明确的失败信号，不报', sevAt(L2) === undefined,
+    `L${L2} → ${sevAt(L2)}`);
+  ok('silent-catch：计数器 +1 算留痕，不报', sevAt(L3) === undefined,
+    `L${L3} → ${sevAt(L3)}`);
+  ok('silent-catch：已经写给用户（res.write）不报', sevAt(L4) === undefined,
+    `L${L4} → ${sevAt(L4)}`);
+  ok('silent-catch：记了日志不报', sevAt(L5) === undefined,
+    `L${L5} → ${sevAt(L5)}`);
+
+  // 声明了意图的要降级但不能消失 —— "作者说他是故意的"和"它真的安全"是两件事
+  ok('silent-catch：注释声明刻意 → 降为 low 待核，不隐藏', sevAt(L6) === 'low',
+    `L${L6} → ${sevAt(L6)}`);
+
+  // 这条是全规则存在的原因：读失败当空 → 写回同一路径 = 数据丢失
+  ok('silent-catch：读失败当空、覆盖写回同一文件 → critical', sevAt(L7) === 'critical',
+    `L${L7} → ${sevAt(L7)}`);
+  ok('silent-catch：critical 要说清是"写回同一路径"',
+    /写回同一文件/.test(msgAt(L7)), msgAt(L7));
+
+  // 只差一个"写的是哪个文件"，就不能判 critical —— 实测 6 条 critical 里 5 条是这么假的
+  ok('silent-catch：兜空的值写去另一个文件 → 不许判 critical', sevAt(L8) !== 'critical',
+    `L${L8} → ${sevAt(L8)}`);
+
+  // 查询函数把失败兜成 null：调用方分不清"没有"和"读失败"
+  ok('silent-catch：查询函数里 return null → 伪装，high', sevAt(L9) === 'high',
+    `L${L9} → ${sevAt(L9)}`);
+  ok('silent-catch：伪装类要说清调用方分不清什么',
+    /分不清/.test(got.find(x => x.line === L9)?.why || ''), got.find(x => x.line === L9)?.why);
+
+  // 条数两头都盯：多报是噪音，少报是漏掉危险。
+  // 9 个形态里 5 个是正确写法（①~⑤），剩下 4 个各归一类，严重度也必须分开：
+  //   ⑥ 刻意静默 → low（待核）  ⑦ 数据丢失 → critical
+  //   ⑧ 兜空但没写回同一文件 → medium  ⑨ 查询兜 null → high
+  // 严重度塌成同一档就等于没分级 —— 旧版 70 条全是 high/medium 混在一起，看不出哪条要命。
+  const distSC = got.reduce((a, x) => (a[x.severity] = (a[x.severity] || 0) + 1, a), {});
+  ok('silent-catch：9 个形态只报 4 条，且严重度分四档不塌',
+    got.length === 4 && distSC.critical === 1 && distSC.high === 1
+      && distSC.medium === 1 && distSC.low === 1,
+    JSON.stringify(got.map(x => `L${x.line}/${x.severity}`)));
+}
+
+// ---------- 跳过的文件必须交出去（工具不许对自己静默）----------
+//
+// 自查时发现的：按"构建产物"跳过 486 个文件，这件事只烂在返回值里，
+// 报告上一个字都没有 —— 这台机器抓的正是"失败/遗漏不留痕"，而它对自己就这么干。
+//
+// 跳过本身是对的（压缩产物上的静态判断没有意义），但"跳了多少、为什么"必须能看见，
+// 否则读报告的人会把"没查"当成"没问题"。
+{
+  const { TOOLS } = await import('../tools/index.mjs');
+  const os4 = await import('node:os');
+  const d = fs.mkdtempSync(path.join(os4.tmpdir(), 'dsh-skip-'));
+  // 一个正常的空 catch（该被报）+ 一个压缩单行文件（该被跳过）
+  fs.writeFileSync(path.join(d, 'real.js'),
+    'export function f(){try{return g();}catch(e){}}\n');
+  fs.writeFileSync(path.join(d, 'bundle.js'),
+    'var a=1;' + 'function b(c){return c+1};'.repeat(30) + '\n');
+
+  const tool = TOOLS.find(t => t.id === 'scan_rules');
+  const r = await tool.run({ path: d, only: ['silent-catch'] });
+  ok('跳过：产物文件不参与结论（findings 只来自真源码）',
+    (r.data || []).length === 1 && /real\.js/.test(r.data[0].file || ''),
+    JSON.stringify((r.data || []).map(x => path.basename(x.file))));
+  ok('跳过：跳过数量与原因要交出来（不是悄悄少扫）',
+    r.meta && r.meta.skippedFiles === 1 && Object.keys(r.meta.skippedByReason || {}).length === 1,
+    JSON.stringify(r.meta && { n: r.meta.skippedFiles, why: r.meta.skippedByReason }));
+
+  // 体积上限：10MB 的 e2e 转储既不是压缩单行、也不在构建目录里，
+  // 靠"像不像产物"识别不出来，只能靠大小兜住。不设这条，实测单个文件 88 秒。
+  // 用 maxBytes 直接压到 200 字节来验，不真造一个 2MB 文件。
+  const { scan: scanEng } = await import(pathToFileURL(path.join(ENGINE_ROOT, 'lib', 'engine.mjs')).href);
+  const big = path.join(d, 'dump.cjs');
+  fs.writeFileSync(big, 'const x = 1;\n'.repeat(50));   // 500 字节，不是压缩单行
+  const rBig = await scanEng([big], { only: ['silent-catch'], maxBytes: 200 });
+  ok('跳过：超过体积上限不扫，理由里写清实际大小和上限',
+    (rBig.skipped || []).length === 1 && /KB/.test(rBig.skipped[0].reason) && /上限/.test(rBig.skipped[0].reason),
+    JSON.stringify((rBig.skipped || []).map(s => s.reason)));
+
+  // 全部文件都被跳过时，"0 条"绝不能被当成"没问题" ——
+  // 这正是 meta.executed 存在的理由，得有一条断言盯着它。
+  const onlySkipped = fs.mkdtempSync(path.join(os4.tmpdir(), 'dsh-allskip-'));
+  fs.writeFileSync(path.join(onlySkipped, 'bundle.js'),
+    'var a=1;' + 'function b(c){return c+1};'.repeat(30) + '\n');
+  const rAll = await tool.run({ path: onlySkipped, only: ['silent-catch'] });
+  ok('跳过：全被跳过时 executed 必须为假（否则"没查"会被当成"没问题"）',
+    rAll.meta && rAll.meta.executed === false && (rAll.data || []).length === 0,
+    JSON.stringify(rAll.meta && { executed: rAll.meta.executed, n: (rAll.data || []).length }));
+  try { fs.rmSync(onlySkipped, { recursive: true, force: true }); } catch { /* 同上 */ }
 }
 
 // ---------- 召回率：拿答案已知的样本验"它到底查得出查不出" ----------
@@ -745,6 +939,47 @@ ok('证据推导：有域没查成 → 不能算全绿',
     JSON.stringify(out.report?.gaps || []).slice(0, 300));
 
   try { fs.rmSync(tmp, { recursive: true, force: true }); } catch { /* 删不掉不影响结论 */ }
+}
+
+// ---------- 端到端：跳过的文件要写进报告，且不能因多域重复计数 ----------
+//
+// 只在工具层断言不够：那条消息得真的走到"人看的那几行字"里。
+// 而 5 个域各扫同一个目标，跳过的是同一批文件 —— 按域累加会把 1 说成 2，
+// 报告上说"另有 2 个文件没扫"就成了另一个错。
+{
+  const { run } = await import('../lib/orchestrator.mjs');
+  const { TOOLS, CATALOG } = await import('../tools/index.mjs');
+  const os5 = await import('node:os');
+  const d5 = fs.mkdtempSync(path.join(os5.tmpdir(), 'dsh-skipgap-'));
+  fs.writeFileSync(path.join(d5, 'real.js'), 'export function f(){try{return g();}catch(e){}}\n');
+  fs.writeFileSync(path.join(d5, 'bundle.js'),
+    'var a=1;' + 'function b(c){return c+1};'.repeat(30) + '\n');
+
+  const script = {
+    split_domains: [{ domains: [
+      { id: 'sw', question: '哪些地方吞异常', doneWhen: '列出空 catch', capability: 'silent_catch' },
+      { id: 'rf', question: '哪些函数过长', doneWhen: '列出超阈值函数', capability: 'runaway_function' },
+    ] }],
+    plan: [
+      { tool: 'scan_rules', args: { only: ['silent-catch'] }, why: '吞异常' },
+      { tool: 'scan_rules', args: { only: ['runaway-function'] }, why: '函数规模' },
+    ],
+    summarize: [{ verdict: '有条件上', conclusions: [{ domain: 'sw', text: '有 1 处空 catch' }], gaps: [] }],
+  };
+
+  const out = await run({
+    goal: '验证跳过的文件会不会出现在报告里',
+    target: d5, tools: TOOLS, catalog: CATALOG,
+    runDir: path.join(d5, 'run'), mode: 'mock', mockScript: script,
+  });
+
+  const gs = out.report?.gaps || [];
+  ok('端到端：跳过的文件出现在报告缺口里（不是只烂在返回值里）',
+    gs.some(g => /另有 1 个文件没扫/.test(g)), JSON.stringify(gs).slice(0, 300));
+  ok('端到端：跳过数按目标去重（两个域扫同一目录，不能说成 2 个）',
+    !gs.some(g => /另有 [2-9]\d* 个文件没扫/.test(g)), JSON.stringify(gs).slice(0, 300));
+
+  try { fs.rmSync(d5, { recursive: true, force: true }); } catch { /* 同上 */ }
 }
 
 // ---------- 对账单：四层断哪一层，都要自己现形 ----------

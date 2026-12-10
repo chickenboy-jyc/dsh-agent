@@ -69,6 +69,17 @@ export function makeIgnore(root, extra = []) {
 
 const SEV_RANK = { critical: 0, high: 1, medium: 2, low: 3 };
 
+// 单文件体积上限。
+//
+// 为什么要有：真实项目的 scripts/smoke/ 下躺着 .e2e.cjs / .dump.cjs 这类
+// 10MB 的调试转储（一次 e2e 把所有请求响应都写进一个文件）。它们不是源码，
+// 但既不是压缩的单行、也不在构建目录里，靠"像不像产物"识别不出来。
+// 不设上限的后果是实测过一次的：单个文件 88 秒，整个工具像卡死了。
+//
+// 跳过必须**带理由报出来**（进 skipped，再由工具交到报告里），
+// 不许悄悄少扫 —— 那正是这条工具自己抓的那类毛病。
+const MAX_FILE_BYTES = 2 * 1024 * 1024;
+
 // targets: 文件或目录数组
 // opts: { only: string[], baseline: object|null, maxBytes }
 // 打包/压缩产物的识别。
@@ -111,9 +122,19 @@ export async function scan(targets, opts = {}) {
   // 先分拣再跑规则：产物上的命中没有意义，跑了纯属浪费并污染结论。
   const kept = [];
   const skipped = [];
+  const limit = opts.maxBytes || MAX_FILE_BYTES;
   for (const f of files) {
     let src;
-    try { src = fs.readFileSync(f, 'utf8'); } catch { continue; }
+    try {
+      // 先看体积再读内容：10MB 的转储光读进内存就不值得
+      const st = fs.statSync(f);
+      if (st.size > limit) {
+        const mb = v => (v >= 1024 * 1024 ? `${(v / 1024 / 1024).toFixed(1)}MB` : `${Math.round(v / 1024)}KB`);
+        skipped.push({ file: f, reason: `单文件 ${mb(st.size)}，超过 ${mb(limit)} 上限（生成物/转储特征）` });
+        continue;
+      }
+      src = fs.readFileSync(f, 'utf8');
+    } catch { continue; }
     const why = opts.includeGenerated ? null : looksGenerated(f, src);
     if (why) skipped.push({ file: f, reason: why });
     else kept.push({ file: f, src });

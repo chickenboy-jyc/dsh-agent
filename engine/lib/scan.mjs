@@ -9,11 +9,28 @@ export function readLines(text) {
 
 // 屏蔽注释与字符串内容，保持字符数不变（换行也保留）
 // 目的：在净化文本上做模式匹配，不会被注释里的 .test( 或字符串里的括号误导
+//
+// 实现上用"分段拼接"而不是 `src.split('')`：
+// 后者会把一个 10MB 文件变成 1000 万个单字符元素的数组，光分配和 join 就占掉
+// 整个扫描 61% 的时间（CPU 采样实测，一个 10MB 的 smoke dump 单文件要 88 秒）。
+// 分段拼接只把需要屏蔽的区间换成等长空格，其余原样切片，整体 O(n)。
 export function maskSource(src) {
-  const out = src.split('');
   const n = src.length;
+  const parts = [];
+  let last = 0;
   let i = 0;
-  const blank = (from, to) => { for (let k = from; k < to; k++) if (out[k] !== '\n') out[k] = ' '; };
+
+  // 把 [from, to) 换成等长空格，换行保留 —— 行号列号必须完全对齐
+  const blank = (from, to) => {
+    if (to <= from || from < last) return;
+    parts.push(src.slice(last, from));
+    parts.push(src.slice(from, to).replace(/[^\n]/g, ' '));
+    last = to;
+  };
+  const done = () => {
+    parts.push(src.slice(last));
+    return parts.join('');
+  };
 
   while (i < n) {
     const c = src[i];
@@ -85,7 +102,7 @@ export function maskSource(src) {
     }
     i++;
   }
-  return out.join('');
+  return done();
 }
 
 // 从 openIdx（指向 { 或 ( 或 [）开始，返回配对闭合位置
@@ -221,6 +238,50 @@ export function innermostScope(scopes, offset) {
   return best;
 }
 
+// 作用域查询索引：把"每次查询都过一遍全部作用域"变成"按 start 二分 + 往回走几步"。
+//
+// 为什么必须做：上面两个函数都是线性扫描。一个 10MB 的文件里有上万个作用域、
+// 二十万次用法查询，2×10^9 次比较 = 实测 32 秒，整个工具卡死在这里。
+//
+// 做法：作用域按 start 排序，并预存"前缀里最大的 end"。
+// 从"最后一个 start < offset 的作用域"往回走：
+//   · 若前缀最大 end 已经 <= offset，说明再往前的作用域没有一个能延伸到 offset → 停
+//   · 否则看它 end 是否 > offset，是就收
+// 嵌套正常时走的是几层就停几次；语义与上面两个函数完全一致（start<offset<end，按 start 降序）。
+export function makeScopeIndex(scopes) {
+  const s = [...scopes].sort((a, b) => a.start - b.start);
+  const n = s.length;
+  const maxEnd = new Array(n);
+  let mx = -1;
+  for (let i = 0; i < n; i++) { if (s[i].end > mx) mx = s[i].end; maxEnd[i] = mx; }
+
+  const lastStartBefore = (offset) => {
+    let lo = 0, hi = n - 1, ans = -1;
+    while (lo <= hi) {
+      const mid = (lo + hi) >> 1;
+      if (s[mid].start < offset) { ans = mid; lo = mid + 1; } else hi = mid - 1;
+    }
+    return ans;
+  };
+
+  const chainAt = (offset) => {
+    const out = [];
+    for (let i = lastStartBefore(offset); i >= 0; i--) {
+      if (maxEnd[i] <= offset) break;
+      if (offset < s[i].end) out.push(s[i]);   // s 已按 start 升序，倒着走就是由内到外
+    }
+    return out;
+  };
+
+  return {
+    chainAt,
+    innerAt: (offset) => {
+      const c = chainAt(offset);
+      return c.length ? c[0] : null;
+    },
+  };
+}
+
 // 从 from 开始读一条完整的表达式，直到同层的 `;` 或真正的语句结束换行。
 // 存在的理由：`const x = a.filter(function (v) {` 这种跨行声明，
 // 用 `[^;\n]*` 只能拿到半句，于是类型推断全错、报出一堆假阳性。
@@ -339,16 +400,28 @@ function topLevelOps(v) {
 // 判断一个声明右侧表达式属于哪种确定的字面量类型
 // 只在"确定"时返回类型，不确定返回 null —— 这是控制假阳性的关键
 //
-// 代价要说清：`const ok = /re/.test(s)` 这种"用正则 test 赋值一个布尔"的写法，
-// 现在会被判成"不可知"（因为 test 已从 BOOL_METHODS 移除），于是
-// `ok.test(...)` 这类真错会漏掉。这是拿"漏一类"换"不再满屏误报"，
-// 因为 obj.test() 在业务代码里远比正则 test 常见，且返回对象。
-// 埋雷样本里那条 critical 走的是字面量 `const x = true`，不受影响。
+// 代价要说清：`obj.test(x)` 这种"方法名叫 test"的调用一律不判布尔，
+// 因为业务对象里叫 test 的方法大多返回对象（实测过一次，把 `v.ok` 报成
+// "布尔当对象用"，全是假阳性）。
+//
+// 但**正则字面量**上的 test 是另一回事：`/re/.test(s)` 返回布尔是语言规定，
+// 不是猜测。这条单独认，见下面的 REGEX_TEST。
 export function literalType(rhs) {
   const v = rhs.trim();
   if (!v) return null;
   // ---- 直接量：确定 ----
   if (/^\/[^\/\n]*\/[gimsuy]*$/.test(v)) return 'RegExp';
+  // ---- 可证是正则的接收者上调用 .test() → 布尔 ----
+  //
+  // 这条是补回来的：上一轮把 test 从"方法名定类型"里整个删掉，为了消掉
+  // `obj.test(cfg)` 的假阳性，结果把最真实的形态一起删了 ——
+  //   const _isSale7 = /满\d+减/.test(q);   ← 确定是布尔
+  //   if (_isSale7.test(q)) ...             ← 必抛 TypeError（线上真出过）
+  // 判据落在**接收者**上：只有接收者是正则字面量或 `new RegExp(...)` 才认。
+  // 这样 obj.test() 仍然不判（接收者不是正则，不可证），两边都不误。
+  const regTest = v.match(
+    /^(\/(?:[^\/\\\n]|\\.)+\/[gimsuy]*|new\s+RegExp\s*\((?:[^()]|\([^()]*\))*\))\s*\.\s*test\s*\(/);
+  if (regTest) return 'boolean';
   // new 构造：只在构造完就结束时才算这个类型（`.exec()/.get()` 之后由方法定）
   const ctor = ctorChain(v);
   if (ctor && !ctor.chained) {

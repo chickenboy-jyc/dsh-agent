@@ -107,6 +107,20 @@ export const TOOLS = [
       const res = await scan([p], { only });
       const list = res.findings.slice(0, max || 500);
       const ruleErrors = res.ruleErrors || [];
+
+      // 没扫的文件必须交出去。
+      //
+      // 这是自查时发现的：按产物跳过 486 个文件，这件事只留在返回值里，
+      // 报告上一个字都没有 —— 工具对自己犯了它要抓的那个毛病（静默）。
+      // 跳过本身合理（压缩产物上没结论），但"跳了多少、为什么"必须看得见，
+      // 否则用户以为"扫过全部，只有这些问题"。
+      const sk = res.skipped || [];
+      const byReason = {};
+      for (const s of sk) {
+        const k = s.reason.replace(/\d+(\.\d+)?/g, 'N');
+        byReason[k] = (byReason[k] || 0) + 1;
+      }
+
       return {
         fetchedAt: new Date().toISOString(),
         data: list,
@@ -117,6 +131,8 @@ export const TOOLS = [
           files: res.files,
           total: res.findings.length,
           truncated: res.findings.length > (max || 500),
+          skippedFiles: sk.length,
+          skippedByReason: byReason,
           // 自证：真的扫了文件、真的没规则报错 → 这个「0 条」可信
           executed: Array.isArray(res.files) ? res.files.length > 0 && ruleErrors.length === 0
             : typeof res.files === 'number' ? res.files > 0 && ruleErrors.length === 0

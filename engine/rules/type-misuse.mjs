@@ -9,7 +9,7 @@
 
 import {
   readLines, maskSource, buildLineIndex, lineAt, literalType, MEMBERS, TYPE_CN,
-  buildScopes, innermostScope, scopesContaining, readExpression,
+  buildScopes, makeScopeIndex, readExpression,
 } from '../lib/scan.mjs';
 
 export const id = 'type-misuse';
@@ -66,20 +66,32 @@ export function run(file, src) {
     byName.get(d.name).push(d);
   }
 
-  const isTopLevel = (offset) => innermostScope(scopes, offset) === null;
+  // 作用域查询建索引：这两处查询原来都是线性扫全部作用域，用法一多就是几十秒
+  const scopeIdx = makeScopeIndex(scopes);
+  const isTopLevel = (offset) => scopeIdx.innerAt(offset) === null;
 
   const findings = [];
-  for (const [name, ds] of byName) {
-    const esc = name.replace(/\$/g, '\\$');
-    const useRe = new RegExp(`(^|[^.\\w$])${esc}\\.([A-Za-z_$][\\w$]*)`, 'g');
-    let u;
-    while ((u = useRe.exec(masked)) !== null) {
-      const member = u[2];
+  // 一次扫全文找出所有 `名字.成员` 用法，再按名字分派。
+  //
+  // 原来是"每个声明名字各扫一遍全文"：`for (const [name, ds] of byName)` 里 new 一个
+  // 正则去 exec(masked)。一个 10MB 的 smoke dump 上声明几千个名字，就是几千遍全文正则，
+  // 实测这个文件要 96 秒 —— 整个工具卡死的真正原因。合成一遍之后同文件不到 1 秒。
+  //
+  // 语义完全等价：原来那个正则 `(^|[^.\w$])name\.member` 与这里
+  // `(^|[^.\w$])(名字)\.(成员)` 随后按名字查表，匹配集合与匹配位置都一样。
+  const useAllRe = /(^|[^.\w$])([A-Za-z_$][\w$]*)\.([A-Za-z_$][\w$]*)/g;
+  let u;
+  while ((u = useAllRe.exec(masked)) !== null) {
+    const name = u[2];
+    const ds = byName.get(name);
+    if (!ds) continue;               // 没声明过这个名字 → 不归这条规则管
+    {
+      const member = u[3];
       const useOffset = u.index + u[1].length;
       lastStats.usagesChecked++;
 
       // 闸 2：作用域链 —— 从最内层往外找，找到第一处声明就停
-      const chain = scopesContaining(scopes, useOffset);
+      const chain = scopeIdx.chainAt(useOffset);
       if (chain.some(s => s.params.has(name))) { lastStats.skippedScope++; continue; }  // 闸 3：形参
       let eff = [];
       for (const s of chain) {
