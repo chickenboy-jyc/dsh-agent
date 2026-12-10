@@ -71,6 +71,32 @@ const SEV_RANK = { critical: 0, high: 1, medium: 2, low: 3 };
 
 // targets: 文件或目录数组
 // opts: { only: string[], baseline: object|null, maxBytes }
+// 打包/压缩产物的识别。
+//
+// 为什么必须做：拿一个真实项目目录跑，10665 个 JS 里 10566 个是构建产物，
+// 命中 591 条里 486 条落在产物上（.buildtmp/*.tmp.js、douya-build/backend.js）。
+// 而这些产物上的"问题"全是假的 —— 压缩后的单行代码没有可读的函数边界，
+// 变量名被改成 a/b/c，任何静态判断都失去意义。
+//
+// 靠目录名穷举没有用：构建输出目录叫什么取决于作者（这里是 douya-build）。
+// 所以按**内容特征**判：
+//   · 单行超过 400 字符 —— 源码不会这么写，这是压缩/打包的痕迹
+//   · 文件名 .tmp.js / .bundle.js / -min.js / .chunk.js
+//   · 目录名里含 buildtmp / dist / bundle / chunk
+//
+// 只判"看起来是产物"，不做静默丢弃：调用方必须把 skipped 报出来。
+function looksGenerated(file, src) {
+  const rel = file.replace(/\\/g, '/');
+  if (/\.(tmp|bundle|chunk)\.js$|-min\.js$|\.min\.js$/.test(rel)) return '文件名像构建产物';
+  if (/(^|\/)(\.?buildtmp|bundle|chunks?|\.next|\.nuxt|coverage)(\/|$)/i.test(rel)) return '在构建输出目录里';
+
+  // 单行长度：取前 80 行里最长的一行，够判断了（不用扫全文，省时间）
+  const head = src.slice(0, 20000).split('\n', 80);
+  const longest = head.reduce((n, l) => (l.length > n ? l.length : n), 0);
+  if (longest > 400) return `单行 ${longest} 字符（压缩特征）`;
+  return null;
+}
+
 export async function scan(targets, opts = {}) {
   const rules = await loadRules(opts.only);
   if (!rules.length) throw new Error('没有可用的规则');
@@ -82,10 +108,20 @@ export async function scan(targets, opts = {}) {
     collectFiles(t, files, ignore);
   }
 
+  // 先分拣再跑规则：产物上的命中没有意义，跑了纯属浪费并污染结论。
+  const kept = [];
+  const skipped = [];
+  for (const f of files) {
+    let src;
+    try { src = fs.readFileSync(f, 'utf8'); } catch { continue; }
+    const why = opts.includeGenerated ? null : looksGenerated(f, src);
+    if (why) skipped.push({ file: f, reason: why });
+    else kept.push({ file: f, src });
+  }
+
   let findings = [];
   const ruleErrors = [];
-  for (const f of files) {
-    const src = fs.readFileSync(f, 'utf8');
+  for (const { file: f, src } of kept) {
     for (const r of rules) {
       let got = [];
       try {
@@ -114,7 +150,8 @@ export async function scan(targets, opts = {}) {
 
   return {
     version: VERSION,
-    files,
+    files: kept.map(k => k.file),
+    skipped,
     all,
     findings,
     baselineInfo,

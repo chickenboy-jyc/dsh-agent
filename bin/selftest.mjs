@@ -10,6 +10,13 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { pathToFileURL } from 'node:url';
 
+// 引擎路径：环境变量优先，否则用仓库自带的 engine/。
+// 必须和 tools/index.mjs 用同一套规则，否则会出现"工具用 A 引擎、自测用 B 引擎"，
+// 两套结论不一致时不知道该信谁。
+const ENGINE_ROOT = process.env.SHIPCHECK_ROOT
+  ? path.resolve(process.env.SHIPCHECK_ROOT)
+  : path.join(import.meta.dirname, '..', 'engine');
+
 let fail = 0;
 const ok = (name, cond, detail = '') => {
   console.log(`${cond ? 'PASS' : 'FAIL'}  ${name}${cond ? '' : '  — ' + detail}`);
@@ -530,6 +537,70 @@ ok('证据推导：有域没查成 → 不能算全绿',
     { id: 'y', status: 'failed', reason: '空' },
   ]).verdict === '有条件上');
 
+// ---------- 真实代码形态：这些写法在真实项目里满地都是，全部错过 ----------
+//
+// 这一组是拿一个真实项目跑出来的。跑之前这里 124 条断言全绿、埋雷样本 8/8，
+// 我因此认为它可用。结果在真实代码上报 591 条、其中 486 条落在构建产物上，
+// 剩下的 23 条 critical 抽查全是假的。
+//
+// 五个 bug，没有一个是我"想"出来的，全是真实代码撞出来的：
+//   ① `const x = a === 'b'` 换行接 `? y : z` —— 表达式只读到条件，类型判成 boolean
+//   ② `.sort((a, b) => ...)` —— 第一个形参被外层括号吃掉，a 撞到几千行外的同名变量
+//   ③ `new RegExp(re,'g').exec(t)` —— 判成 RegExp，而 exec 返回的是匹配数组
+//   ④ `obj.test(x)` —— 方法名叫 test 就判布尔，业务里 test 返回对象的多得多
+//   ⑤ `if (resp.ok)` —— fetch 校验的第一标准写法，规则不认
+//
+// 教训：埋雷样本只能验"我想到的坑"。真实代码的形态是无限的，
+// 所以这组断言必须来自真实文件，不能来自我编的片段。
+{
+  const { literalType, readExpression, maskSource, buildScopes, scopesContaining } =
+    await import(pathToFileURL(path.join(ENGINE_ROOT, 'lib', 'scan.mjs')).href);
+
+  // ① 跨行三元：必须读全，且类型判成"不可知"
+  const src1 = "const artifacts = wanted === 'exe'\n  ? all.filter(p => p.ext === '.exe')\n  : all;";
+  const idx1 = src1.indexOf('wanted');
+  const expr1 = readExpression(src1, idx1);
+  ok('真实形态：跨行三元读得全（不是只读到条件）', expr1.includes('?') && expr1.includes(':'),
+    JSON.stringify(expr1).slice(0, 80));
+  ok('真实形态：跨行三元不判成 boolean', literalType(expr1) === null, String(literalType(expr1)));
+
+  // ② 箭头函数第一个形参不许丢
+  const src2 = 'items.sort((a, b) => (b.time || 0) - (a.time || 0));';
+  const scopes2 = buildScopes(maskSource(src2));
+  const at2 = src2.indexOf('a.time');
+  const hit2 = scopesContaining(scopes2, at2);
+  ok('真实形态：sort((a,b)=>) 的 a 被认成形参（不撞外层同名变量）',
+    hit2.some(s => s.params.has('a')), JSON.stringify(hit2.map(s => [...s.params])));
+
+  // ③ new X().method() 的结果类型由方法定，不是构造函数
+  ok('真实形态：new RegExp().exec() 不判成 RegExp',
+    literalType("new RegExp(re, 'g').exec(text)") === null, String(literalType("new RegExp(re, 'g').exec(text)")));
+  ok('真实形态：new RegExp() 本身仍判 RegExp',
+    literalType("new RegExp(re, 'g')") === 'RegExp', String(literalType("new RegExp(re, 'g')")));
+  ok('真实形态：new Map().get() 不判成 Map',
+    literalType('new Map().get(k)') === null, String(literalType('new Map().get(k)')));
+
+  // ④ 通用方法名不当类型证据
+  ok('真实形态：obj.test(...) 不判布尔', literalType('t.test(cfg, token)') === null,
+    String(literalType('t.test(cfg, token)')));
+
+  // ⑤ fetch 后 if (resp.ok) 算校验
+  const { scan: scanForGuard } = await import(pathToFileURL(path.join(ENGINE_ROOT, 'lib', 'engine.mjs')).href);
+  const os2 = await import('node:os');
+  const tmpDir = fs.mkdtempSync(path.join(os2.tmpdir(), 'dsh-guard-'));
+  const f5 = path.join(tmpDir, 'x.js');
+  fs.writeFileSync(f5, [
+    'async function go(u) {',
+    '  const resp = await fetch(u);',
+    '  if (resp.ok) return resp;',
+    '  return null;',
+    '}',
+  ].join('\n'));
+  const r5 = await scanForGuard([f5], { only: ['no-guard'] });
+  ok('真实形态：fetch 后 if (resp.ok) 不算"无校验"',
+    (r5.findings || []).length === 0, JSON.stringify((r5.findings || []).map(f => f.line)));
+}
+
 // ---------- 召回率：拿答案已知的样本验"它到底查得出查不出" ----------
 //
 // 这是整个自测里唯一一条"验产品价值"而不是"验代码规矩"的断言。
@@ -538,11 +609,6 @@ ok('证据推导：有域没查成 → 不能算全绿',
 // 答案不在代码里，在样本的文件标记里（`← [应命中 N]` / `← [不该报 X]`），
 // 这样就不会出现"改了几行，答案和样本对不上"的事 —— 那比没答案更糟。
 {
-  // 引擎路径要和 tools/index.mjs 用同一套规则（环境变量优先，否则仓库自带），
-  // 不然会出现"工具用 A 引擎、自测用 B 引擎"——两套结论不一致时不知道该信谁。
-  const ENGINE_ROOT = process.env.SHIPCHECK_ROOT
-    ? path.resolve(process.env.SHIPCHECK_ROOT)
-    : path.join(import.meta.dirname, '..', 'engine');
   const { scan } = await import(pathToFileURL(path.join(ENGINE_ROOT, 'lib', 'engine.mjs')).href);
   const fixture = path.join(import.meta.dirname, '..', 'fixtures', 'known-bugs.mjs');
   const lines = fs.readFileSync(fixture, 'utf8').split('\n');

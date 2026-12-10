@@ -170,8 +170,14 @@ export function buildScopes(masked) {
   // 表达式体箭头函数：`cards.map((c) => c.name)` 里的 `c` 也是形参。
   // 只认带花括号的箭头会漏掉这一整类，结果是 `c` 被当成外层那个 `const c = String(...)`，
   // 一报就是几十条纯假阳性。范围取 `=>` 到这条表达式结束（宁可取大，取小会漏）。
+  //
+  // 形参括号里必须容得下一层嵌套：`.sort((a, b) => ...)` 这种写法里，
+  // 外层的 `sort(` 会先把 `(a, b` 吃掉，第一个形参 `a` 就丢了 ——
+  // 于是 `a.time` 找不到自己的形参，往上撞到几千行外的 `const a = Number(...)`，
+  // 报成"数字被当对象用"的 critical。而 sort/map/filter 的箭头几乎都是这个形状，
+  // 所以这一条错了，等于整个项目全红。
   const exprArrows = [
-    /(?:async\s*)?\(([^)]*)\)\s*=>/g,
+    /(?:async\s*)?\(((?:[^()]|\([^()]*\))*)\)\s*=>/g,
     /(?:async\s*)?\b([A-Za-z_$][\w$]*)\s*=>/g,
   ];
   for (const re of exprArrows) {
@@ -231,6 +237,19 @@ export function readExpression(src, from, maxLen = 6000) {
         // 行尾是这些东西，说明语句还没结束
         const tail = src.slice(from, i).trimEnd();
         if (/[,(?:+\-*/%&|^!<>=~]$|=>$/.test(tail)) continue;
+
+        // 关键：行尾停在**引号或右括号**上时，语句也可能没结束。
+        // 例如 `const x = a === 'b'` 换行接 `? y : z` ——
+        // 单看行尾是 `'`，不在上面那张表里，于是被当成语句结束，
+        // 表达式只剩 `a === 'b'`，类型被判成 boolean，
+        // 接着 `x.length` 就成了"布尔当数组用"的 critical。
+        //
+        // 真实项目里 `const x = cond ? a : b` 满地都是，这条一错就是成百条误报。
+        // 所以要看**下一行开头**：如果以运算符/分支符号开头，说明这行只是断在这里。
+        // 多读只会让类型更保守（读不全会误判成具体类型，读全了才可能判成"不可知"）。
+        const next = src.slice(i + 1).match(/^\s*(\S)/);
+        const ch = next ? next[1] : '';
+        if (ch && /[?:.+\-*/%&|^<>=,)]/.test(ch)) continue;
         break;
       }
     }
@@ -258,11 +277,34 @@ function lastCallName(v) {
   return before ? before[1] : null;
 }
 
-// 返回值一定是布尔的常见方法
+// 返回值一定是布尔的常见方法。
+//
+// `test` 被**故意排除**：它是正则的方法没错，但业务代码里叫 `test` 的
+// 自定义方法（连接测试、用例执行）比正则 test 更多，而且往往返回对象。
+// 实测：`const v = await t.test(config, token)` 后面接 `v.ok`，
+// 被判成"布尔被当对象用"的 critical —— 而 v 其实是个结果对象。
+// 名字太通用的方法名不能当类型证据，这是"宁漏不误"。
 const BOOL_METHODS = new Set([
-  'test', 'isArray', 'includes', 'startsWith', 'endsWith', 'some', 'every',
+  'isArray', 'includes', 'startsWith', 'endsWith', 'some', 'every',
   'hasOwnProperty', 'has', 'isFinite', 'isNaN', 'isInteger', 'isSafeInteger',
 ]);
+
+// `new X(...)` 只有在**构造完就结束**时才能定类型。
+// 后面还接了 `.method()` 的话，结果由那个方法决定，不是构造函数决定：
+//   `new RegExp(re, 'g')`          → RegExp
+//   `new RegExp(re, 'g').exec(t)`  → 匹配数组（带 .index）
+//   `new Map().get(k)`             → 值，类型未知
+// 不作这个区分的话，`h.index`（exec 的返回值）会被报成"正则被当数组用"，
+// 而那是必然误报 —— 正则上根本走不到 .index 这条。
+function ctorChain(v) {
+  const m = v.match(/^new\s+([A-Za-z_$][\w$]*)\s*\(/);
+  if (!m) return null;
+  const open = m[0].length - 1;
+  const close = matchBracket(v, open);
+  if (close < 0) return null;
+  const after = v.slice(close + 1).trimStart();
+  return { name: m[1], chained: after.startsWith('.') };
+}
 
 // 只看"同层"出现的比较运算符。
 // 不这么做的后果很具体：`hist.filter(x => x.role === 'user').slice(-1)[0]`
@@ -296,22 +338,30 @@ function topLevelOps(v) {
 
 // 判断一个声明右侧表达式属于哪种确定的字面量类型
 // 只在"确定"时返回类型，不确定返回 null —— 这是控制假阳性的关键
-// 注意：这里必须能认出 `.test(...)` 这类"看起来像正则其实是布尔"的写法，
-// 否则 `const _isSale7 = /x/.test(q)` 会被判成未知类型，线上那个 TypeError 就漏了
+//
+// 代价要说清：`const ok = /re/.test(s)` 这种"用正则 test 赋值一个布尔"的写法，
+// 现在会被判成"不可知"（因为 test 已从 BOOL_METHODS 移除），于是
+// `ok.test(...)` 这类真错会漏掉。这是拿"漏一类"换"不再满屏误报"，
+// 因为 obj.test() 在业务代码里远比正则 test 常见，且返回对象。
+// 埋雷样本里那条 critical 走的是字面量 `const x = true`，不受影响。
 export function literalType(rhs) {
   const v = rhs.trim();
   if (!v) return null;
   // ---- 直接量：确定 ----
   if (/^\/[^\/\n]*\/[gimsuy]*$/.test(v)) return 'RegExp';
-  if (/^new\s+RegExp\s*\(/.test(v)) return 'RegExp';
+  // new 构造：只在构造完就结束时才算这个类型（`.exec()/.get()` 之后由方法定）
+  const ctor = ctorChain(v);
+  if (ctor && !ctor.chained) {
+    if (ctor.name === 'RegExp') return 'RegExp';
+    if (ctor.name === 'Map') return 'Map';
+    if (ctor.name === 'Set') return 'Set';
+    if (ctor.name === 'Date') return 'Date';
+  }
   if (/^(true|false)$/.test(v)) return 'boolean';
   if (/^-?\d+(\.\d+)?([eE][+-]?\d+)?$/.test(v)) return 'number';
   if (/^-?\d[\d_]*n$/.test(v)) return 'bigint';
   if (/^(['"`]).*\1$/s.test(v) && v.length >= 2 && v.slice(-1) === v[0]) return 'string';
   if (/^\[/.test(v)) return 'array';
-  if (/^new\s+Map\s*\(/.test(v)) return 'Map';
-  if (/^new\s+Set\s*\(/.test(v)) return 'Set';
-  if (/^new\s+Date\s*\(/.test(v)) return 'Date';
   if (/^(async\s+)?function\b/.test(v)) return 'function';
   if (/^(async\s*)?\([^)]*\)\s*=>/.test(v)) return 'function';
   if (/^[A-Za-z_$][\w$]*\s*=>/.test(v)) return 'function';

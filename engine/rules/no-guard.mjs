@@ -30,6 +30,12 @@ const GUARD_RE = new RegExp([
   /\?\./.source,
   /Number\(/.source,
   /String\(/.source,
+  // `resp.ok` / `r.status` —— fetch 校验的第一标准写法，一开始漏了这两种，
+  // 实测把 `const resp = await fetch(...)` 后紧跟 `if (resp.ok) return` 的代码
+  // 报成"未见结果校验"，24 条里就有一条是这种，而它恰恰是全项目校验得最规矩的地方。
+  // 窗口只有 10 行，出现 .ok / .status 基本就是拿来判的，不必再区分接收者。
+  /\.\s*ok\b/.source,
+  /\.\s*status\b/.source,
 ].join('|'));
 
 // 写语句没有"结果"可校验，判它没意义
