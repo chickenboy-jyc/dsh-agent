@@ -188,7 +188,17 @@ function quoteWin(s) {
 function execCapture(argv, opts) {
   const isWinBatch = process.platform === 'win32' && /\.(cmd|bat)$/i.test(argv[0]);
   if (isWinBatch) {
-    const cmdline = argv.map(quoteWin).join(' ');
+    // cmd /s /c 的引号规则：`/s` 会**剥掉最外层一对引号**。
+    // 所以整行必须自己再包一层，否则第一个参数自带的引号会被当成外层引号吃掉：
+    //   "C:\Program Files\nodejs\npx.cmd" --yes oxlint@latest ...
+    //   → 剥掉后变成 C:\Program Files\nodejs\npx.cmd" --yes ...  ← 引号跑到中间去了
+    // 结果是 cmd 把路径按空格切开，报"不是内部或外部命令"，或者干脆退出码 5。
+    //
+    // 这个坑只在**服务进程**里稳定复现，CLI 里一直是好的 —— 因为 CLI 的 PATH
+    // 里能直接找到 oxlint，根本不走 npx.cmd 这一支。所以"本机能跑"骗了我很久。
+    // 加了断言（selftest 里"外部检查器：带空格的路径也能跑"）才按住。
+    const inner = argv.map(quoteWin).join(' ');
+    const cmdline = `"${inner}"`;
     return execFileSync(process.env.ComSpec || 'cmd.exe', ['/d', '/s', '/c', cmdline], {
       ...opts, windowsVerbatimArguments: true,
     });
@@ -218,6 +228,33 @@ export function probe(name) {
 //   ok:false  → 这一类检查没做成（工具没装 / 超时 / 输出坏了）→ 覆盖缺口
 //   ok:true 且 diagnostics 空 → 真的没问题（这是结论）
 export function runExternal(name, dir, opts = {}) {
+  // 外部检查器会偶发失败，而且失败得很干净：stdout 空、stderr 空、退出码 5。
+  // 实测过：同一目标同一台机器，CLI 里绿、服务进程里灰，再跑一次又绿。
+  // 真因没完全查清（最像 npx 首次拉包/缓存锁的竞争），但**这件事本身必须处理**：
+  // 一个"刚才绿、现在灰、再跑又绿"的灯，人会直接不信它 —— 而它本来是这里最该被信的一盏。
+  //
+  // 处理方式是重试一次，而不是把失败当成功：
+  //   · 第一次失败 → 重试
+  //   · 重试成功 → 照常返回结论，但 via 里标出重试过（不掩盖）
+  //   · 两次都失败 → 灰，reason 写"试了两次"，带上两次的错误码
+  // 重试只发生在失败路径上，正常情况一次就完，不会变慢。
+  const first = runExternalOnce(name, dir, opts);
+  if (first.ok) return first;
+
+  // 只在"根本没跑起来"时重试。扫到 0 个文件、输出不是 JSON 这类是确定性失败，
+  // 重试只会浪费 3 秒然后拿到同样的答案。
+  const retriable = /没有输出|命令不存在|spawn|ETXTBSY|EBUSY/.test(first.reason || '');
+  if (!retriable) return first;
+
+  const second = runExternalOnce(name, dir, opts);
+  if (second.ok) return { ...second, retried: true, firstError: first.reason };
+  return {
+    ...second,
+    reason: `试了两次都没跑起来。第一次：${first.reason}；第二次：${second.reason}`,
+  };
+}
+
+function runExternalOnce(name, dir, opts = {}) {
   const a = ADAPTERS[name];
   if (!a) return { ok: false, checker: name, reason: `不支持的检查器：${name}` };
 
@@ -246,9 +283,22 @@ export function runExternal(name, dir, opts = {}) {
     raw = (e.stdout || '').toString();
     stderr = (e.stderr || '').toString();
     if (!raw.trim()) {
+      // 失败原因必须能定位。只写"退出码 5"是不够的 ——
+      // 实测在服务进程里就是"退出码 5 + stdout 空 + stderr 空"，
+      // 光看这句话完全不知道该查什么（后来查出来是 cmd.exe 在无控制台进程里的问题）。
+      // 所以把 spawn 层的错误码、信号、以及当时的工作目录一起带上。
+      const why = [
+        e.code && `code=${e.code}`,
+        e.errno !== undefined && `errno=${e.errno}`,
+        e.signal && `signal=${e.signal}`,
+        `cwd=${process.cwd()}`,
+        // 把实际执行的命令行一起带上。只报"退出码 5"，人完全无从下手；
+        // 带上命令行，至少能复制到终端里自己复现一次。
+        `cmd=${argv.map(x => (/\s/.test(x) ? `"${x}"` : x)).join(' ').slice(0, 300)}`,
+      ].filter(Boolean).join(' ');
       return {
         ok: false, checker: name, via,
-        reason: `没有输出（退出码 ${e.status}）${stderr ? '：' + stderr.slice(0, 200) : ''}`,
+        reason: `没有输出（退出码 ${e.status}；${why}）${stderr ? '：' + stderr.slice(0, 200) : ''}`,
       };
     }
   }

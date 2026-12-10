@@ -13,6 +13,7 @@ import { run } from '../lib/orchestrator.mjs';
 import { TOOLS, CATALOG } from '../tools/index.mjs';
 import { renderReplay, analyze, readTrace } from '../lib/replay.mjs';
 import { resolveDsh, readApiKey } from '../lib/dsh-driver.mjs';
+import { runCheckup } from '../lib/checkup.mjs';
 
 const HERE = path.dirname(fileURLToPath(import.meta.url));
 const ROOT = path.join(HERE, '..');
@@ -239,6 +240,102 @@ function handleReplay(req, res, url) {
   return json(res, 200, { text, causes });
 }
 
+// ─────────────────────────── 灯板 ───────────────────────────
+//
+// 这是页面上最快能出结果的那一层：3 秒、不要 key、12 个判据。
+// 五阶段要几分钟还要 key，所以灯必须是首屏，不然第一次打开的人
+// 不知道这个工具到底在干什么。
+//
+// 为什么不走 SSE：它本身就是一次 3 秒的同步计算，搞成流式只会
+// 增加出错的地方（帧拼装、断线重连），收益是省 3 秒等待 —— 不值。
+async function handleCheckup(req, res) {
+  let body = '';
+  for await (const chunk of req) body += chunk;
+  let p;
+  try { p = JSON.parse(body || '{}'); } catch { return json(res, 400, { error: 'body 不是合法 JSON' }); }
+
+  const target = p.target;
+  if (!target) return json(res, 400, { error: '缺少 target' });
+
+  const abs = path.resolve(target);
+  // 路径必须存在，而且必须是目录（灯板是扫一个工程，不是扫一个文件）。
+  // 这里如果放任，runCheckup 会在不存在的路径上扫出 0 个文件 → 12 盏灯全绿 ——
+  // "什么都没扫"显示成"全通过"，是这套东西最不能犯的错。
+  let st;
+  try { st = fs.statSync(abs); } catch { return json(res, 400, { error: `路径不存在：${abs}` }); }
+  if (!st.isDirectory()) return json(res, 400, { error: `不是一个目录：${abs}（灯板扫的是工程目录）` });
+
+  const payload = await runCheckup(abs);
+  logLine('info', `灯板 ${abs}`, { green: payload.tally.green, red: payload.tally.red, gray: payload.tally.gray });
+  return json(res, 200, payload);
+}
+
+// ─────────────────────────── 目录浏览 ───────────────────────────
+//
+// 手填绝对路径是最反人类的一步。用页面的人几乎一定会填错一次，
+// 然后拿到"路径不存在"，然后开始怀疑这个工具坏了。
+//
+// 在 Electron 里前端会优先用系统原生选择框（不经过这里）；
+// 这个接口是浏览器模式的兜底。
+//
+// 安全边界（虽然只监听 127.0.0.1，但还是按能被人 hand-craft 请求来设计）：
+//   · 只列目录名，不读文件内容
+//   · 不跟随符号链接（避免 /api/fs?path= 变成任意读的入口）
+//   · 单项上限 500 —— 超出的要么是真大目录，要么是有人在试
+function handleFs(req, res, url) {
+  const raw = url.searchParams.get('path');
+  if (!raw) {
+    // 不带路径 = 问"有哪些盘/起点"，给前端一个可点的开始位置
+    if (process.platform === 'win32') {
+      const drives = [];
+      for (let i = 67; i <= 90; i++) {  // C..Z
+        const d = `${String.fromCharCode(i)}:\\`;
+        try { if (fs.statSync(d).isDirectory()) drives.push(d); } catch { /* 没这个盘 */ }
+      }
+      return json(res, 200, { path: null, parent: null, entries: drives.map(d => ({ name: d, path: d, dir: true })) });
+    }
+    return json(res, 200, { path: '/', parent: null, entries: [] });
+  }
+
+  const abs = path.resolve(raw);
+  let st;
+  try { st = fs.statSync(abs); } catch { return json(res, 400, { error: `目录不存在：${abs}` }); }
+  if (!st.isDirectory()) return json(res, 400, { error: `不是一个目录：${abs}` });
+
+  let names;
+  try { names = fs.readdirSync(abs, { withFileTypes: true }); } catch (e) {
+    return json(res, 403, { error: `读不了这个目录：${e.code || e.message}` });
+  }
+
+  const SKIP = new Set(['node_modules', '.git', '$RECYCLE.BIN', 'System Volume Information', 'AppData']);
+  const dirs = [], files = [];
+  for (const d of names) {
+    if (d.isSymbolicLink()) continue;                 // 不跟随
+    const full = path.join(abs, d.name);
+    if (d.isDirectory()) {
+      if (SKIP.has(d.name)) continue;                 // 不列，但不算错误
+      dirs.push({ name: d.name, path: full, dir: true });
+    } else {
+      files.push({ name: d.name, path: full, dir: false });
+    }
+  }
+  // 目录在前，文件只留几个特征文件（够判断"这是不是一个工程"就行，不需要全列）
+  const canary = files.filter(f => /^(package\.json|\.git|README\.md|pom\.xml|go\.mod|Cargo\.toml|requirements\.txt|pyproject\.toml|composer\.json|.*\.csproj)$/i.test(f.name));
+  dirs.sort((a, b) => a.name.localeCompare(b.name, 'zh'));
+  canary.sort((a, b) => a.name.localeCompare(b.name));
+
+  const entries = [...dirs, ...canary].slice(0, 500);
+  const truncated = dirs.length + canary.length > 500;
+  const parent = path.dirname(abs) === abs ? null : path.dirname(abs);
+
+  return json(res, 200, {
+    path: abs, parent, entries,
+    total: dirs.length, truncated,
+    // 判断"这层能不能当体检目标"的依据，前端靠它决定要不要亮"就用这个目录"
+    isProject: canary.some(f => /^(package\.json|pom\.xml|go\.mod|Cargo\.toml|pyproject\.toml|requirements\.txt|composer\.json)$/i.test(f.name)) || fs.existsSync(path.join(abs, '.git')),
+  });
+}
+
 function handleRuns(req, res) {
   if (!fs.existsSync(RUNS)) return json(res, 200, { runs: [] });
   const runs = fs.readdirSync(RUNS)
@@ -270,6 +367,8 @@ const server = http.createServer(async (req, res) => {
   const url = new URL(req.url, `http://${req.headers.host}`);
   try {
     if (req.method === 'GET' && url.pathname === '/api/runs') return handleRuns(req, res);
+    if (req.method === 'GET' && url.pathname === '/api/fs') return handleFs(req, res, url);
+    if (req.method === 'POST' && url.pathname === '/api/checkup') return await handleCheckup(req, res);
     if (req.method === 'GET' && url.pathname === '/api/replay') return handleReplay(req, res, url);
     if (req.method === 'GET' && url.pathname === '/api/trace') return handleTrace(req, res, url);
     if (req.method === 'POST' && url.pathname === '/api/run/stream') return await handleRunStream(req, res);

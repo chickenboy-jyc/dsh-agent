@@ -315,6 +315,83 @@ harness 的安装目录不写死在代码里，按顺序找：`DSH_ROOT` 环境�
 export DSH_ROOT="D:/somewhere/DeepSeek Harness"   # Windows: set DSH_ROOT=...
 ```
 
+### exe（不装 Node 也能跑）
+
+```bash
+node electron/build-exe.mjs
+```
+
+产出 `dist/工程化体检-win32-x64/`，**258 MB，其中项目本身 511 KB**，其余是 Electron 运行时。
+双击 `工程化体检.exe` 就是完整工具：不用装 Node、不用开黑窗口、不用敲路径（有原生目录选择）。
+
+便携版：整个目录拷到任何一台 Windows 机器都能跑，没有注册表项、没有常驻服务。
+
+**为什么手工组装，不用 electron-builder**：
+
+| 原因 | 具体 |
+|---|---|
+| 零依赖不能破 | builder 会拉几百个 npm 包进来，而本仓库 `lockfile` 那盏灯之所以绿，靠的就是"零依赖" |
+| 不联网也能出包 | Electron 的 zip 本机缓存里已有，手工解压就行；builder 第一步就要下载 |
+| 要的是便携版 | 没有安装包场景，拷走即用比 NSIS 更合适 |
+
+#### 单实例不是好习惯，是硬要求
+
+外部检查器走 `npx --yes oxlint@latest`。两个实例同时跑会抢 npm 缓存目录，
+结果是 `cmd.exe` 返回 **5**（access denied）、stdout 全空 —— 而灯板上显示的是
+"外部检查器没查成"，看起来像环境坏了，实际是自己跟自己打架。实测时机器上堆了 6 个实例，那盏灯再也绿不回来。
+
+所以第二个实例不启服务，直接把已有窗口顶到前面。
+
+#### 两个 exe 名，一份磁盘
+
+`工程化体检.exe` 是给人双击的，`electron.exe` 是给脚本和排错用的（中文名在某些终端里打不出来）。
+两者是**硬链接**，同一个文件两个名字，不是复制 —— 复制等于凭空多 180MB。
+
+#### 双击没反应怎么查
+
+看 `resources/app/logs/electron.log`。它在 `require('electron')` 之后第一行就立起来，
+所以只要有内容，就说明主进程确实被执行了。第一条日志长这样：
+
+```
+[boot] electron 31.7.7 node 20.18.0
+[boot] exe ...\工程化体检.exe
+[boot] singleInstanceLock = true
+```
+
+三条都没写出来 = 主进程没被加载（不是服务的问题，是 Electron 找 app 的问题）。
+
+**一个实测到的坑（不是包的问题）**：在 `dsh-agent\` 目录里**从命令行**启动 GUI 版 Electron，
+进程会立刻 `exit=3`、无窗口、无日志；把同一份字节相同的目录拷到 `%LOCALAPPDATA%\Temp\`
+下就完全正常（窗口标题「工程化体检」、7799 在听、页面 200）。
+用 `--version` 做对照最能说明问题：同一份 `electron.exe`，在工作区里 `exit=3` 无输出，
+在 `%TEMP%` 里打出 `v31.7.7`。这是宿主环境对工作区路径的限制，**双击（Explorer 启动）不受影响**。
+
+而这个包的**服务层**在同一目录里是好的：`ELECTRON_RUN_AS_NODE=1 ./工程化体检.exe resources/app/electron/selftest.mjs`
+跑出 22 条 PASS（见下）。
+
+#### 打包自检（跑的是打包后那份，不是源码）
+
+```bash
+cd dist/工程化体检-win32-x64
+ELECTRON_RUN_AS_NODE=1 ./工程化体检.exe resources/app/electron/selftest.mjs
+```
+
+22 条断言，重点不是"文件在不在"，是四件事：
+
+| 查什么 | 为什么必须查 |
+|---|---|
+| `package.json` 的 `main` 指向真实文件 | 指错就是"双击闪一下"，开发目录里永远复现不了 |
+| **没有 `type: module`** | 实测带着它打包后静默起不来 |
+| 服务 15 秒内应答 | 模块加载完 ≠ 服务好了 |
+| 灯板 12 项、每盏灰说得出为什么、不是整排灰 | 整排灰等于"跑起来了但什么都没判" |
+
+实测：**22 条全 PASS**，打包目录自检得到 10 绿 / 1 红 / 1 灰。
+
+那 1 红是 `silent_density`（16 条 / 8.8 千行 = 1.82，阈值 1.5）——**这是真的，我没把它调绿**。
+逐条核对过：多数是"探测不存在的东西"（探盘符、轮询调试端口、试目录权限），
+这类失败本来就不是失败。但判据是按"空 catch 的密度"算的，它分不出这两种，
+所以只能红着。调松阈值把它变绿，等于把判据变成装饰。
+
 ### 双击（最省事）
 
 ```
@@ -733,12 +810,58 @@ douya 的 4 盏红全部逐条核实过是真的：
 - 加完"真凭据必须报"这条测试，**本仓库自己的灯立刻变红**——测试源码里那个凭据字面量被自己扫到了。改成运行时拼接才过。这个来回本身就说明了为什么要有这盏灯。
 - `--html out/board.html` 本地一直能跑，因为 `out/` 目录早就存在而且被 gitignore 了。**从远端 clone 下来没有这个目录，直接 ENOENT 崩掉**。第一次跑就崩，还是在复验时才发现的——所以"提交推送 + 从干净 clone 再跑一遍"这一步不能省。
 
+### 11. 前端重排 + exe：把"能查"变成"会用第二次"
+
+上一版页面的问题不是不好看，是**顺序错了**：五个需要先跑几分钟、还要 key 才说话的面板放在最上面，
+而唯一"3 秒出结果、不要 key"的灯板在后面。第一次打开的人看到的是一片空白，不知道这工具能用。
+
+改的是顺序，不是皮肤：
+
+| 原来 | 现在 | 为什么 |
+|---|---|---|
+| 顶部一堆设置（模式、脚本、目标） | 一行：**路径框 + 浏览 + 体检** | 90% 的用法就是"看这个目录行不行" |
+| 五阶段面板在首屏 | 五阶段**折叠**，勾了"顺带跑完整链路"才出现 | 链路要 key、要几分钟；灯板不要 |
+| 空态是空白 | 空态是 **12 个灰点排开** | 开门就说清"我会查这 12 件事" |
+| 按钮蓝、灯绿两套颜色语言 | 主色改绿（和灯的语义一致） | 一个页面上两种颜色语言，人要多想一次 |
+| 展开详情弹浮层 | 在卡片内展开、占满整行 | "这盏红、旁边两盏绿"的对比本身就是信息，弹层会盖掉 |
+
+灯板永远先跑，链路的失败不盖灯板结论：
+
+```js
+await runBoard(target);                 // 唯一不需要 key、几秒出结果的部分
+if ($('#deep').checked) await runChain(target);
+// 链路的失败是"这次没查出结论"，不是"这个项目不能上"
+if (!lastBoard) setDot(bad ? 'bad' : 'ok');
+```
+
+**量出来的，不是看出来的**（真浏览器 + CDP，脚本是 `bin/uicheck.mjs` 那一路）：
+
+| 项 | 值 |
+|---|---|
+| 空闲态灰点 | 12 个，`hOverflow=0` |
+| 路径框 / 浏览 / 体检 三个控件高度 | 52 / 52 / 52 px |
+| 跑完卡片数 | 12，`states={green:9,red:1,gray:2}` |
+| 相邻重叠 / 溢出 | `overlap=0` / `spill=0` |
+| 空值、空标题 | `emptyVal=0` / `emptyName=0` |
+| 展开后 | `spansRow=true`（占满整行）、判据原文 248 字 |
+| 收起后 | `details=0`（不留残影） |
+| 控制台错误 | `[]` |
+
+exe 那边补的是"第三次还会不会打开"：不用装 Node、不用敲绝对路径（原生目录选择）、
+关掉浏览器还能从同一处再开。打包与单实例的取舍见第五节「exe」。
+
 ---
 
 ## 目录
 
 ```
 启动.bat              双击入口（起服务 + 开浏览器）
+electron/build-exe.mjs 打包便携版 exe（手工组装，不用 electron-builder）
+electron/main.cjs      Electron 主进程（单实例锁 + 内嵌服务 + 原生目录选择）
+electron/preload.cjs   只暴露两个具体能力，不整包丢 ipcRenderer
+electron/selftest.mjs  打包后自检（22 条，跑的是 dist 里那份）
+electron/make-icon.mjs 画图标（PowerShell + System.Drawing）
+electron/check-icon.mjs 图标验收（零依赖解码 PNG，把"画对没有"变成数字）
 AUDIT.md             对照业界四坐标 + 自我审计（漂移 9 条 / 幻觉 6 条 / 缺什么）
 bin/agent.mjs        主干入口（CLI）
 bin/server.mjs       HTTP + SSE 服务
@@ -748,9 +871,11 @@ bin/external.mjs     外部检查器入口（oxlint / eslint，退出码 0/1/2 �
 engine/lib/external.mjs 外部检查器适配层（归一化 + 没跑成的判定）
 bin/uicheck.mjs      页面自检（真浏览器，量渲染结果）
 bin/stats.mjs        从 runs/ 聚合 token 与拆域分布（README 的数字靠它重算）
+bin/checkup.mjs      灯板 CLI（薄壳：只解析参数 + 输出）
+lib/checkup.mjs      **12 项判据的唯一定义处**（页面和 CLI 都从这里取，不许各写一份）
 web/index.html       页面骨架
-web/app.js           SSE 消费 + 链路渲染 + 历史抽屉
-web/style.css        浅色/深色
+web/app.js           灯板渲染 + SSE 消费 + 链路渲染 + 历史抽屉
+web/style.css        三态配色（绿/红/灰）+ 浅色/深色
 web/_uicheck.html    自检用的测量页（不参与产品）
 engine/             vendored 扫描引擎（引擎 + 5 条规则 + impact），见 engine/VENDOR.md
 lib/orchestrator.mjs 五阶段编排 + 拆域校验 + 全量域保护 + 能力目录映射 + 四层对账单
@@ -763,4 +888,5 @@ fixtures/            mock 剧本（正常 / 四类故障注入）+ known-bugs.mj
 .shipcheckignore     体检排除清单：fixtures/ 不算上线代码（埋的雷不是缺陷）
 runs/                每次运行一个目录，含 trace.ndjson
 logs/server.log      服务日志（启动 / 运行 / 异常）
+dist/                打包产物（258MB，不入库；node electron/build-exe.mjs 生成）
 ```

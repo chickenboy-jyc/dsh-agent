@@ -1,0 +1,134 @@
+// 打包后的自检：验证"这包能不能用"，不只是"文件在不在"。
+//
+// ── 为什么需要它 ──────────────────────────────────────────────────
+//
+// 打包最容易出的错不是崩溃，是**缺文件**：少一个 web/、少一个 fixtures/、
+// 或者 package.json 的 main 指错 —— 而表现都是"双击没反应"或"页面空白"。
+// 这种错在开发目录里永远复现不了，只有打包产物里有。
+//
+// 所以这个脚本跑的是**打包后的那一份**（resources/app 里的），不是源码。
+//
+// ── 怎么跑 ────────────────────────────────────────────────────────
+//
+//   set ELECTRON_RUN_AS_NODE=1 && 工程化体检.exe resources\app\electron\selftest.mjs
+//
+// 用 ELECTRON_RUN_AS_NODE 是为了不开窗口也能验证服务这一层。
+// 注意：从 Electron 宿主（比如某些 IDE）里启动时，环境里可能已经带着
+// ELECTRON_RUN_AS_NODE=1，那反而是好事；但从命令行手动跑 GUI 时
+// 必须显式清掉它，否则 exe 会以 node 模式运行、不弹窗口。
+
+import fs from 'node:fs';
+import path from 'node:path';
+
+const APP = path.resolve(import.meta.dirname, '..');
+const PORT = process.env.DSH_PORT || '7807';
+process.env.PORT = PORT;
+
+let fail = 0;
+const ok = (name, cond, detail = '') => {
+  console.log(`${cond ? 'PASS' : 'FAIL'}  ${name}${cond ? '' : '  — ' + detail}`);
+  if (!cond) fail++;
+};
+
+// ── 1. 该在的东西在不在 ──
+//
+// 这一组看起来像废话，但打包漏文件就是这么发生的：
+// copyTree 遇到一个不认识的目录名就跳过，而且**不会报错**。
+const NEED = [
+  'bin/server.mjs', 'bin/agent.mjs', 'bin/checkup.mjs', 'bin/selftest.mjs',
+  'lib/orchestrator.mjs', 'lib/guards.mjs', 'lib/checkup.mjs',
+  'tools/index.mjs',
+  'engine/lib/engine.mjs', 'engine/lib/external.mjs',
+  'engine/rules/silent-catch.mjs',
+  'web/index.html', 'web/style.css', 'web/app.js',
+  'fixtures/mock-script.json',
+  'electron/main.cjs', 'electron/preload.cjs',
+  'package.json',
+];
+for (const f of NEED) {
+  ok(`打包里有 ${f}`, fs.existsSync(path.join(APP, f)));
+}
+
+// ── 2. package.json 的 main 指对了没有 ──
+const pkg = JSON.parse(fs.readFileSync(path.join(APP, 'package.json'), 'utf8'));
+ok('package.json 的 main 指向一个真实文件',
+  !!pkg.main && fs.existsSync(path.join(APP, pkg.main)), pkg.main);
+
+// type: module 会和 .cjs 主进程打架 —— 实测过：带着它会静默起不来。
+// 这里不是"检查风格"，是检查一个已知会致命的配置项。
+ok('package.json 没有 type:module（会和 .cjs 主进程打架）', pkg.type !== 'module', String(pkg.type));
+
+// ── 3. 服务真的能起来 ──
+console.log('');
+console.log(`启动服务（端口 ${PORT}）…`);
+let ready = false;
+try {
+  await import(pathToFileURLSafe(path.join(APP, 'bin', 'server.mjs')));
+  for (let i = 0; i < 60; i++) {
+    try {
+      const r = await fetch(`http://127.0.0.1:${PORT}/api/runs`, { signal: AbortSignal.timeout(1200) });
+      if (r.ok) { ready = true; break; }
+    } catch { /* 还在起 */ }
+    await new Promise(r => setTimeout(r, 250));
+  }
+} catch (e) {
+  console.log('  启动时抛错：' + e.message);
+}
+ok('服务在 15 秒内应答', ready);
+
+if (!ready) {
+  console.log('');
+  console.log('服务没起来，后面几项没法测。看 logs/server.log。');
+  process.exit(1);
+}
+
+// ── 4. 页面资源拿得到 ──
+for (const [p, mustHave] of [['/', '<title>'], ['/style.css', ':root'], ['/app.js', '/api/checkup']]) {
+  let body = '';
+  try { body = await (await fetch(`http://127.0.0.1:${PORT}${p}`)).text(); } catch { /* 下面判 */ }
+  ok(`GET ${p} 返回内容`, body.includes(mustHave), `len=${body.length}`);
+}
+
+// ── 5. 灯板能出结论（不是 500，也不是空）──
+//
+// 拿 app 自己当目标：它一定存在、一定有 package.json、一定不是空的。
+// 而且这样测的是"完整判据链"，包括外部检查器那一步。
+let board = null;
+try {
+  const r = await fetch(`http://127.0.0.1:${PORT}/api/checkup`, {
+    method: 'POST',
+    headers: { 'content-type': 'application/json' },
+    body: JSON.stringify({ target: APP }),
+    signal: AbortSignal.timeout(180000),
+  });
+  board = await r.json();
+  ok('灯板返回 200', r.ok, `HTTP ${r.status} ${JSON.stringify(board).slice(0, 120)}`);
+} catch (e) {
+  ok('灯板返回 200', false, e.message);
+}
+
+if (board) {
+  ok('灯板有 12 项判据', (board.results || []).length === 12, String((board.results || []).length));
+  ok('每项都有 state 且只有三种值',
+    (board.results || []).every(r => ['green', 'red', 'gray'].includes(r.state)));
+  ok('每项都带判据原文', (board.results || []).every(r => String(r.rule || '').length > 10));
+  ok('每盏灰灯都说得出为什么',
+    (board.results || []).filter(r => r.state === 'gray').every(r => String(r.why || '').trim()));
+  // 不能 12 盏全灰：那说明"跑起来了但什么都没判"，等于没测
+  ok('不是整排灰（至少判成了几项）',
+    (board.results || []).filter(r => r.state !== 'gray').length >= 6,
+    JSON.stringify(board.tally));
+  console.log('');
+  console.log(`  灯板结果：通过 ${board.tally.green} / 不通过 ${board.tally.red} / 没查成 ${board.tally.gray}`);
+  console.log(`  规模：${board.scale.files} 个文件 / ${(board.scale.lines / 1000).toFixed(1)} 千行`);
+}
+
+console.log('');
+console.log(fail === 0 ? '打包自检全通过' : `打包自检失败 ${fail} 条`);
+// 服务还开着，得主动退
+process.exit(fail ? 1 : 0);
+
+function pathToFileURLSafe(p) {
+  // 不引 node:url 是为了少一个到处都要处理的编码坑；Windows 路径统一成 file:///C:/...
+  return 'file:///' + p.replace(/\\/g, '/');
+}

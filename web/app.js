@@ -1,5 +1,11 @@
-// 前端逻辑：SSE 收每一步，边跑边画链路。
-// 关键点：结果面板是次要的，链路是主体 —— 因为"改完看最终答案"正是要摆脱的习惯。
+// 前端逻辑。两块东西：
+//   1) 灯板 —— 首屏主体，3 秒出结果，不要 key
+//   2) 五阶段链路 —— 勾了"顺带跑完整链路"才有，边跑边画
+//
+// 为什么灯板是主体而不是"附加功能"：
+// 这个工具存在的意义是回答"能不能上"。而回答这个问题最快的路径不是
+// 让模型读一遍代码（要 key、几分钟、还可能跑偏），是 12 条固定判据。
+// 链路那部分是"为什么"，灯板是"什么"。先给什么，再给为什么。
 
 const $ = (s) => document.querySelector(s);
 const el = (tag, cls, text) => {
@@ -11,8 +17,41 @@ const el = (tag, cls, text) => {
 
 let mode = 'real';
 let running = false;
+let lastBoard = null;   // 最近一次灯板结果，历史回看时用得上
 
-// ---------- 模式切换 ----------
+// ─────────────────────────── 目标路径 ───────────────────────────
+
+const LAST_KEY = 'dsh-agent.lastTarget';
+try {
+  const last = localStorage.getItem(LAST_KEY);
+  if (last && !$('#target').value) $('#target').value = last;
+} catch { /* 隐私模式下 localStorage 会抛，忽略即可，不影响功能 */ }
+
+$('#target').addEventListener('keydown', (e) => { if (e.key === 'Enter') mainAction(); });
+
+// 浏览按钮：Electron 里走系统原生对话框（能选就选，不要人敲路径），
+// 浏览器里退回自己画的目录列表。
+$('#btnPick').addEventListener('click', async () => {
+  const native = globalThis.dsh?.pickDir;
+  if (native) {
+    const dir = await native().catch(() => null);
+    if (dir) { $('#target').value = dir; }
+    return;
+  }
+  openPicker($('#target').value.trim() || null);
+});
+
+// ─────────────────────────── 主按钮 ───────────────────────────
+
+$('#btnRun').addEventListener('click', mainAction);
+
+// 勾了"顺带跑完整链路"才露出模式/剧本。
+// 一直露着会让人以为"不勾也会调模型"，那是假的 —— 一切会花钱/花时间的开关都得有明确前提。
+$('#deep').addEventListener('change', () => {
+  $('#modeGroup').hidden = !$('#deep').checked;
+  if ($('#deep').checked) $('#stage').hidden = false;
+});
+
 $('#modeSeg').addEventListener('click', (e) => {
   const b = e.target.closest('button[data-mode]');
   if (!b) return;
@@ -34,39 +73,252 @@ function syncScript() {
 }
 syncScript();
 
-// ---------- 跑 ----------
-$('#btnRun').addEventListener('click', startRun);
-$('#target').addEventListener('keydown', (e) => { if (e.key === 'Enter') startRun(); });
-
-// 记住上次检查的对象：这个工具是反复用的，每次重敲一遍绝对路径纯属折腾。
-const LAST_KEY = 'dsh-agent.lastTarget';
-try {
-  const last = localStorage.getItem(LAST_KEY);
-  if (last && !$('#target').value) $('#target').value = last;
-} catch { /* 隐私模式下 localStorage 会抛，忽略即可，不影响功能 */ }
-
-async function startRun() {
+async function mainAction() {
   if (running) return;
   const target = $('#target').value.trim();
-  if (!target) { toast('先填个路径'); $('#target').focus(); return; }
+  if (!target) { toast('先选个目录'); $('#target').focus(); return; }
 
   running = true;
-  $('#btnRun').disabled = true;
-  stopTick();
+  const btn = $('#btnRun');
+  const label = btn.querySelector('.label');
+  const keep = label.textContent;
+  btn.disabled = true;
+  label.textContent = '检查中…';
+  setDot('running');
   try { localStorage.setItem(LAST_KEY, target); } catch { /* 同上 */ }
+
+  try {
+    // 灯板永远先跑 —— 它是这次检查里唯一"不需要 key"的部分。
+    // 五阶段挂了（没 key / harness 没装 / 模型不听话），灯板的结果仍然有效。
+    await runBoard(target);
+    if ($('#deep').checked) await runChain(target);
+  } finally {
+    running = false;
+    btn.disabled = false;
+    label.textContent = keep;
+  }
+}
+
+// ─────────────────────────── 灯板 ───────────────────────────
+
+const STATE_WORD = { green: '通过', red: '不通过', gray: '没查成' };
+
+async function runBoard(target) {
+  $('#boardIdle').hidden = true;
+  $('#lights').hidden = false;
+  $('#lights').innerHTML = '';
+  $('#boardMeta').textContent = '检查中…';
+  // 先把 12 个"待定"骨架画出来：3 秒的等待也需要进度感，
+  // 否则点了没反应，人会以为按钮坏了再点一次。
+  for (let i = 0; i < 12; i++) {
+    const sk = el('div', 'light');
+    sk.style.opacity = '.35';
+    sk.appendChild(el('span', 'led'));
+    sk.appendChild(el('span', 'lname', '　'));
+    sk.appendChild(el('span', 'lval', ''));
+    $('#lights').appendChild(sk);
+  }
+
+  let p;
+  try {
+    const r = await fetch('/api/checkup', {
+      method: 'POST',
+      headers: { 'content-type': 'application/json' },
+      body: JSON.stringify({ target }),
+    });
+    p = await r.json();
+    if (!r.ok) throw new Error(p.error || `HTTP ${r.status}`);
+  } catch (e) {
+    // 灯板失败必须显式说出来。悄悄留 12 个骨架，看起来像"还在跑"。
+    $('#lights').innerHTML = '';
+    $('#boardMeta').textContent = '没跑成';
+    const box = el('div', 'board-idle');
+    box.appendChild(el('p', '', `灯板没跑起来：${e.message}`));
+    box.appendChild(el('p', 'sub', '这一屏不能当作"没有问题"。'));
+    $('#lights').hidden = true;
+    $('#board').appendChild(box);
+    setDot('bad');
+    toast(e.message);
+    return;
+  }
+
+  lastBoard = p;
+  renderBoard(p);
+  setDot(p.tally.red ? 'bad' : (p.tally.gray ? 'ok' : 'ok'));
+}
+
+function renderBoard(p) {
+  const box = $('#lights');
+  box.innerHTML = '';
+  $('#tally').hidden = false;
+  $('#pillG').textContent = `通过 ${p.tally.green}`;
+  $('#pillR').textContent = `不通过 ${p.tally.red}`;
+  $('#pillX').textContent = `没查成 ${p.tally.gray}`;
+  const kl = (p.scale.lines / 1000).toFixed(1);
+  $('#boardMeta').textContent = `${p.scale.files} 个文件 / ${kl} 千行 · ${p.results.length} 项判据`;
+  $('#boardFoot').hidden = false;
+
+  for (const r of p.results) {
+    const card = el('button', 'light');
+    card.dataset.state = r.state;
+    card.type = 'button';
+    card.appendChild(el('span', 'led'));
+    // 短标题管"一眼认出是哪一项"，完整标题在展开后的判据里逐字可核。
+    card.appendChild(el('span', 'lname', r.short || r.title));
+    card.appendChild(el('span', 'lval', valueOf(r)));
+
+    card.addEventListener('click', () => {
+      const open = card.classList.contains('open');
+      // 一次只开一个：12 盏灯同时展开会把"哪盏红"这个信息冲淡。
+      [...box.children].forEach(c => {
+        c.classList.remove('open');
+        c.querySelector('.detail')?.remove();
+      });
+      if (open) return;
+      card.classList.add('open');
+      card.appendChild(buildDetail(r));
+    });
+
+    box.appendChild(card);
+  }
+}
+
+// 卡片右侧那个短值。不许空着 —— 空着会让人以为是没查到。
+function valueOf(r) {
+  if (r.state === 'green') {
+    // "0 条"/"零依赖" 这种直接给，长的（比如测试脚本列表）截一下
+    const d = String(r.detail || '');
+    if (d.length <= 12) return d;
+    return '通过';
+  }
+  if (r.state === 'red') {
+    const m = String(r.detail || '').match(/^(\d+)/);
+    return m ? `${m[1]} 处` : '不通过';
+  }
+  return '判不了';
+}
+
+function buildDetail(r) {
+  const d = el('div', 'detail');
+  const say = r.state === 'red' ? r.detail : (r.detail || r.why);
+  if (say) d.appendChild(el('p', 'why', say));
+  if (r.state === 'gray' && r.why && r.why !== say) d.appendChild(el('p', 'why', r.why));
+
+  if ((r.evidence || []).length) {
+    const evs = el('div', 'evs');
+    for (const e of r.evidence) {
+      const name = String(e.file || '').split(/[\\/]/).pop() || '?';
+      evs.appendChild(el('div', 'ev', `${name}:${e.line}  ${e.message || ''}`));
+    }
+    d.appendChild(evs);
+  }
+
+  const rule = el('div', 'rule');
+  // 可靠度必须标在明面上。不标的话，读的人分不清"这是硬规矩"还是"这是他的偏好"，
+  // 于是要么盲从经验阈值，要么连客观判据一起不信。
+  rule.appendChild(el('span', 'rule-tag' + (r.basis === 'empirical' ? ' empirical' : ''),
+    r.basis === 'empirical' ? '判据 · 经验阈值（可调）' : '判据 · 客观'));
+  rule.appendChild(el('p', '', r.rule));
+  d.appendChild(rule);
+  return d;
+}
+
+// ─────────────────────────── 目录选择（浏览器兜底） ───────────────────────────
+
+let pickerPath = null;
+
+async function openPicker(start) {
+  $('#picker').hidden = false;
+  await loadDir(start);
+}
+
+async function loadDir(p) {
+  const list = $('#listing');
+  list.innerHTML = '<p class="dim" style="padding:14px 16px">加载中…</p>';
+  let d;
+  try {
+    const r = await fetch('/api/fs' + (p ? `?path=${encodeURIComponent(p)}` : ''));
+    d = await r.json();
+    if (!r.ok) throw new Error(d.error || `HTTP ${r.status}`);
+  } catch (e) {
+    list.innerHTML = '';
+    list.appendChild(el('p', 'dim', `读不了：${e.message}`));
+    return;
+  }
+
+  pickerPath = d.path || p || null;
+  $('#crumbs').textContent = pickerPath || '选一个盘';
+  list.innerHTML = '';
+
+  if (d.parent) {
+    const up = el('button', 'entry up');
+    up.type = 'button';
+    up.appendChild(icon('up'));
+    up.appendChild(el('span', 'ename', '..'));
+    up.addEventListener('click', () => loadDir(d.parent));
+    list.appendChild(up);
+  }
+
+  for (const e of d.entries) {
+    const row = el('button', `entry ${e.dir ? '' : 'file'}`);
+    row.type = 'button';
+    row.appendChild(icon(e.dir ? 'dir' : 'file'));
+    row.appendChild(el('span', 'ename', e.name));
+    if (e.dir) row.addEventListener('click', () => loadDir(e.path));
+    list.appendChild(row);
+  }
+
+  if (!d.entries.length) list.appendChild(el('p', 'dim', '这层是空的'));
+
+  // 这一层是不是一个可以体检的目标（有 package.json / .git 之类）。
+  // 有就明说，省得人自己猜"选到哪一层才对"。
+  const foot = $('#pickerPick');
+  foot.textContent = d.isProject ? '就用这个目录（看起来是个工程）' : '就用这个目录';
+  foot.disabled = !pickerPath;
+}
+
+function icon(kind) {
+  const svg = document.createElementNS('http://www.w3.org/2000/svg', 'svg');
+  svg.setAttribute('class', 'eico');
+  svg.setAttribute('viewBox', '0 0 24 24');
+  svg.setAttribute('fill', 'none');
+  const p = document.createElementNS('http://www.w3.org/2000/svg', 'path');
+  p.setAttribute('stroke', 'currentColor');
+  p.setAttribute('stroke-width', '1.7');
+  p.setAttribute('stroke-linejoin', 'round');
+  p.setAttribute('stroke-linecap', 'round');
+  p.setAttribute('d', kind === 'dir'
+    ? 'M3 7.5A1.5 1.5 0 014.5 6h4l1.6 2H19.5A1.5 1.5 0 0121 9.5v8A1.5 1.5 0 0119.5 19h-15A1.5 1.5 0 013 17.5v-10z'
+    : kind === 'up' ? 'M12 19V5m0 0l-6 6m6-6l6 6'
+      : 'M7 3.5h6.5L18 8v12.5H7z');
+  svg.appendChild(p);
+  return svg;
+}
+
+$('#pickerMask').addEventListener('click', () => { $('#picker').hidden = true; });
+$('#pickerClose').addEventListener('click', () => { $('#picker').hidden = true; });
+$('#pickerPick').addEventListener('click', () => {
+  if (pickerPath) $('#target').value = pickerPath;
+  $('#picker').hidden = true;
+});
+
+// ─────────────────────────── 五阶段链路 ───────────────────────────
+
+async function runChain(target) {
+  $('#stage').hidden = false;
+  stopTick();
   $('#trace').innerHTML = '';
   $('#verdict').innerHTML = '<p class="dim">跑着…</p>';
   $('#usage').innerHTML = '';
   $('#causePanel').hidden = true;
   $('#gapsPanel').hidden = true;
   $('#stepCount').textContent = '0 步';
-  setDot('running');
 
   try {
     const resp = await fetch('/api/run/stream', {
       method: 'POST',
       headers: { 'content-type': 'application/json' },
-      body: JSON.stringify({ target, goal: $('#goal').value.trim(), mode, script: $('#script').value }),
+      body: JSON.stringify({ target, goal: '', mode, script: $('#script').value }),
     });
 
     if (!resp.ok || !resp.body) {
@@ -94,9 +346,6 @@ async function startRun() {
     }
   } catch (e) {
     failOut(e.message);
-  } finally {
-    running = false;
-    $('#btnRun').disabled = false;
   }
 }
 
@@ -110,29 +359,20 @@ function handleFrame(frame) {
   let p;
   try { p = JSON.parse(data); } catch { return; }
 
-  if (event === 'start') {
-    addStep({ kind: 'run_start', meta: p });
-  } else if (event === 'step') {
-    addStep(p);
-  } else if (event === 'done') {
-    renderDone(p);
-  } else if (event === 'fatal') {
-    failOut(p.error);
-  }
+  if (event === 'start') addStep({ kind: 'run_start', meta: p });
+  else if (event === 'step') addStep(p);
+  else if (event === 'done') renderDone(p);
+  else if (event === 'fatal') failOut(p.error);
 }
-
-// ---------- 链路渲染 ----------
 
 // 模型阶段是会静止的：拆域实测从 7 秒到 64 秒都出现过（同一份 prompt，
 // 差别在模型自己思考多久）。这段时间 trace 里一行都不会多，
 // 页面上看起来就是"点了没反应" —— 所以最后一行必须会走秒。
 // 这不是装饰，是让"正在跑"和"已经死了"能被区分开。
 let tickTimer = null;
-
 function stopTick() {
   if (tickTimer) { clearInterval(tickTimer); tickTimer = null; }
 }
-
 function startTick(row) {
   stopTick();
   const t0 = Date.now();
@@ -150,8 +390,6 @@ function addStep(ev) {
   if (empty) empty.remove();
 
   const row = el('div', 'step');
-
-  // 这一步是成功还是失败
   let tag = '', label = '', text = '', meta = '', code = '', cls = '';
   let failed = false;
 
@@ -238,7 +476,8 @@ function addStep(ev) {
   if (ev.kind === 'plan' || ev.kind === 'run_start') startTick(row);
 }
 
-// ---------- 结果 ----------
+// ─────────────────────────── 结果 ───────────────────────────
+
 const FIX_HINT = {
   'HARNESS_BUSY': '等另一个体检跑完再点。这不是 key 问题，别去换 key、别去查网络。',
   'CHANNEL': '换 key / 查网络 / 看 harness 是否装好。不要改 prompt，不要改代码。',
@@ -250,6 +489,12 @@ const FIX_HINT = {
   'EMPTY': '先分清是查询条件错还是数据真没有，别让模型猜。',
   'MODEL_BAD': '模型输出不可用。查 prompt 约束，或换模型。',
   'LOOP': '出现循环调用。这条最伤 token，必须立刻掐掉。',
+};
+const FIX_HINT_KEY = {
+  HARNESS_BUSY: 'harness 被占用',
+  CHANNEL: '通道故障', DATA_DIRTY: '数据脏', ARGS_WRONG: '参数错',
+  PLAN_DRIFT: '规划跑偏', TOOL_BROKEN: '工具坏', TIMEOUT: '超时',
+  EMPTY: '空结果', MODEL_BAD: '模型输出', LOOP: '循环调用',
 };
 
 function renderDone(p) {
@@ -283,30 +528,25 @@ function renderDone(p) {
   $('#usage').appendChild(html(`<span>输出 <b>${u.completion || 0}</b> tok</span>`));
   if (u.cacheRead) $('#usage').appendChild(html(`<span>缓存命中 <b>${u.cacheRead}</b></span>`));
 
-  // 归因
   const causes = p.causes || [];
   if (causes.length) {
     $('#causePanel').hidden = false;
     $('#causeCount').textContent = `${causes.length} 处`;
     const box = $('#causes');
     box.innerHTML = '';
-
     const byKind = new Map();
     for (const c of causes) {
       if (!byKind.has(c.cause)) byKind.set(c.cause, []);
       byKind.get(c.cause).push(c);
     }
-
     for (const [kind, list] of byKind) {
       const card = el('div', 'cause');
       const head = el('div', 'head');
       head.appendChild(el('span', 'name', kind));
       head.appendChild(el('span', 'num', `×${list.length}`));
       card.appendChild(head);
-
       // 修法优先用稳定代号查表；老 trace 没有 causeCode 时才退回中文匹配。
       card.appendChild(el('div', 'fix', guessFix(list[0].causeCode, kind)));
-
       for (const c of list.slice(0, 3)) {
         card.appendChild(el('div', 'ev', `step ${c.seq}  ${c.evidence || c.message || ''}`));
       }
@@ -315,7 +555,6 @@ function renderDone(p) {
     }
   }
 
-  // 缺口
   if (rep?.gaps?.length) {
     $('#gapsPanel').hidden = false;
     const g = $('#gaps');
@@ -324,23 +563,17 @@ function renderDone(p) {
   }
 
   const bad = causes.some(c => /CHANNEL|PLAN_DRIFT|ARGS_WRONG/.test(c.cause));
-  setDot(bad ? 'bad' : 'ok');
+  // 链路跑挂了不该把灯板刚给的"通过"盖掉：链路的失败是"这次没查出结论"，
+  // 不是"这个项目不能上"。所以这里只在没有灯的情况下才改状态点。
+  if (!lastBoard) setDot(bad ? 'bad' : 'ok');
   if (p.status && p.status !== 'ok') toast(`运行状态：${p.status}`);
 }
-
-const FIX_HINT_KEY = {
-  HARNESS_BUSY: 'harness 被占用',
-  CHANNEL: '通道故障', DATA_DIRTY: '数据脏', ARGS_WRONG: '参数错',
-  PLAN_DRIFT: '规划跑偏', TOOL_BROKEN: '工具坏', TIMEOUT: '超时',
-  EMPTY: '空结果', MODEL_BAD: '模型输出', LOOP: '循环调用',
-};
 
 // 修法表：用稳定代号做 key。
 // 前一版用中文文案 includes 匹配，文案改一个字就静默返回空字符串 ——
 // 修法那一栏空着，而用户不知道是漏配了还是本来就没有。
 function guessFix(code, kind) {
   if (code && FIX_HINT[code]) return FIX_HINT[code];
-  // 老 trace（没有 causeCode）走旧路，但同样要给出结果，不许静默空着
   if (kind) {
     for (const [k, cn] of Object.entries(FIX_HINT_KEY)) {
       if (String(kind).includes(cn) && FIX_HINT[k]) return FIX_HINT[k];
@@ -355,9 +588,11 @@ function setDot(state) { $('#dot').dataset.state = state; }
 
 function failOut(msg) {
   $('#verdict').innerHTML = '';
-  $('#verdict').appendChild(el('p', 'big')).appendChild(el('span', 'badge b-bad', '跑不起来'));
+  const big = el('p', 'big');
+  big.appendChild(el('span', 'badge b-bad', '跑不起来'));
+  $('#verdict').appendChild(big);
   $('#verdict').appendChild(el('p', 'dim', msg || '未知错误'));
-  setDot('bad');
+  if (!lastBoard) setDot('bad');
   toast(msg || '出错了');
 }
 
@@ -368,10 +603,11 @@ function toast(msg) {
   t.textContent = msg;
   t.classList.add('show');
   clearTimeout(toastTimer);
-  toastTimer = setTimeout(() => t.classList.remove('show'), 2600);
+  toastTimer = setTimeout(() => t.classList.remove('show'), 3000);
 }
 
-// ---------- 历史 ----------
+// ─────────────────────────── 历史 ───────────────────────────
+
 $('#btnHistory').addEventListener('click', async () => {
   $('#drawer').hidden = false;
   const box = $('#runs');
@@ -385,8 +621,7 @@ $('#btnHistory').addEventListener('click', async () => {
     const item = el('div', 'run-item');
     const top = el('div', 'top');
     top.appendChild(el('span', 'id', run.runId));
-    const st = el('span', 'st ' + (run.status === 'ok' ? 'b-ok' : 'b-warn'), run.status || '?');
-    top.appendChild(st);
+    top.appendChild(el('span', 'st ' + (run.status === 'ok' ? 'b-ok' : 'b-warn'), run.status || '?'));
     item.appendChild(top);
     item.appendChild(el('div', 'obj', run.target || ''));
     item.appendChild(el('div', 'obj',
@@ -402,6 +637,7 @@ $('#drawerMask').addEventListener('click', () => { $('#drawer').hidden = true; }
 // 加载历史运行：把 trace 重画一遍
 async function loadReplay(runId) {
   $('#drawer').hidden = true;
+  $('#stage').hidden = false;
   const r = await fetch(`/api/replay?run=${encodeURIComponent(runId)}`).then(x => x.json()).catch(() => null);
   if (!r) { toast('读不到这次运行'); return; }
 
@@ -409,7 +645,6 @@ async function loadReplay(runId) {
   t.innerHTML = '';
   $('#stepCount').textContent = '0 步';
 
-  // 从原始 trace 重放
   const resp = await fetch(`/api/trace?run=${encodeURIComponent(runId)}`).then(x => x.json()).catch(() => null);
   let finalEv = null;
   let lastUsage = null;

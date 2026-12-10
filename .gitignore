@@ -24,3 +24,7 @@ Thumbs.db
 # 灯板落盘（体检报告，不入库）
 checkup.html
 checkup-report.html
+
+# 打包产物：258MB，其中 99.8% 是 Electron 运行时，入库没有任何意义。
+# 要出包就 node electron/build-exe.mjs（会自动从本机 Electron 缓存拼装）。
+dist/

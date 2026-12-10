@@ -3,55 +3,93 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<title>工程化体检 · dsh-agent</title>
+<title>工程化体检</title>
 <link rel="stylesheet" href="/style.css">
 </head>
 <body>
-<div class="app">
+<div class="shell">
 
-  <header class="topbar">
-    <div class="brand">
-      <span class="logo"></span>
-      <div>
-        <h1>工程化体检</h1>
-        <p>主干编排固定 · 模型只管拆域和解释 · 每步可回放</p>
-      </div>
+  <header class="bar">
+    <div class="mark" aria-hidden="true">
+      <svg viewBox="0 0 24 24" fill="none"><path d="M4 13.2l4.6 4.6L20 6.4" stroke="currentColor" stroke-width="2.6" stroke-linecap="round" stroke-linejoin="round"/></svg>
     </div>
-    <div class="top-actions">
-      <button class="ghost" id="btnHistory">历史</button>
-      <span class="status-dot" id="dot" data-state="idle"></span>
+    <div class="titles">
+      <h1>工程化体检</h1>
+      <p>看一眼能不能上</p>
+    </div>
+    <div class="bar-right">
+      <span class="dot" id="dot" data-state="idle"></span>
+      <button class="quiet" id="btnHistory">历史</button>
     </div>
   </header>
 
-  <section class="runner card">
-    <div class="field">
-      <label>检查对象</label>
-      <div class="input-row">
-        <input id="target" type="text" placeholder="文件或目录的绝对路径，例如 C:\project\src" autocomplete="off" spellcheck="false">
-        <button class="primary" id="btnRun">开始体检</button>
-      </div>
+  <!-- 输入区：只有一行。这个工具是反复用的，每天点一次，
+       所以第一屏不能是个表单，得是个动作。 -->
+  <section class="compose">
+    <div class="pathbox" id="pathbox">
+      <svg class="ico" viewBox="0 0 24 24" fill="none" aria-hidden="true">
+        <path d="M3 7.5A1.5 1.5 0 014.5 6h4l1.6 2H19.5A1.5 1.5 0 0121 9.5v8A1.5 1.5 0 0119.5 19h-15A1.5 1.5 0 013 17.5v-10z" stroke="currentColor" stroke-width="1.7" stroke-linejoin="round"/>
+      </svg>
+      <input id="target" type="text" placeholder="选一个项目目录，或直接粘贴路径" autocomplete="off" spellcheck="false" aria-label="检查对象">
+      <button class="browse" id="btnPick">浏览</button>
     </div>
-    <div class="field">
-      <label>任务（可改，不填走默认）</label>
-      <input id="goal" type="text" placeholder="默认：找出会静默失败、会吞异常、规模失控、缓存可能变旧的地方" autocomplete="off">
-    </div>
-    <div class="field inline">
-      <label class="seg-label">模式</label>
-      <div class="segmented" id="modeSeg">
+    <button class="primary" id="btnRun">
+      <span class="label">体检</span>
+    </button>
+  </section>
+
+  <div class="under-compose">
+    <label class="check">
+      <input type="checkbox" id="deep">
+      <span>顺带跑完整链路<em>调模型 · 要 key · 几分钟</em></span>
+    </label>
+    <div class="mode-group" id="modeGroup" hidden>
+      <div class="seg" id="modeSeg">
         <button data-mode="real" class="on">真实</button>
-        <button data-mode="mock">预演（不调模型）</button>
+        <button data-mode="mock">预演</button>
       </div>
-      <label class="seg-label" style="margin-left:18px">故障剧本</label>
-      <select id="script">
-        <option value="mock-script.json">正常</option>
+      <select id="script" title="故障剧本只在预演模式下生效">
+        <option value="mock-script.json">正常剧本</option>
         <option value="mock-faults.json">注入四类故障</option>
       </select>
     </div>
+  </div>
+
+  <!-- 灯板：首屏主体。
+       放这里不是因为好看，是因为它是这个工具里唯一"3 秒出结果、不要 key"的部分。
+       五阶段要几分钟还得配 key —— 那不能是第一次打开的人看到的第一个东西。 -->
+  <section class="board" id="board">
+    <div class="board-head">
+      <h2>体检灯板</h2>
+      <div class="board-meta" id="boardMeta">还没跑</div>
+      <div class="tally" id="tally" hidden>
+        <span class="pill g" id="pillG">通过 0</span>
+        <span class="pill r" id="pillR">不通过 0</span>
+        <span class="pill x" id="pillX">没查成 0</span>
+      </div>
+    </div>
+
+    <div class="board-idle" id="boardIdle">
+      <div class="idle-lights" aria-hidden="true">
+        <i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i>
+      </div>
+      <p>12 项固定判据：会不会崩、出事看不看得见、能不能维护。</p>
+      <p class="sub">不用 key，几秒出结果。每盏灯点开都能看到判据原文和证据。</p>
+    </div>
+
+    <div class="lights" id="lights" hidden></div>
+
+    <div class="board-foot" id="boardFoot" hidden>
+      <span>「没查成」不是通过 —— 它需要人去处理，不计入绿灯。</span>
+      <span class="sep">·</span>
+      <span>经验阈值可调，但调之前先看抽样。</span>
+    </div>
   </section>
 
-  <main class="grid">
-    <section class="col-left">
-      <div class="card panel">
+  <!-- 五阶段：勾了"顺带跑"或点了运行才出现 -->
+  <section class="stage" id="stage" hidden>
+    <div class="col">
+      <div class="card panel" id="tracePanel">
         <div class="panel-head">
           <h2>决策链路</h2>
           <span class="counter" id="stepCount">0 步</span>
@@ -63,20 +101,18 @@
           <span><i class="k-err"></i>失败</span>
         </div>
         <div class="trace" id="trace">
-          <div class="empty" id="traceEmpty">
-            <p>还没有开始。</p>
-            <p class="dim">填个路径点开始。链路会逐步出现在这里——不用等跑完。</p>
+          <div class="empty">
+            <p>还没开始。</p>
+            <p class="dim">链路会逐步出现在这里，不用等跑完。</p>
           </div>
         </div>
       </div>
-    </section>
+    </div>
 
-    <section class="col-right">
-      <div class="card panel" id="verdictPanel">
+    <div class="col">
+      <div class="card panel">
         <div class="panel-head"><h2>判定</h2></div>
-        <div class="verdict" id="verdict">
-          <p class="dim">等结果</p>
-        </div>
+        <div class="verdict" id="verdict"><p class="dim">等结果</p></div>
         <div class="usage" id="usage"></div>
       </div>
 
@@ -93,21 +129,38 @@
         <div class="panel-head"><h2>没查到的</h2></div>
         <div class="gaps" id="gaps"></div>
       </div>
-    </section>
-  </main>
-
-  <div class="drawer" id="drawer" hidden>
-    <div class="drawer-mask" id="drawerMask"></div>
-    <aside class="drawer-body card">
-      <div class="panel-head">
-        <h2>历史运行</h2>
-        <button class="ghost" id="btnCloseDrawer">关闭</button>
-      </div>
-      <div class="runs" id="runs"><p class="dim">加载中…</p></div>
-    </aside>
-  </div>
+    </div>
+  </section>
 
 </div>
+
+<!-- 目录选择（浏览器模式下用；Electron 里走系统原生对话框，不会出现这一层） -->
+<div class="modal" id="picker" hidden>
+  <div class="modal-mask" id="pickerMask"></div>
+  <div class="modal-body card">
+    <div class="panel-head">
+      <h2>选一个目录</h2>
+      <button class="quiet" id="pickerClose">关闭</button>
+    </div>
+    <div class="crumbs" id="crumbs"></div>
+    <div class="listing" id="listing"></div>
+    <div class="modal-foot">
+      <button class="quiet" id="pickerPick">就用这个目录</button>
+    </div>
+  </div>
+</div>
+
+<div class="drawer" id="drawer" hidden>
+  <div class="drawer-mask" id="drawerMask"></div>
+  <aside class="drawer-body card">
+    <div class="panel-head">
+      <h2>历史运行</h2>
+      <button class="quiet" id="btnCloseDrawer">关闭</button>
+    </div>
+    <div class="runs" id="runs"><p class="dim">加载中…</p></div>
+  </aside>
+</div>
+
 <script src="/app.js"></script>
 </body>
 </html>
