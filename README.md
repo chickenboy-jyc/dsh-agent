@@ -296,6 +296,22 @@ node bin/replay.mjs --diff <a> <b>    # 对比两次
 
 ## 五、跑起来
 
+### 前置
+
+**零依赖。** 全部 `import` 只有 `node:fs` / `node:path` / `node:os` / `node:http` / `node:child_process` / `node:url`，没有 `package.json` 的 dependencies，不用 `npm install`。
+
+| 要什么 | 说明 |
+|---|---|
+| Node.js 20+ | 只用内置模块 |
+| DeepSeek Harness（可选） | 只在**真实模式**需要。没有也能用预演模式走完整条链路 |
+| API key（可选） | `~/.dsh/.credentials.yaml` 的 `refs.DEEPSEEK_API_KEY`，或环境变量 `DEEPSEEK_API_KEY` |
+
+harness 的安装目录不写死在代码里，按顺序找：`DSH_ROOT` 环境变量 → 各平台默认位置。找不到时的报错会列出查过哪些路径，并明确说**这不是模型的问题，换 key 不会好**。
+
+```bash
+export DSH_ROOT="D:/somewhere/DeepSeek Harness"   # Windows: set DSH_ROOT=...
+```
+
 ### 双击（最省事）
 
 ```

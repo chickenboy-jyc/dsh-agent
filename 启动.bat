@@ -5,8 +5,8 @@ cd /d "%~dp0"
 where node >nul 2>nul
 if errorlevel 1 (
   echo.
-  echo Node.js not found in PATH.
-  echo Install Node.js 18+ first, then run this again.
+  echo Node.js 20+ not found in PATH.
+  echo Install Node.js 20+ first, then run this again.
   echo.
   pause
   exit /b 1
