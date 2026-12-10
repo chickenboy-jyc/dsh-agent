@@ -303,6 +303,7 @@ node bin/replay.mjs --diff <a> <b>    # 对比两次
 | 要什么 | 说明 |
 |---|---|
 | Node.js 20+ | 只用内置模块 |
+| 完整仓库（含 `engine/`） | 扫描引擎已 vendored 进来，不用再找另一个仓库（见 `engine/VENDOR.md`） |
 | DeepSeek Harness（可选） | 只在**真实模式**需要。没有也能用预演模式走完整条链路 |
 | API key（可选） | `~/.dsh/.credentials.yaml` 的 `refs.DEEPSEEK_API_KEY`，或环境变量 `DEEPSEEK_API_KEY` |
 
@@ -493,6 +494,7 @@ web/index.html       页面骨架
 web/app.js           SSE 消费 + 链路渲染 + 历史抽屉
 web/style.css        浅色/深色
 web/_uicheck.html    自检用的测量页（不参与产品）
+engine/             vendored 扫描引擎（引擎 + 5 条规则 + impact），见 engine/VENDOR.md
 lib/orchestrator.mjs 五阶段编排 + 拆域校验 + 全量域保护 + 能力目录映射 + 四层对账单
 lib/guards.mjs       两层校验 + 动作分流
 lib/trace.mjs        NDJSON 全链路

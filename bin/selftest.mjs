@@ -8,6 +8,7 @@ import { extractJson } from '../lib/dsh-driver.mjs';
 import { analyze, CAUSE } from '../lib/replay.mjs';
 import fs from 'node:fs';
 import path from 'node:path';
+import { pathToFileURL } from 'node:url';
 
 let fail = 0;
 const ok = (name, cond, detail = '') => {
@@ -510,7 +511,12 @@ ok('证据推导：有域没查成 → 不能算全绿',
 // 答案不在代码里，在样本的文件标记里（`← [应命中 N]` / `← [不该报 X]`），
 // 这样就不会出现"改了几行，答案和样本对不上"的事 —— 那比没答案更糟。
 {
-  const { scan } = await import('../../shipcheck/lib/engine.mjs');
+  // 引擎路径要和 tools/index.mjs 用同一套规则（环境变量优先，否则仓库自带），
+  // 不然会出现"工具用 A 引擎、自测用 B 引擎"——两套结论不一致时不知道该信谁。
+  const ENGINE_ROOT = process.env.SHIPCHECK_ROOT
+    ? path.resolve(process.env.SHIPCHECK_ROOT)
+    : path.join(import.meta.dirname, '..', 'engine');
+  const { scan } = await import(pathToFileURL(path.join(ENGINE_ROOT, 'lib', 'engine.mjs')).href);
   const fixture = path.join(import.meta.dirname, '..', 'fixtures', 'known-bugs.mjs');
   const lines = fs.readFileSync(fixture, 'utf8').split('\n');
 

@@ -5,13 +5,38 @@
 
 import fs from 'node:fs';
 import path from 'node:path';
-import { fileURLToPath } from 'node:url';
-import { scan, loadRules } from '../../shipcheck/lib/engine.mjs';
+import { fileURLToPath, pathToFileURL } from 'node:url';
 
 const HERE = path.dirname(fileURLToPath(import.meta.url));
-// 不要在代码里写死一个绝对路径：换机器、换目录、同事拉一份就全废，
-// 而失败信息会伪装成"路径不存在 = 代码有问题"。
-const SHIPCHECK = process.env.SHIPCHECK_ROOT || path.resolve(HERE, '../../shipcheck');
+
+// 引擎放哪：环境变量优先，否则用仓库自带的 engine/。
+//
+// 这里原来有两层错，都表现为"我本地能跑，别人 clone 下来跑不了"：
+//   1. 路径指向仓库外的 ../../shipcheck —— 别人根本没有这个目录
+//   2. 用顶层静态 import —— 模块加载阶段就炸，SHIPCHECK_ROOT 根本来不及生效
+//      （那个变量写在 import 之后，救不了已经抛出的 ERR_MODULE_NOT_FOUND）
+// 现在：路径可覆盖 + 用动态 import，两个问题一起没了。
+const ENGINE = process.env.SHIPCHECK_ROOT
+  ? path.resolve(process.env.SHIPCHECK_ROOT)
+  : path.resolve(HERE, '../engine');
+
+let engineMod = null;
+async function engine() {
+  if (engineMod) return engineMod;
+  const p = path.join(ENGINE, 'lib', 'engine.mjs');
+  if (!fs.existsSync(p)) {
+    throw new Error(
+      `扫描引擎不存在：${p}\n`
+      + '处理方式：确认仓库完整（engine/ 目录），或用 SHIPCHECK_ROOT 指向引擎根目录。',
+    );
+  }
+  engineMod = await import(pathToFileURL(p).href);
+  return engineMod;
+}
+
+// 保持原来的调用写法：scan / loadRules 都是异步取模块，所以这里包一层。
+async function scan(...args) { return (await engine()).scan(...args); }
+async function loadRules(...args) { return (await engine()).loadRules(...args); }
 
 function ensureFile(p) {
   if (!fs.existsSync(p)) throw new Error(`路径不存在：${p}`);
@@ -126,7 +151,7 @@ export const TOOLS = [
       ensureIsFile(p);
       const { execFileSync } = await import('node:child_process');
       const out = execFileSync(process.execPath, [
-        path.join(SHIPCHECK, 'bin', 'impact.mjs'), p, ...lines.map(String),
+        path.join(ENGINE, 'bin', 'impact.mjs'), p, ...lines.map(String),
       ], { encoding: 'utf8', timeout: 60_000 });
       return { fetchedAt: new Date().toISOString(), data: [{ text: out }] };
     },
