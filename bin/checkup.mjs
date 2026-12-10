@@ -456,8 +456,18 @@ const LABEL = { green: '通过', red: '不通过', gray: '没查成' };
 
 // 灯板落盘要在 --json 早退之前做，否则 `--json --html` 就悄悄不写文件了。
 if (htmlOut) {
-  fs.writeFileSync(htmlOut, renderHtml(payload), 'utf8');
-  if (!asJson) console.log(`灯板已写出：${htmlOut}`);
+  try {
+    // 输出目录不存在就建。这一条是"从远端 clone 复验"时才暴露的：
+    // 本地能跑，是因为 out/ 这个目录早就存在（而且被 gitignore 了），
+    // clone 下来没有这个目录 —— 于是"在我机器上没问题"。
+    fs.mkdirSync(path.dirname(htmlOut), { recursive: true });
+    fs.writeFileSync(htmlOut, renderHtml(payload), 'utf8');
+    if (!asJson) console.log(`灯板已写出：${htmlOut}`);
+  } catch (e) {
+    // 写不出去就必须吵。悄悄失败的话，人会以为灯板在那儿，实际什么都没有。
+    console.error(`灯板写不出来：${htmlOut}\n${e.message}`);
+    process.exit(74);
+  }
 }
 
 // 退出码：红 > 灰 > 绿。

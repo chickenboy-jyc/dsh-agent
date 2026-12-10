@@ -1293,6 +1293,15 @@ ok('证据推导：有域没查成 → 不能算全绿',
   ok('灯板：--json 与 --html 同时给时，灯板文件照样落盘',
     fs.existsSync(bothOut) && both.code === 2, `code=${both.code} exists=${fs.existsSync(bothOut)}`);
 
+  // ⑩b 输出目录不存在时要自己建
+  //     这一条是"从远端 clone 复验"才暴露的：本地能跑，是因为 out/ 目录早就存在
+  //     而且被 gitignore 了；clone 下来没有这个目录，直接 ENOENT 崩掉。
+  //     "在我机器上没问题"的典型形态。
+  const deepOut = path.join(htmlCwd, 'nested', 'deeper', 'board.html');
+  const deep = runBoard(grayDir, ['--html', deepOut]);
+  ok('灯板：输出目录不存在时自己建（不靠本地遗留的目录）',
+    fs.existsSync(deepOut) && deep.code === 2, `code=${deep.code} exists=${fs.existsSync(deepOut)}`);
+
   // ⑪ 落盘的灯板要自带"没查成不是通过"这句 —— 截图/转给别人时不能丢这个前提
   const htmlText = fs.existsSync(bothOut) ? fs.readFileSync(bothOut, 'utf8') : '';
   ok('灯板：HTML 自带"没查成不是通过"的说明',
