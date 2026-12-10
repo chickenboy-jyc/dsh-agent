@@ -23,12 +23,30 @@ if (!fs.existsSync(RUNS)) {
   process.exit(0);
 }
 
+// 读一份 ndjson。
+//
+// 原来写的是 try { ...读+解析+过滤... } catch { return [] } ——
+// 于是"文件不存在"、"读不了"、"每一行都坏了"三种情况全变成"没有数据"，
+// 而 README 里的 token 数字就是靠它算的：**统计脚本静默吃掉坏数据，
+// 我再拿它的输出当证据**。工具扫自己时报的正是这一处。
 const read = (p) => {
+  let text;
   try {
-    return fs.readFileSync(p, 'utf8').trim().split('\n')
-      .map(l => { try { return JSON.parse(l); } catch { return null; } })
-      .filter(Boolean);
-  } catch { return []; }
+    text = fs.readFileSync(p, 'utf8');
+  } catch (e) {
+    // 不存在 = 这份运行没有这个文件，是正常情况；其它错误要吵出来
+    if (e.code === 'ENOENT') return [];
+    console.warn(`[stats] 读不了 ${p}：${e.message}（这份运行的统计会不准）`);
+    return [];
+  }
+  const lines = text.trim().split('\n').filter(Boolean);
+  const out = [];
+  let bad = 0;
+  for (const l of lines) {
+    try { out.push(JSON.parse(l)); } catch { bad++; }
+  }
+  if (bad) console.warn(`[stats] ${p} 有 ${bad} 行解析失败，已跳过（统计会偏低）`);
+  return out;
 };
 
 const rows = [];

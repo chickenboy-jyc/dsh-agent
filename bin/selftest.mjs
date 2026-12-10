@@ -744,6 +744,32 @@ ok('证据推导：有域没查成 → 不能算全绿',
     got.length === 4 && distSC.critical === 1 && distSC.high === 1
       && distSC.medium === 1 && distSC.low === 1,
     JSON.stringify(got.map(x => `L${x.line}/${x.severity}`)));
+
+  // ⑩ 可选绑定 `catch {` —— ES2019 写法，现代 lint 普遍建议"不用就别绑"。
+  //
+  // 这个盲区是靠"扫自己"才发现的：本仓库 36 个 `catch (`、31 个 `catch {`，
+  // 因为正则要求必须有括号，后者一个都没扫到 —— 113 个 catch 报出 0 条，
+  // 看起来"很干净"，实际漏了三分之一。这是最坏的一种错：
+  // **它不报错，还给你一个安心的数字。**
+  const fNoBind = path.join(dirSC, 'nobind.js');
+  fs.writeFileSync(fNoBind, [
+    'export function quiet() {',
+    '  try { return load(); } catch { }',            // ← 空 catch，无绑定，要报
+    '}',
+    'export function lost() {',
+    '  try { return db.get(1); } catch { return null; }', // ← 兜成 null，要报
+    '}',
+    'export function fine() {',
+    "  try { return load(); } catch { return { ok: false }; }", // ← 失败作为数据，不报
+    '}',
+  ].join('\n'));
+  const rNoBind = await scanSC([fNoBind], { only: ['silent-catch'] });
+  const nb = rNoBind.findings || [];
+  ok('silent-catch：`catch {` 可选绑定也要扫（不许因为没括号就看不见）',
+    nb.length === 2 && nb.some(x => x.line === 2) && nb.some(x => x.line === 5),
+    JSON.stringify(nb.map(x => `L${x.line}/${x.severity}`)));
+  ok('silent-catch：无绑定不等于豁免（失败仍然要有去处）',
+    !nb.some(x => x.line === 8), JSON.stringify(nb.map(x => `L${x.line}`)));
 }
 
 // ---------- 跳过的文件必须交出去（工具不许对自己静默）----------
@@ -792,7 +818,7 @@ ok('证据推导：有域没查成 → 不能算全绿',
   ok('跳过：全被跳过时 executed 必须为假（否则"没查"会被当成"没问题"）',
     rAll.meta && rAll.meta.executed === false && (rAll.data || []).length === 0,
     JSON.stringify(rAll.meta && { executed: rAll.meta.executed, n: (rAll.data || []).length }));
-  try { fs.rmSync(onlySkipped, { recursive: true, force: true }); } catch { /* 同上 */ }
+  try { fs.rmSync(onlySkipped, { recursive: true, force: true }); } catch { /* 删不掉不影响结论 */ }
 }
 
 // ---------- 召回率：拿答案已知的样本验"它到底查得出查不出" ----------
@@ -824,8 +850,8 @@ ok('证据推导：有域没查成 → 不能算全绿',
     else if (/←\s*\[不该报\s*[A-Z]\]/.test(l)) mustNot.push(ln);
   });
 
-  ok('召回样本：答案标记齐全（8 应命中 + 7 不该报）',
-    must.length === 8 && mustNot.length === 7,
+  ok('召回样本：答案标记齐全（9 应命中 + 7 不该报）',
+    must.length === 9 && mustNot.length === 7,
     `实际 ${must.length} / ${mustNot.length}`);
 
   const res = await scan([fixture]);
@@ -853,7 +879,7 @@ ok('证据推导：有域没查成 → 不能算全绿',
   }
 
   const missed = must.filter(ln => !hit.has(ln));
-  ok('召回样本：8 处该命中的全部命中（漏报即为不合格）',
+  ok('召回样本：9 处该命中的全部命中（漏报即为不合格）',
     missed.length === 0,
     `漏了第 ${missed.join('、')} 行`);
 
@@ -979,7 +1005,7 @@ ok('证据推导：有域没查成 → 不能算全绿',
   ok('端到端：跳过数按目标去重（两个域扫同一目录，不能说成 2 个）',
     !gs.some(g => /另有 [2-9]\d* 个文件没扫/.test(g)), JSON.stringify(gs).slice(0, 300));
 
-  try { fs.rmSync(d5, { recursive: true, force: true }); } catch { /* 同上 */ }
+  try { fs.rmSync(d5, { recursive: true, force: true }); } catch { /* 删不掉不影响结论 */ }
 }
 
 // ---------- 对账单：四层断哪一层，都要自己现形 ----------

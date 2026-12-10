@@ -78,7 +78,7 @@ async function getTarget() {
       const list = await r.json();
       const page = list.find(t => t.type === 'page' && t.url.includes('_uicheck'));
       if (page?.webSocketDebuggerUrl) return page.webSocketDebuggerUrl;
-    } catch { /* 还没起来 */ }
+    } catch { /* 调试端口还没起来，下面 sleep 后继续重试 */ }
     await sleep(250);
   }
   throw new Error('连不上 Chrome 调试端口');
