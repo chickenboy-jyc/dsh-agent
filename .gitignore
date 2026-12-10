@@ -20,3 +20,7 @@ Thumbs.db
 *.credentials.yaml
 .env
 .env.*
+
+# 灯板落盘（体检报告，不入库）
+checkup.html
+checkup-report.html

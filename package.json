@@ -7,12 +7,15 @@
     "dsh-agent": "bin/agent.mjs"
   },
   "scripts": {
+    "test": "node bin/selftest.mjs",
     "start": "node bin/server.mjs --open",
     "check": "node bin/agent.mjs",
+    "checkup": "node bin/checkup.mjs . --html checkup.html",
     "selftest": "node bin/selftest.mjs",
     "uicheck": "node bin/uicheck.mjs",
     "replay": "node bin/replay.mjs --latest",
-    "stats": "node bin/stats.mjs"
+    "stats": "node bin/stats.mjs",
+    "external": "node bin/external.mjs ."
   },
   "engines": {
     "node": ">=20"

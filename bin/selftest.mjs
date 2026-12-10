@@ -8,6 +8,8 @@ import { extractJson } from '../lib/dsh-driver.mjs';
 import { analyze, CAUSE } from '../lib/replay.mjs';
 import fs from 'node:fs';
 import path from 'node:path';
+import os from 'node:os';
+import { execFileSync } from 'node:child_process';
 import { pathToFileURL } from 'node:url';
 
 // 引擎路径：环境变量优先，否则用仓库自带的 engine/。
@@ -1166,6 +1168,137 @@ ok('证据推导：有域没查成 → 不能算全绿',
   ok('对账：缺口能翻成人话塞进报告',
     ledgerGaps(noDomain).some(g => /没有任何域认领/.test(g)),
     JSON.stringify(ledgerGaps(noDomain)));
+}
+
+// ---------- 灯板：三态不许混，灰不许当绿 ----------
+//
+// 这一组必须走子进程跑真命令，不能 import 判据函数。
+// 理由：灯板的价值全在"跑出来的那一行字和那个退出码"，
+// 而这两样恰好是单元测试最容易测不到的部分（内部函数对了，渲染/退出码错了，人看到的就是错的）。
+{
+  const CHECKUP = path.join(import.meta.dirname, 'checkup.mjs');
+  const tmpRoot = fs.mkdtempSync(path.join(os.tmpdir(), 'checkup-selftest-'));
+
+  // 每个夹具一个目录，互相不干扰；全部建在系统临时目录，绝不进仓库。
+  const makeCase = (name, files) => {
+    const dir = path.join(tmpRoot, name);
+    fs.mkdirSync(dir, { recursive: true });
+    for (const [rel, content] of Object.entries(files)) {
+      const full = path.join(dir, rel);
+      fs.mkdirSync(path.dirname(full), { recursive: true });
+      fs.writeFileSync(full, content, 'utf8');
+    }
+    return dir;
+  };
+
+  const runBoard = (dir, args = ['--json']) => {
+    try {
+      const out = execFileSync(process.execPath, [CHECKUP, dir, ...args],
+        { encoding: 'utf8', timeout: 180000, stdio: ['ignore', 'pipe', 'pipe'] });
+      return { code: 0, out };
+    } catch (e) {
+      return { code: typeof e.status === 'number' ? e.status : -1, out: `${e.stdout || ''}${e.stderr || ''}` };
+    }
+  };
+  const parse = (out) => { try { return JSON.parse(out); } catch { return null; } };
+  const byId = (payload, id) => (payload?.results || []).find(r => r.id === id);
+
+  // ① 干净但"判不了"的目标：没有任何红，但缺 git / package.json → 必须是 2，不是 0
+  const grayDir = makeCase('gray-only', {
+    'ok.js': 'function add(a, b) {\n  return a + b;\n}\nmodule.exports = { add };\n',
+  });
+  const grayRun = runBoard(grayDir);
+  const grayPayload = parse(grayRun.out);
+  ok('灯板：没有红但有几项判不了 → 退出码 2（灰不许当绿）',
+    grayRun.code === 2 && grayPayload?.tally.red === 0 && grayPayload?.tally.gray > 0,
+    `code=${grayRun.code} tally=${JSON.stringify(grayPayload?.tally)}`);
+
+  // ② 三态只能有三种，且"没查成"必须给出为什么 —— 空的灰就是黑箱
+  const states = (grayPayload?.results || []).map(r => r.state);
+  ok('灯板：状态只允许 green/red/gray 三种',
+    states.length > 0 && states.every(s => ['green', 'red', 'gray'].includes(s)),
+    JSON.stringify([...new Set(states)]));
+  const emptyGray = (grayPayload?.results || []).filter(r => r.state === 'gray' && !String(r.why || '').trim());
+  ok('灯板：每一盏灰灯都说得出为什么判不了（空灰 = 黑箱）',
+    emptyGray.length === 0, JSON.stringify(emptyGray.map(r => r.id)));
+
+  // ③ 每条都要带判据原文，且标明是客观还是经验阈值 —— 否则人没法反驳这个灯
+  const noRule = (grayPayload?.results || []).filter(r =>
+    !String(r.rule || '').trim() || !['absolute', 'empirical'].includes(r.basis));
+  ok('灯板：每条都带判据原文 + 可靠度标注', noRule.length === 0, JSON.stringify(noRule.map(r => r.id)));
+
+  // ④ 经验阈值那几条，阈值数字必须写在卡片上（不然"可调"就是空话）
+  const empiricalBad = (grayPayload?.results || []).filter(r =>
+    r.basis === 'empirical' && !/\d/.test(String(r.rule || '')));
+  ok('灯板：经验阈值的卡片里必须出现具体数字', empiricalBad.length === 0,
+    JSON.stringify(empiricalBad.map(r => r.id)));
+
+  // ⑤ 真有红 → 退出码 1（且红的是那一项，不是随便哪一项）
+  const lossDir = makeCase('data-loss', {
+    'boom.js': "const fs = require('fs');\nfunction loadConfig(p) {\n  let txt = '';\n"
+      + "  try { txt = fs.readFileSync(p, 'utf8'); } catch { txt = ''; }\n"
+      + '  return JSON.parse(txt || "{}");\n}\n'
+      + 'function saveConfig(p, obj) {\n  try { return fs.writeFileSync(p, JSON.stringify(obj)); } catch { return null; }\n}\n'
+      + 'module.exports = { loadConfig, saveConfig };\n',
+  });
+  const lossRun = runBoard(lossDir);
+  const lossPayload = parse(lossRun.out);
+  ok('灯板：读失败当空、覆盖写回同一文件 → 数据丢失那盏是红的',
+    lossRun.code === 1 && byId(lossPayload, 'data_loss')?.state === 'red',
+    `code=${lossRun.code} state=${byId(lossPayload, 'data_loss')?.state}`);
+
+  // ⑥ 密度判据的分母必须是真的数出来的行数（分母为 0 会让任何代码都"通过"）
+  ok('灯板：密度判据的分母是真数出来的行数',
+    (lossPayload?.scale?.lines || 0) > 0 && (lossPayload?.scale?.files || 0) > 0,
+    JSON.stringify(lossPayload?.scale));
+
+  // ⑦ 硬编码凭据：文档里的占位符不报，真凭据必须报
+  //    （这一条是被自己的灯板打红两次之后才补的测试：一次扫到注释里的例子，
+  //      一次扫到判据原文里的 `scheme://user:pass@host`）
+  const docOnly = makeCase('secret-doc', {
+    'doc.js': "const a = 'mysql://user:pass@localhost/demo';\nconst b = 'postgres://username:password@db/app';\n",
+  });
+  const realKey = makeCase('secret-real', {
+    // 这里必须拼起来写：源码行里出现完整凭据字面量，会被本仓库自己的灯板判红。
+    // 实测踩过 —— 加完这条测试，自己那盏"没有硬编码密钥"立刻变红，命中行就是这一行。
+    'conf.js': "const a = '" + 'mysql://' + 'root:hunter2x' + '@10.20.30.40:3306/prod' + "';\n",
+  });
+  const docPayload = parse(runBoard(docOnly).out);
+  const realPayload = parse(runBoard(realKey).out);
+  ok('灯板：文档占位符（user:pass@host）不算硬编码密钥',
+    byId(docPayload, 'no_hardcoded_secret')?.state === 'green',
+    JSON.stringify(byId(docPayload, 'no_hardcoded_secret')));
+  ok('灯板：真连接串里的账号密码仍然报红（放行不能放过真的）',
+    byId(realPayload, 'no_hardcoded_secret')?.state === 'red',
+    JSON.stringify(byId(realPayload, 'no_hardcoded_secret')));
+
+  // ⑧ 参数：认不出的旗标要报错，不能静默忽略
+  //    （静默忽略 = 用户以为调了参数，其实没调 —— 和工具里 silent catch 是同一类错）
+  const badFlag = runBoard(grayDir, ['--nope']);
+  ok('灯板：未知参数直接报错（退出码 64），不静默忽略',
+    badFlag.code === 64, `code=${badFlag.code}`);
+
+  // ⑨ --html 不带输出路径时要有默认落点，且能写出来
+  const htmlCwd = makeCase('html-cwd', {});
+  const bare = runBoard(grayDir, ['--html']);
+  const defaultHtml = path.join(import.meta.dirname, '..', 'checkup-report.html');
+  ok('灯板：--html 不带路径 → 用默认文件名，不崩',
+    bare.code === 2 && fs.existsSync(defaultHtml),
+    `code=${bare.code} exists=${fs.existsSync(defaultHtml)}`);
+  if (fs.existsSync(defaultHtml)) fs.rmSync(defaultHtml, { force: true });
+
+  // ⑩ --json 和 --html 同时给，文件也要写（早退吞掉落盘 = 悄悄不干活）
+  const bothOut = path.join(htmlCwd, 'board.html');
+  const both = runBoard(grayDir, ['--json', '--html', bothOut]);
+  ok('灯板：--json 与 --html 同时给时，灯板文件照样落盘',
+    fs.existsSync(bothOut) && both.code === 2, `code=${both.code} exists=${fs.existsSync(bothOut)}`);
+
+  // ⑪ 落盘的灯板要自带"没查成不是通过"这句 —— 截图/转给别人时不能丢这个前提
+  const htmlText = fs.existsSync(bothOut) ? fs.readFileSync(bothOut, 'utf8') : '';
+  ok('灯板：HTML 自带"没查成不是通过"的说明',
+    /没查成.*不是通过|不是通过.*没查成/.test(htmlText), `${htmlText.length} 字节`);
+
+  fs.rmSync(tmpRoot, { recursive: true, force: true });
 }
 
 console.log('');
