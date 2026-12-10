@@ -134,36 +134,63 @@ for (const [where, message, want] of causeCases) {
 // 要找最近一次"真的调用了工具"的运行来验。
 const runsDir = path.join(import.meta.dirname, '..', 'runs');
 let e2e = { ok: false, detail: '没有可用运行记录' };
+
+// 先找历史里最近一次走到工具的运行。
+// 找不到（比如刚 clone 下来，runs/ 是 gitignore 的）就**自己造一次**。
+// 这条断言原来依赖 runs/ 存在，于是在别人机器上恒失败——
+// 一句"没有可用运行记录"看着像环境问题，实际是断言自己不自足。
+// 断言依赖别人跑过什么，就不是断言，是运气。
+let e2eTrace = null;
+let e2ePick = null;
 if (fs.existsSync(runsDir)) {
   const dirs = fs.readdirSync(runsDir)
     .filter(d => fs.existsSync(path.join(runsDir, d, 'trace.ndjson')))
     .sort();
-  // 从新到旧找第一个有 tool_args 的
-  let ev = null, picked = null;
   for (const d of dirs.reverse()) {
     const cur = fs.readFileSync(path.join(runsDir, d, 'trace.ndjson'), 'utf8')
       .split('\n').filter(Boolean).map(l => JSON.parse(l));
-    if (cur.some(e => e.kind === 'tool_args')) { ev = cur; picked = d; break; }
+    if (cur.some(e => e.kind === 'tool_args')) { e2eTrace = cur; e2ePick = d; break; }
   }
-  if (ev) {
-    const hasGuardIn = ev.some(e => e.kind === 'guard_in' && e.guard);
-    const hasGuardOut = ev.some(e => e.kind === 'guard_out' && e.guard);
-    e2e = {
-      ok: hasGuardIn && hasGuardOut,
-      detail: `${picked}: guard_in=${hasGuardIn} guard_out=${hasGuardOut}`,
-    };
-  } else {
-    e2e.detail = '所有运行都没走到工具，先跑一次 mock：node bin/agent.mjs <路径> --mock';
+}
+
+if (!e2eTrace) {
+  // 现场跑一次 mock 到临时目录，不写进仓库的 runs/
+  const os = await import('node:os');
+  const { run } = await import('../lib/orchestrator.mjs');
+  const { TOOLS, CATALOG } = await import('../tools/index.mjs');
+  const tmpRun = path.join(os.tmpdir(), `dsh-selftest-e2e-${Date.now()}`);
+  const script = JSON.parse(fs.readFileSync(path.join(import.meta.dirname, '..', 'fixtures', 'mock-script.json'), 'utf8'));
+  try {
+    await run({
+      goal: '自测：验 trace 里两层校验都在',
+      target: path.join(import.meta.dirname, '..', 'fixtures', 'known-bugs.mjs'),
+      tools: TOOLS, catalog: CATALOG, runDir: tmpRun, mode: 'mock', mockScript: script,
+    });
+    e2eTrace = fs.readFileSync(path.join(tmpRun, 'trace.ndjson'), 'utf8')
+      .split('\n').filter(Boolean).map(l => JSON.parse(l));
+    e2ePick = '(自测临时生成)';
+  } catch (e) {
+    e2e = { ok: false, detail: `现场跑 mock 失败：${e && e.message ? e.message : e}` };
   }
+}
+
+if (e2eTrace) {
+  const hasGuardIn = e2eTrace.some(e => e.kind === 'guard_in' && e.guard);
+  const hasGuardOut = e2eTrace.some(e => e.kind === 'guard_out' && e.guard);
+  e2e = {
+    ok: hasGuardIn && hasGuardOut,
+    detail: `${e2ePick}: guard_in=${hasGuardIn} guard_out=${hasGuardOut}`,
+  };
 }
 ok('端到端：trace 里两层校验都在（不是被 kind 覆盖）', e2e.ok, e2e.detail);
 
 // ---------- 端到端：trace 必须是可解析的 NDJSON，且每行有序号 ----------
+// 直接用上面拿到的 e2eTrace，不从 e2e.detail 里反解路径。
+// 反解是错的做法：detail 是给人看的格式化字符串，拿它当数据源，
+// 就等于"让检查器猜自己生成的文本" —— 同一个毛病我在对账单上已经犯过一次。
 if (e2e.ok) {
-  const d = e2e.detail.split(':')[0];
-  const lines = fs.readFileSync(path.join(runsDir, d, 'trace.ndjson'), 'utf8').split('\n').filter(Boolean);
-  const allParsed = lines.every(l => { try { JSON.parse(l); return true; } catch { return false; } });
-  const seqOrdered = lines.map(l => JSON.parse(l).seq).every((s, i, a) => i === 0 || s === a[i - 1] + 1);
+  const allParsed = e2eTrace.every(e => e && typeof e === 'object');
+  const seqOrdered = e2eTrace.map(e => e.seq).every((s, i, a) => i === 0 || s === a[i - 1] + 1);
   ok('端到端：trace 每行都是合法 JSON', allParsed);
   ok('端到端：trace 序号连续无缺', seqOrdered);
 }
