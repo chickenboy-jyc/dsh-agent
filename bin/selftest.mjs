@@ -821,6 +821,69 @@ ok('证据推导：有域没查成 → 不能算全绿',
   try { fs.rmSync(onlySkipped, { recursive: true, force: true }); } catch { /* 删不掉不影响结论 */ }
 }
 
+// ---------- 外部检查器：没装 ≠ 干净 ----------
+//
+// 接 oxlint / eslint 进来，是为了不再自己造语言层面的规则。
+// 但外部工具有一个共同的坑：**它跑不起来的时候，输出看起来和"没问题"一样。**
+//
+// 实测 oxlint 的退出码：
+//   有问题（warn 级）→ 0      ← 和"干净"一模一样
+//   干净            → 0
+//   路径不存在      → 1
+// 所以"退出码 0"根本不能当成功判据。判"跑成没跑成"只能靠：
+// 输出能解析成预期结构 + 里面确实报了扫过几个文件。
+//
+// 这一组断言就盯这一件事。注意它**不假设**这台机器一定装得起来 ——
+// 网络不通、npx 拉不到包都是正常情况。但无论哪种情况，报出来的话必须是对的。
+{
+  const { TOOLS } = await import('../tools/index.mjs');
+  const ext = TOOLS.find(t => t.id === 'scan_external');
+  ok('外部检查器：工具已注册', !!ext, TOOLS.map(t => t.id).join(','));
+  ok('外部检查器：工具声明了 pathScope=root（能跟着编排注入目标）',
+    ext && ext.pathScope === 'root', String(ext && ext.pathScope));
+
+  // ① 检查器名字不在支持列表 → 执行层也要挡住。
+  //    不能只靠 schema 的 enum：schema 是第一道防线，但如果哪天有人绕过工具层
+  //    直接调 runExternal，第二道必须还在。两层防护不能只做一层。
+  const bad = await ext.run({ path: '.', checker: 'nosuchchecker' });
+  ok('外部检查器：不支持的检查器名 → 执行层也报没跑成（不只靠 schema 挡）',
+    bad && bad.error && bad.code === 'CHECKER_UNAVAILABLE',
+    JSON.stringify(bad).slice(0, 160));
+
+  // ② 跑成时要能自证。注意这台机器可能没装 / 没网 —— 那也算合格，
+  //    但**报出来的必须是"没跑成"，不能是"0 条"。**
+  const bad2 = await ext.run({ path: '.', checker: 'oxlint' });
+  ok('外部检查器：跑成了要有自证字段（扫到几个文件）',
+    bad2.error || (bad2.meta && bad2.meta.executed === true),
+    bad2.error ? `这台机器没跑成（可接受）：${String(bad2.error).slice(0, 80)}`
+      : JSON.stringify({ executed: bad2.meta.executed, files: bad2.meta.scannedFiles }));
+
+  // ③ 路径不存在 → 属于"参数错"，必须在执行前就被挡住，不许走到"返回 0 条"
+  const osNx = await import('node:os');
+  const nxDir = fs.mkdtempSync(path.join(osNx.tmpdir(), 'dsh-nx-'));
+  let nxThrew = null;
+  try { await ext.run({ path: path.join(nxDir, 'does-not-exist') }); } catch (e) { nxThrew = e; }
+  ok('外部检查器：路径不存在 → 执行前就报错（不是返回 0 条被当成干净）',
+    !!nxThrew, nxThrew ? String(nxThrew.message).slice(0, 80) : '没抛错，会静默变成 0 条');
+  try { fs.rmSync(nxDir, { recursive: true, force: true }); } catch { /* 删不掉不影响结论 */ }
+
+  // ④ 万一跑成了：字段必须齐、严重度不许是 critical
+  if (!bad2.error) {
+    const d = bad2.data || [];
+    ok('外部检查器：每条诊断都带 rule/severity/file/line/message',
+      d.length === 0 || d.every(x => x.rule && x.severity && x.file && typeof x.line === 'number' && x.message),
+      JSON.stringify((d[0] || {})).slice(0, 200));
+    // critical 在这个仓库里只有一个含义：静态可证必崩或数据丢失。
+    // 外部规则说 error 不等于这个，降一档更诚实。
+    ok('外部检查器：外部规则的严重度不许升到 critical',
+      d.every(x => x.severity !== 'critical'),
+      JSON.stringify([...new Set(d.map(x => x.severity))]));
+    ok('外部检查器：文件名归一化成绝对路径（否则跨目录对比会当成两个文件）',
+      d.every(x => !x.file || path.isAbsolute(x.file)),
+      JSON.stringify(d.slice(0, 2).map(x => x.file)));
+  }
+}
+
 // ---------- 召回率：拿答案已知的样本验"它到底查得出查不出" ----------
 //
 // 这是整个自测里唯一一条"验产品价值"而不是"验代码规矩"的断言。

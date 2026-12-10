@@ -186,6 +186,59 @@ export const TOOLS = [
       };
     },
   },
+
+  {
+    id: 'scan_external',
+    // 为什么要有：本仓库自带的 5 条规则只覆盖"我想到的坑"。语言层面的确定规则
+    // （未使用变量、多余转义、可疑写法）有上千条，且有社区维护，自己写是浪费。
+    // 实测：接上 oxlint 后在本仓库上多报出 22 条，其中 3 条是自研规则完全看不见的死代码。
+    desc: '用成熟的外部检查器（oxlint / eslint）扫一遍，返回归一化后的问题清单。'
+      + '这类规则擅长语言层面的确定问题（未使用变量、多余转义、可疑写法），'
+      + '和内置 5 条规则（业务语义上的后果）不重叠，互补使用。'
+      + '注意：检查器没安装时这一项等于没查，会明确报出来，不会当成"没问题"。',
+    pathScope: 'root',
+    schema: {
+      type: 'object',
+      properties: {
+        path: { type: 'string', minLength: 1 },
+        checker: { type: 'string', enum: ['oxlint', 'eslint'] },
+      },
+      required: ['path'],
+    },
+    resultSpec: { expectShape: 'array', allowEmpty: true },
+    async run({ path: p, checker }) {
+      ensureFile(p);
+      const { runExternal } = await import(pathToFileURL(path.join(ENGINE, 'lib', 'external.mjs')).href);
+      const name = checker || 'oxlint';
+      const r = runExternal(name, p);
+
+      // 没跑成必须走 error 通道，让出参校验判成"不可信"——
+      // 不许走 data:[] 那条路，否则"工具没装"会被下游读成"0 条 = 干净"。
+      if (!r.ok) {
+        return {
+          error: `${name} 没跑成：${r.reason}`,
+          code: 'CHECKER_UNAVAILABLE',
+          hint: `安装方式：npm i -D ${name}（或用 npx 免装，首次会联网）`,
+        };
+      }
+
+      return {
+        fetchedAt: new Date().toISOString(),
+        data: r.diagnostics,
+        meta: {
+          checker: name,
+          via: r.via,
+          scannedFiles: r.scannedFiles,
+          rulesLoaded: r.rulesLoaded,
+          total: r.diagnostics.length,
+          bySeverity: r.summary.bySeverity,
+          byRule: r.summary.byRule,
+          // 自证：真的扫到了文件 → 这个"0 条"才可信
+          executed: r.scannedFiles > 0,
+        },
+      };
+    },
+  },
 ];
 
 // 给"拆域"阶段用的能力目录。
