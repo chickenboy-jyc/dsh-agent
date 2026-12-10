@@ -483,7 +483,7 @@ DeepSeek Harness.exe --expose-internals <绝对路径>/resources/app.asar/.../cl
 
 ```
 启动.bat              双击入口（起服务 + 开浏览器）
-AUDIT.md             对照业界四坐标 + 自我审计（漂移 6 条 / 幻觉 6 条 / 缺什么）
+AUDIT.md             对照业界四坐标 + 自我审计（漂移 7 条 / 幻觉 6 条 / 缺什么）
 bin/agent.mjs        主干入口（CLI）
 bin/server.mjs       HTTP + SSE 服务
 bin/replay.mjs       回放入口（--latest / --diff）
