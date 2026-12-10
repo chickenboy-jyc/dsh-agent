@@ -1,0 +1,113 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>工程化体检 · dsh-agent</title>
+<link rel="stylesheet" href="/style.css">
+</head>
+<body>
+<div class="app">
+
+  <header class="topbar">
+    <div class="brand">
+      <span class="logo"></span>
+      <div>
+        <h1>工程化体检</h1>
+        <p>主干编排固定 · 模型只管拆域和解释 · 每步可回放</p>
+      </div>
+    </div>
+    <div class="top-actions">
+      <button class="ghost" id="btnHistory">历史</button>
+      <span class="status-dot" id="dot" data-state="idle"></span>
+    </div>
+  </header>
+
+  <section class="runner card">
+    <div class="field">
+      <label>检查对象</label>
+      <div class="input-row">
+        <input id="target" type="text" placeholder="文件或目录的绝对路径，例如 C:\project\src" autocomplete="off" spellcheck="false">
+        <button class="primary" id="btnRun">开始体检</button>
+      </div>
+    </div>
+    <div class="field">
+      <label>任务（可改，不填走默认）</label>
+      <input id="goal" type="text" placeholder="默认：找出会静默失败、会吞异常、规模失控、缓存可能变旧的地方" autocomplete="off">
+    </div>
+    <div class="field inline">
+      <label class="seg-label">模式</label>
+      <div class="segmented" id="modeSeg">
+        <button data-mode="real" class="on">真实</button>
+        <button data-mode="mock">预演（不调模型）</button>
+      </div>
+      <label class="seg-label" style="margin-left:18px">故障剧本</label>
+      <select id="script">
+        <option value="mock-script.json">正常</option>
+        <option value="mock-faults.json">注入四类故障</option>
+      </select>
+    </div>
+  </section>
+
+  <main class="grid">
+    <section class="col-left">
+      <div class="card panel">
+        <div class="panel-head">
+          <h2>决策链路</h2>
+          <span class="counter" id="stepCount">0 步</span>
+        </div>
+        <div class="legend">
+          <span><i class="k-plan"></i>规划</span>
+          <span><i class="k-guard"></i>校验</span>
+          <span><i class="k-tool"></i>工具</span>
+          <span><i class="k-err"></i>失败</span>
+        </div>
+        <div class="trace" id="trace">
+          <div class="empty" id="traceEmpty">
+            <p>还没有开始。</p>
+            <p class="dim">填个路径点开始。链路会逐步出现在这里——不用等跑完。</p>
+          </div>
+        </div>
+      </div>
+    </section>
+
+    <section class="col-right">
+      <div class="card panel" id="verdictPanel">
+        <div class="panel-head"><h2>判定</h2></div>
+        <div class="verdict" id="verdict">
+          <p class="dim">等结果</p>
+        </div>
+        <div class="usage" id="usage"></div>
+      </div>
+
+      <div class="card panel" id="causePanel" hidden>
+        <div class="panel-head">
+          <h2>归因</h2>
+          <span class="counter" id="causeCount"></span>
+        </div>
+        <p class="hint">每个归因对应一个不同的修法。先看这张表，不要先看报告。</p>
+        <div class="causes" id="causes"></div>
+      </div>
+
+      <div class="card panel" id="gapsPanel" hidden>
+        <div class="panel-head"><h2>没查到的</h2></div>
+        <div class="gaps" id="gaps"></div>
+      </div>
+    </section>
+  </main>
+
+  <div class="drawer" id="drawer" hidden>
+    <div class="drawer-mask" id="drawerMask"></div>
+    <aside class="drawer-body card">
+      <div class="panel-head">
+        <h2>历史运行</h2>
+        <button class="ghost" id="btnCloseDrawer">关闭</button>
+      </div>
+      <div class="runs" id="runs"><p class="dim">加载中…</p></div>
+    </aside>
+  </div>
+
+</div>
+<script src="/app.js"></script>
+</body>
+</html>

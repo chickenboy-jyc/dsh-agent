@@ -1,0 +1,30 @@
+{
+  "name": "dsh-agent",
+  "version": "0.3.0",
+  "description": "上线前工程化体检 agent：主干五阶段固定编排 + 两层工具防护 + 四层覆盖对账单。给代码回答\"能不能上\"。",
+  "type": "module",
+  "bin": {
+    "dsh-agent": "bin/agent.mjs"
+  },
+  "scripts": {
+    "start": "node bin/server.mjs --open",
+    "check": "node bin/agent.mjs",
+    "selftest": "node bin/selftest.mjs",
+    "uicheck": "node bin/uicheck.mjs",
+    "replay": "node bin/replay.mjs --latest",
+    "stats": "node bin/stats.mjs"
+  },
+  "engines": {
+    "node": ">=20"
+  },
+  "keywords": [
+    "agent",
+    "harness",
+    "static-analysis",
+    "guardrails",
+    "trace",
+    "deepseek"
+  ],
+  "license": "MIT",
+  "private": false
+}

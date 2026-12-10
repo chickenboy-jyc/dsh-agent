@@ -1,0 +1,22 @@
+# 运行产物：每次体检一个目录，含 trace.ndjson。体积会长，不入库。
+runs/
+logs/
+out/
+
+# 编辑时的备份（*.bak-时间戳 这种），不入库
+*.bak
+*.bak-*
+*.bak2-*
+*.bak2-*
+
+# 依赖与系统垃圾
+node_modules/
+.DS_Store
+Thumbs.db
+*.log
+
+# 本机凭证
+.dsh/
+*.credentials.yaml
+.env
+.env.*

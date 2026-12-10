@@ -1,0 +1,88 @@
+{
+  "_说明": "故障注入剧本：一次同时触发四类故障，验证归因能把它们分开。",
+  "_为什么 capability 是 custom_probe": "能力目录命中的域由编排固定工具和规则，不调模型 —— 那样就注入不了『参数错』『空结果』『选错工具』这三类规划故障。所以这里刻意用目录外的 capability，逼它走模型规划分支。想测『固定映射』那条路请用 mock-script.json。",
+  "split_domains": [
+    {
+      "domains": [
+        {
+          "id": "silent_failure",
+          "question": "哪些地方失败不留痕迹",
+          "doneWhen": "列出空 catch",
+          "capability": "custom_probe"
+        },
+        {
+          "id": "args_wrong",
+          "question": "参数会不会传错",
+          "doneWhen": "验证入参拦截",
+          "capability": "custom_probe"
+        },
+        {
+          "id": "empty_result",
+          "question": "空结果怎么处理",
+          "doneWhen": "验证空结果兜底",
+          "capability": "custom_probe"
+        },
+        {
+          "id": "ghost_tool",
+          "question": "会不会选到不存在的工具",
+          "doneWhen": "验证规划拦截",
+          "capability": "custom_probe"
+        }
+      ]
+    }
+  ],
+  "plan": [
+    {
+      "tool": "scan_rules",
+      "args": {
+        "only": [
+          "silent-catch"
+        ],
+        "max": 20
+      },
+      "why": "正常路径"
+    },
+    {
+      "tool": "scan_rules",
+      "args": {
+        "only": [
+          "type-misuse"
+        ],
+        "max": "很多",
+        "bogusField": "模型自己编的字段"
+      },
+      "why": "故意传错参数"
+    },
+    {
+      "tool": "scan_rules",
+      "args": {
+        "only": [
+          "type-misuse"
+        ],
+        "max": 10
+      },
+      "why": "故意制造空结果：这条规则在该文件上确实是 0 条"
+    },
+    {
+      "tool": "tool_that_does_not_exist",
+      "args": {},
+      "why": "故意选不存在的工具"
+    }
+  ],
+  "summarize": [
+    {
+      "verdict": "不能上",
+      "conclusions": [
+        {
+          "domain": "silent_failure",
+          "text": "成功路径可用，其余三域因故障被拦，本轮没有结论"
+        }
+      ],
+      "gaps": [
+        "参数错被拦",
+        "空结果被拦",
+        "不存在的工具被拦"
+      ]
+    }
+  ]
+}

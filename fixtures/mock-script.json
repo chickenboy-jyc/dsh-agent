@@ -1,0 +1,33 @@
+{
+  "_说明": "正常剧本：四个域全部命中能力目录，走『固定映射、不调模型』的主干路径。用来验证正常路径，不是验证故障。",
+  "_为什么没有 faults 那套": "故障注入在 mock-faults.json。这份必须是干净的，否则『正常预演』永远在走降级路径，等于从来没验过正常路径。",
+  "_结论为什么写成『已检查未发现』": "剧本的结论也必须跟证据一致。这份剧本通常配一个干净文件跑，如果结论还写『有主要问题』，那 mock 自己就在撒谎 —— 而它正是用来证明『空证据不许编结论』的。想演示『查出问题』，请扫一个真有问题的路径，或看 mock-faults.json。",
+  "split_domains": [
+    {
+      "domains": [
+        { "id": "silent_failure", "question": "哪些地方的失败不会留下任何痕迹", "doneWhen": "列出所有空 catch 与 catch 里 return 的位置", "capability": "silent_catch" },
+        { "id": "runaway", "question": "哪些函数长到无法人工验证", "doneWhen": "列出超过 200 行或 15 个 return 的函数", "capability": "runaway_function" },
+        { "id": "stale_cache", "question": "哪些模块级缓存可能永远是旧数据", "doneWhen": "列出无 TTL 无上限的缓存", "capability": "unbounded_cache" },
+        { "id": "no_guard", "question": "外部调用之后有没有对结果做校验", "doneWhen": "列出拿到返回值就直接使用的位置", "capability": "no_guard" }
+      ]
+    }
+  ],
+  "plan": [
+    { "tool": "scan_rules", "args": { "only": ["silent-catch"], "max": 50 }, "why": "静默失败对应 silent-catch 规则" },
+    { "tool": "scan_rules", "args": { "only": ["runaway-function"], "max": 50 }, "why": "函数规模对应 runaway-function 规则" },
+    { "tool": "scan_rules", "args": { "only": ["unbounded-cache"], "max": 50 }, "why": "缓存对应 unbounded-cache 规则" }
+  ],
+  "plan_fallback": [
+    { "tool": "scan_rules", "args": { "only": ["type-misuse"] }, "why": "兜底：单域全量扫描" }
+  ],
+  "summarize": [
+    {
+      "verdict": "能上",
+      "conclusions": [
+        { "domain": "silent_failure", "text": "已检查 catch 分支，未发现既不记录也不重抛的吞异常写法" },
+        { "domain": "no_guard", "text": "已检查外部调用返回后的校验，未发现拿到结果就直接使用的情况" }
+      ],
+      "gaps": []
+    }
+  ]
+}
