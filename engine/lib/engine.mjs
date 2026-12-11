@@ -202,10 +202,23 @@ export async function scan(targets, opts = {}) {
   if (!rules.length) throw new Error('没有可用的规则');
 
   const files = [];
+  // 每个文件属于哪个扫描根。基线指纹要用"相对根的路径"而不是文件名 ——
+  // 只用文件名的后果实测（2026-12-11）：
+  //   src/a.js 和 lib/a.js 都是 `fetch('/x').catch(() => {})`
+  //   → 同一个指纹、计数 2
+  //   → 两个都修好之后，在 module/a.js 里新引入同样的 bug
+  //   → 基线说"压掉 2 条已知问题，本次只看新增（0 条）"，**新 bug 被藏掉了**
+  // 而"只报新增"正是基线存在的唯一理由。
+  // 相对根的路径同时满足两件事：项目整体挪目录基线仍有效（原设计意图），
+  // 不同目录的同名文件也不再撞车。
+  const rootOf = new Map();
   for (const t of targets) {
     if (!fs.existsSync(t)) throw new Error(`找不到：${t}`);
-    const ignore = makeIgnore(path.extname(t) ? path.dirname(t) : t, opts.ignore || []);
+    const root = path.extname(t) ? path.dirname(t) : t;
+    const ignore = makeIgnore(root, opts.ignore || []);
+    const before = files.length;
     collectFiles(t, files, ignore);
+    for (let i = before; i < files.length; i++) rootOf.set(files[i], root);
   }
 
   // 先分拣再跑规则：产物上的命中没有意义，跑了纯属浪费并污染结论。
@@ -265,7 +278,14 @@ export async function scan(targets, opts = {}) {
         ruleErrors.push({ rule: r.id, file: f, message: e.message });
         continue;
       }
-      for (const g of got) { g.title = r.title; g.ruleId = r.id; }
+      const rootDir = rootOf.get(f);
+      for (const g of got) {
+        g.title = r.title;
+        g.ruleId = r.id;
+        // 相对扫描根的路径（统一用 /），给基线指纹用。
+        // 拿不到根就留空 —— 指纹会退回文件名，那是旧行为，不会崩。
+        if (rootDir) g.rel = path.relative(rootDir, f).replace(/\\/g, '/');
+      }
       findings = findings.concat(got);
     }
   }

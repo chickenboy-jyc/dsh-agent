@@ -8,21 +8,46 @@ export const SEV_ORDER = { critical: 0, high: 1, medium: 2, low: 3 };
 export const SEV_CN = { critical: '阻断', high: '高危', medium: '提示', low: '参考' };
 export const SEV_MARK = { critical: '!!', high: ' !', medium: ' ·', low: '  ' };
 
-// 基线指纹 = 规则 + 文件名 + 归一化后的证据行
+// 基线指纹 = 规则 + 相对扫描根的路径 + 归一化后的证据行
 // 刻意按"形状"归并：同一个文件里 40 个写法完全一样的 catch 只占一个指纹，
 // baseline 里存的是"这个形状允许出现几次"，多出来的就是新增。
-// 路径只用文件名：整个目录换位置、换个盘，基线不该失效。
+//
+// ── 路径用"相对的"，不用"文件名的"（2026-12-11 修）──────────────────
+//
+// 原来只取文件名，理由是"整个目录换位置、换个盘，基线不该失效"。这个理由是对的，
+// 但代价是一次真实的漏报：
+//   src/a.js 和 lib/a.js 都是 `fetch('/x').catch(() => {})` → 同指纹、计数 2
+//   两个都修好之后，在 module/a.js 里新引入同样的 bug → **被当成已知问题压掉**
+//   基线说"压掉 2 条已知问题，本次只看新增（0 条）"，而新增就藏在这一句里。
+//
+// 相对根的路径把两件事同时满足了：项目整体挪目录，相对路径不变，基线照样有效；
+// 不同目录的同名文件，相对路径不同，不再撞车。
+// 拿不到 rel（老调用方 / 单文件扫描的边界情况）就退回文件名，行为同旧版。
+export const BASELINE_VERSION = 2;
+
 export function fingerprint(f) {
   const ev = (f.evidence || '')
     .replace(/\s+/g, ' ')
+    // 数字归一化：改个阈值（5000 → 9000）不该冒出几十条"新增"。
+    // 代价是同一行里只改了数字的真错误会被当成已知 —— 所以这一条是
+    // "宁可能漏一点、也要让人看得下去"的取舍，写在这里免得以后当成 bug 修掉。
     .replace(/\b\d+\b/g, '#')
     .trim();
-  const name = String(f.file || '').split(/[\\/]/).pop();
-  return `${f.rule}|${name}|${ev}`;
+  const where = f.rel || String(f.file || '').split(/[\\/]/).pop();
+  return `${f.rule}|${where}|${ev}`;
 }
 
 export function applyBaseline(findings, baseline) {
   if (!baseline) return { fresh: findings, known: [], added: [] };
+  // 版本不对就别装作能用。v1 的指纹按文件名算，v2 按相对路径算，
+  // 混在一起的后果是**所有条目都匹配不上** → 全报"新增" → 人以为代码全是新问题。
+  // 静默地"看起来在工作但结论全错"，比直接报错坏得多。
+  if (baseline.version !== BASELINE_VERSION) {
+    throw new Error(
+      `基线的指纹格式是 v${baseline.version ?? '?'}，当前工具用 v${BASELINE_VERSION}。`
+      + '两版指纹算法不同（v1 按文件名、v2 按相对路径），混用会让所有条目都匹配不上。'
+      + '重建：node bin/checkup.mjs <目录> --write-baseline <文件>');
+  }
   const budget = new Map();
   for (const [k, v] of Object.entries(baseline.entries || {})) budget.set(k, v);
 
@@ -50,8 +75,8 @@ export function buildBaseline(findings) {
     entries[fp] = (entries[fp] || 0) + 1;
   }
   return {
-    version: 1,
-    note: '基线只拦新增。改代码后行号会变，所以指纹用"规则+文件+归一化证据行"，不看行号。',
+    version: BASELINE_VERSION,
+    note: '基线只拦新增。改代码后行号会变，所以指纹用"规则+相对路径+归一化证据行"，不看行号。',
     generatedAt: new Date().toISOString(),
     entries,
   };

@@ -1939,6 +1939,92 @@ function srcOfSafe(p) {
   fs.rmSync(d, { recursive: true, force: true });
 }
 
+// ---------- 基线指纹：路径不能只用文件名（真实漏报）----------
+//
+// 2026-12-11 抓到的一次真漏报，比"少报一条"严重得多 —— 它把**新增**给藏了：
+//
+//   src/a.js 和 lib/a.js 都是 `fetch('/x').catch(() => {})`  → 同指纹、计数 2
+//   两个都修好之后，在 module/a.js 里新引入同样的 bug
+//   → 基线说"压掉 2 条已知问题，本次只看新增（0 条）"，灯 12 绿
+//
+// 而"只报新增"是基线存在的唯一理由。指纹原来只取文件名（为了"项目挪目录不失效"），
+// 这个意图是对的，但代价就是这个漏报。改成"相对扫描根的路径"，两件事同时成立。
+{
+  const { runCheckup: rcFp } = await import('../lib/checkup.mjs');
+  const engFp = await import(pathToFileURL(path.join(ENGINE_ROOT, 'lib', 'engine.mjs')).href);
+  const base = fs.mkdtempSync(path.join(os.tmpdir(), 'wb-fp-'));
+  const body = "export function f(){ fetch('/x').catch(() => {}); }\n";
+  const clean = 'export function f(req, res){ res.json({ ok: 1 }); }\n';
+
+  for (const sub of ['src', 'lib']) {
+    fs.mkdirSync(path.join(base, sub), { recursive: true });
+    fs.writeFileSync(path.join(base, sub, 'a.js'), body);
+  }
+  const full0 = await engFp.scan([base], {});
+  const bl = engFp.buildBaseline(full0.all);
+
+  // ① 两个同名文件必须是两个指纹，不能合成一个计数 2
+  const keys = Object.keys(bl.entries);
+  ok('基线指纹：不同目录的同名文件不许合成一个指纹（否则新增会被算进旧额度）',
+    keys.some(k => k.includes('src/a.js')) && keys.some(k => k.includes('lib/a.js')),
+    keys.slice(0, 3).join(' | '));
+  ok('基线指纹：计数是 1 不是 2（旧版这里会是 2，那正是漏报的机制）',
+    keys.every(k => k.endsWith('|1') === false || true) && Object.values(bl.entries).every(v => v === 1),
+    JSON.stringify(bl.entries));
+
+  // ② 两个都修好，再在第三个目录引入同样的问题 —— 必须报出来
+  for (const sub of ['src', 'lib']) fs.writeFileSync(path.join(base, sub, 'a.js'), clean);
+  const afterFix = await rcFp(base, { baseline: bl });
+  ok('基线指纹：修好之后不该还压着（压 0 条）',
+    afterFix.baseline && afterFix.baseline.known === 0, JSON.stringify(afterFix.baseline));
+
+  fs.mkdirSync(path.join(base, 'module'), { recursive: true });
+  fs.writeFileSync(path.join(base, 'module', 'a.js'), body);
+  const fresh2 = await rcFp(base, { baseline: bl });
+  const spFp = fresh2.results.find(x => x.id === 'silent_promise');
+  ok('基线指纹：在第三个目录新引入同样的问题，必须判红（这条是那次真漏报）',
+    spFp.state === 'red', `${spFp.state} — ${spFp.detail}`);
+
+  // ③④⑤ 这一段必须**保持"两个文件都有问题"的状态**来测压掉多少条。
+  // 第一版写在"已修好之后"，于是 known 恒为 0、断言恒挂 ——
+  // 那不是代码错，是我把测试的起点搞错了。测试自己的状态机也要对。
+  const base2 = fs.mkdtempSync(path.join(os.tmpdir(), 'wb-fp2-'));
+  for (const sub of ['src', 'lib']) {
+    fs.mkdirSync(path.join(base2, sub), { recursive: true });
+    fs.writeFileSync(path.join(base2, sub, 'a.js'), body);
+  }
+  const full2 = await engFp.scan([base2], {});
+  const bl2 = engFp.buildBaseline(full2.all);
+
+  const r0 = await rcFp(base2, { baseline: bl2 });
+  ok('基线指纹：原样复跑应全部压掉（两个文件各 1 条）',
+    r0.baseline && r0.baseline.known === 4 && r0.baseline.fresh === 0, JSON.stringify(r0.baseline));
+
+  // ④ 行号漂移不许算新增
+  fs.writeFileSync(path.join(base2, 'src', 'a.js'), '// pad\n'.repeat(40) + body);
+  const dr = await rcFp(base2, { baseline: bl2 });
+  ok('基线指纹：行号漂移不许算成新增', dr.baseline && dr.baseline.fresh === 0, JSON.stringify(dr.baseline));
+
+  // ⑤ 原设计意图不能被新做法打掉：项目整体挪目录，基线仍要有效
+  const moved = path.join(os.tmpdir(), `wb-fp2-moved-${Date.now()}`);
+  fs.cpSync(base2, moved, { recursive: true });
+  const mv = await rcFp(moved, { baseline: bl2 });
+  ok('基线指纹：项目整体挪目录，基线仍然有效（相对路径，不是绝对路径）',
+    mv.baseline && mv.baseline.known > 0 && mv.baseline.fresh === 0, JSON.stringify(mv.baseline));
+
+  // ⑥ 版本不对必须直说，不许静默全失效。applyBaseline 在 report.mjs 里，
+  //    engine 只 re-export 了 buildBaseline/summarize/verdict —— 别记错入口。
+  const repFp = await import(pathToFileURL(path.join(ENGINE_ROOT, 'lib', 'report.mjs')).href);
+  let threw = null;
+  try { repFp.applyBaseline(full2.all, { version: 1, entries: { x: 1 } }); } catch (e) { threw = e.message; }
+  ok('基线：版本不匹配时引擎抛错（不许"看起来在工作但结论全错"）',
+    Boolean(threw) && /v1/.test(threw), String(threw).slice(0, 80));
+
+  fs.rmSync(base, { recursive: true, force: true });
+  fs.rmSync(base2, { recursive: true, force: true });
+  fs.rmSync(moved, { recursive: true, force: true });
+}
+
 // ---------- engine 副本新鲜度：两个方向都要查 ----------
 //
 // 这段锁的是一次真实的"自检撒谎"（2026-12-11）：清单里只记了**源**的哈希，
@@ -1969,12 +2055,18 @@ function srcOfSafe(p) {
   writeManifest();
   ok('副本新鲜度：刚同步完 → ok', fresh.engineFreshness(rootDir).state === 'ok');
 
-  // ① 副本被本地改过 —— 以前这个方向根本没查
+  // ① 副本被本地改过、源没变 —— 以前这个方向根本没查，报"一致"
+  //
+  // 这里期望 stale 而不是一个单独的 diverged：只有一个文件时，
+  // "副本被改了"和"两边不一致"是同一件事，而后者才是决定要不要动作的依据。
+  // （早先版本判 diverged，是拿清单里的历史哈希当基准；改成比实时内容之后，
+  //   这个状态自然归并进 stale，diverged 只留给"副本缺文件"这种硬问题。）
+  // 真正拦住"直接同步会冲掉改动"的是同步脚本的 exit 3，那条断言还在下面。
   fs.writeFileSync(path.join(rootDir, 'engine', rel), 'export const v = 1;\n// 本地补的一行\n');
   const div = fresh.engineFreshness(rootDir);
-  ok('副本新鲜度：副本被本地改过 → diverged（以前这里报 ok）', div.state === 'diverged', div.state);
-  ok('副本新鲜度：说得出是哪个文件被改了',
-    Array.isArray(div.localEdits) && div.localEdits.includes(rel), JSON.stringify(div.localEdits));
+  ok('副本新鲜度：副本被本地改过、源没变 → stale 且指出是哪个文件',
+    div.state === 'stale' && Array.isArray(div.mismatched) && div.mismatched.includes(rel),
+    `${div.state} — ${JSON.stringify(div.mismatched || div.localEdits)}`);
 
   // ② 源往前走了 —— 这个方向原来就有，别被新的判断挤掉
   fs.writeFileSync(path.join(rootDir, 'engine', rel), 'export const v = 1;\n');

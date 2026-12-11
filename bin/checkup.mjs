@@ -14,6 +14,11 @@ import fs from 'node:fs';
 import { pathToFileURL } from 'node:url';
 import { runCheckup, renderHtml, exitCodeOf, ICON, LABEL } from '../lib/checkup.mjs';
 
+// 基线版本号从 engine 取，不在这里写死一个 2 —— 写死就又多一套口径，
+// 而改引擎时忘了改这里，恰好会表现成"所有基线都被拒"。
+const { BASELINE_VERSION } = await import(
+  pathToFileURL(path.join(import.meta.dirname, '..', 'engine', 'lib', 'report.mjs')).href);
+
 const args = process.argv.slice(2);
 
 // 参数解析自己写，是因为这里踩过一个坑：`--html` 后面跟输出路径，
@@ -74,6 +79,22 @@ if (baselinePath) {
       + '（如果基线文件还没生成，先用 --write-baseline 生成一份）');
     process.exit(64);
   }
+}
+
+// 基线版本必须在**这里**挡住，不能留到扫描层去抛。
+//
+// 实测（2026-12-11）：把检查放在 engine 的 applyBaseline 里，结果是
+//   · 退出码 2 —— 和"oxlint 起不来"同一个码，分不清是环境问题还是配置问题
+//   · 同一句话在 5 盏灯下面各重复一遍（每盏灯都记一次"扫描没跑成"）
+//   · 顶部写着"规模 0 个文件"，而文件好好躺在那儿 —— 人以为目录选错了
+// 一条配置错误被包装成三句误导，正是这个工具在别人代码里专抓的病。
+if (baseline && baseline.version !== BASELINE_VERSION) {
+  console.error(`基线版本不对：文件是 v${baseline.version ?? '?'}，当前工具用 v${BASELINE_VERSION}。`);
+  console.error('两版指纹算法不同（v1 按文件名、v2 按相对路径）。混用会让所有条目都匹配不上，');
+  console.error('表现成"整个项目全是新增" —— 那比报错更难查。');
+  console.error('');
+  console.error(`重建：node bin/checkup.mjs ${target} --write-baseline ${baselinePath}`);
+  process.exit(64);
 }
 
 const payload = await runCheckup(target, baseline ? { baseline } : {});
