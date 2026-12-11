@@ -397,6 +397,27 @@ function topLevelOps(v) {
   return found;
 }
 
+// ── 正则字面量的形状，只在这里定义一份 ────────────────────────────
+//
+// 抽成常量不是为了好看，是因为下面**两处**判据都必须用同一份。
+// 上一轮它们一严一松，代价是一个 critical 假警报：一个完全正确的 19 行脚本
+// `_check_html_js.js` 被判死刑，就因为它写了
+//   const re = /<script[^>]*>([\s\S]*?)<\/script>/g;
+// 上面那处松（`[^\/\n]*` 认不出 `\/`）→ 滑到 topLevelOps → 正则里的 `<` `>`
+// 被当成比较运算符 → 判成 boolean → "布尔被当对象用" → critical。
+// 同一个文件下面那处是紧的，一严一松，结论就反了。
+const RE_BODY = String.raw`(?:[^\/\\\n]|\\.)+`;
+// 标志：g i m s u y 常规，d（ES2018 hasIndices）和 v（ES2024 unicodeSets）也合法。
+// 实测漏掉 d/v 的后果（2026-12-11，3095 处真实语料）：只是认不出来、退回 null
+// —— 也就是"判不了"，从不误判成别的类型。所以这是**漏**不是**错**，
+// 但既然标志集写在一处了，没有理由不补。
+// 这里不做语义校验：u 与 v 实际互斥、标志也不许重复，真写错的代码跑不起来，
+// 轮不到静态分析去管。
+const RE_FLAGS = 'dgimsuyv';
+const RE_LITERAL = new RegExp(String.raw`^\/${RE_BODY}\/[${RE_FLAGS}]*$`);
+const RE_TEST_CALL = new RegExp(
+  String.raw`^(\/${RE_BODY}\/[${RE_FLAGS}]*|new\s+RegExp\s*\((?:[^()]|\([^()]*\))*\))\s*\.\s*test\s*\(`);
+
 // 判断一个声明右侧表达式属于哪种确定的字面量类型
 // 只在"确定"时返回类型，不确定返回 null —— 这是控制假阳性的关键
 //
@@ -411,19 +432,10 @@ export function literalType(rhs) {
   if (!v) return null;
   // ---- 直接量：确定 ----
   //
-  // 中间必须允许**转义序列**——`(?:[^\/\\\n]|\\.)+` 而不是 `[^\/\n]*`。
-  //
-  // 少了这一层，`/<\/script>/g` 这种正则认不出来（`\/` 里的那个斜杠让
-  // `[^\/\n]*` 匹配不下去），于是一路滑到下面的 `topLevelOps`，
-  // 而那个函数看到正则里的 `<` `>` 就当成比较运算符 → 判成 boolean
-  // → 报 `re` 是布尔却被当对象用 → **critical → 直接判定"不能上"**。
-  // 实测（2026-12-11）：一个完全正确的 19 行脚本 `_check_html_js.js` 被判死刑，
-  // 就因为它写了 `const re = /<script[^>]*>([\s\S]*?)<\/script>/g;`
+  // 中间必须允许**转义序列**，见上面 RE_BODY 的说明：少了这一层，
+  // `/<\/script>/g` 这种正则认不出来，一个正确的文件会被判"不能上"。
   // 而 `<\/` 是 JS 里写 `</script>` 的唯一写法 —— 任何处理 HTML 的代码都会撞上。
-  //
-  // 同一个文件下面 regTest 用的就是正确写法，只有这一行是松的：
-  // 一严一松两套口径，代价是一个 critical 假警报。
-  if (/^\/(?:[^\/\\\n]|\\.)+\/[gimsuy]*$/.test(v)) return 'RegExp';
+  if (RE_LITERAL.test(v)) return 'RegExp';
   // ---- 可证是正则的接收者上调用 .test() → 布尔 ----
   //
   // 这条是补回来的：上一轮把 test 从"方法名定类型"里整个删掉，为了消掉
@@ -432,8 +444,7 @@ export function literalType(rhs) {
   //   if (_isSale7.test(q)) ...             ← 必抛 TypeError（线上真出过）
   // 判据落在**接收者**上：只有接收者是正则字面量或 `new RegExp(...)` 才认。
   // 这样 obj.test() 仍然不判（接收者不是正则，不可证），两边都不误。
-  const regTest = v.match(
-    /^(\/(?:[^\/\\\n]|\\.)+\/[gimsuy]*|new\s+RegExp\s*\((?:[^()]|\([^()]*\))*\))\s*\.\s*test\s*\(/);
+  const regTest = v.match(RE_TEST_CALL);
   if (regTest) return 'boolean';
   // new 构造：只在构造完就结束时才算这个类型（`.exec()/.get()` 之后由方法定）
   const ctor = ctorChain(v);
