@@ -1995,6 +1995,45 @@ function srcOfSafe(p) {
   ok('副本新鲜度：副本缺文件 → diverged 且说得出缺哪个',
     miss.state === 'diverged' && miss.missing.includes(rel), JSON.stringify(miss.missing));
 
+  // ⑤ 反向回填之后的状态：源和副本内容一致，但清单里的基准是旧的。
+  //    这是 2026-12-11 真实发生的：4 个文件从副本回填到源，两边一模一样，
+  //    而第二版判据拿清单里的历史值比 → 报"副本落后于源，请同步"。
+  //    照着做会把有意分叉的文件覆盖掉。所以必须区分"内容不一致"和"基准过期"：
+  //    前者要动文件，后者只刷清单。
+  fs.mkdirSync(path.join(rootDir, 'engine'), { recursive: true });
+  fs.writeFileSync(path.join(rootDir, 'engine', rel), 'export const v = 2;\n');   // 副本已是新版
+  fs.writeFileSync(path.join(srcDir, rel), 'export const v = 2;\n');              // 源也追上了
+  // 关键：copies 记的是**副本当前**哈希（回填时副本一个字节都没动，动的是源），
+  // files 还记着回填前源的旧哈希。写反了就成了"副本被本地改过"，那是另一回事。
+  fs.writeFileSync(path.join(rootDir, 'engine', 'VENDOR.json'),
+    JSON.stringify({ source: srcDir, vendoredAt: new Date().toISOString(), fileCount: 1,
+      files: { [rel]: h }, copies: { [rel]: sha16(path.join(rootDir, 'engine', rel)) } }, null, 2));
+  const rb = fresh.engineFreshness(rootDir);
+  ok('副本新鲜度：回填后两边一致但基准过期 → rebase（不许再说"请同步"）',
+    rb.state === 'rebase', `${rb.state} — ${rb.detail}`);
+
+  // ⑥ 声明的分叉：允许源和副本不同，且不许因此报 stale。
+  //    这一条是"分歧要不要被当成错"的关键 —— external.mjs 那种
+  //    agent 特有诊断，源里本来就不该有。
+  fs.writeFileSync(path.join(srcDir, rel), 'export const v = 3;\n');
+  const forkedMan = {
+    source: srcDir, vendoredAt: new Date().toISOString(), fileCount: 1,
+    files: { [rel]: sha16(path.join(srcDir, rel)) },
+    copies: { [rel]: sha16(path.join(rootDir, 'engine', rel)) },
+    forked: [rel],
+  };
+  fs.writeFileSync(path.join(rootDir, 'engine', 'VENDOR.json'), JSON.stringify(forkedMan, null, 2));
+  const fkRes = fresh.engineFreshness(rootDir);
+  ok('副本新鲜度：声明分叉的文件允许源与副本不同，不报 stale',
+    fkRes.state === 'ok', `${fkRes.state} — ${fkRes.detail}`);
+
+  // ⑦ 但没有声明的分叉必须报出来。两边的差别是"有没有那个字段"，
+  //    不是"文件像不像" —— 用差别推断分叉，会把"同步了一半"也当成合法。
+  fs.writeFileSync(path.join(rootDir, 'engine', 'VENDOR.json'),
+    JSON.stringify({ ...forkedMan, forked: [] }, null, 2));
+  ok('副本新鲜度：未声明的分叉必须报出来（不许靠 files≠copies 隐式表达）',
+    fresh.engineFreshness(rootDir).state === 'stale', fresh.engineFreshness(rootDir).state);
+
   fs.rmSync(base, { recursive: true, force: true });
 
   // ⑤ 接线：同步脚本必须拒绝对"被本地改过的副本"直接覆盖。
@@ -2002,8 +2041,18 @@ function srcOfSafe(p) {
   const vsrc = fs.readFileSync(path.join(import.meta.dirname, '..', 'bin', 'vendor-engine.mjs'), 'utf8');
   ok('同步脚本：副本有本地改动时会拒绝覆盖（而不是默默冲掉）',
     /if\s*\(\s*localEdits\.length\s*&&\s*!force\s*\)/.test(vsrc));
-  ok('同步脚本：提供了 --accept（把当前副本记成基准，不覆盖文件）',
-    /--accept/.test(vsrc) && /copies:\s*curCopies/.test(vsrc));
+  // --accept 的断言盯**行为**不盯字面量：早先写的是 /copies:\s*curCopies/，
+  // 后来实现重构成 writeManifest(srcHashes, curCopies, forked)，字面量没了
+  // 而行为没变 —— 那种断言锁的是我的写法，不是工具的行为，注定要误报一次。
+  ok('同步脚本：提供了 --accept（刷新基准，不覆盖文件）',
+    /--accept/.test(vsrc) && /writeManifest\(\s*srcHashes\s*,\s*curCopies/.test(vsrc));
+  // 分叉文件在同步时必须被跳过 —— 这是 "--force 也不会毁掉分叉" 的唯一保证。
+  ok('同步脚本：同步时跳过声明分叉的文件（--force 也不会毁掉它们）',
+    /toSync\s*=\s*rels\.filter\(r\s*=>\s*!forked\.includes\(r\)/.test(vsrc));
+  // 判据只能有一份。同步脚本自己再写一遍"谁更新"就是两套口径，
+  // 而两套口径的下场这一轮见过两次（正则一严一松、忽略清单两份）。
+  ok('同步脚本：判据复用 lib/engine-fresh.mjs，不自己再写一套',
+    /engineFreshness\(ROOT\)/.test(vsrc) && !/function\s+engineFreshness/.test(vsrc));
 }
 
 console.log('');

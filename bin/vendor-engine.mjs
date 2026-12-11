@@ -10,15 +10,30 @@
 //   这是"复制一份就再也不会同步"的典型代价。所以同步必须留下痕迹：
 //   记录来源路径、时间、每个文件的哈希，才能事后回答"当时用的是哪一版"。
 //
+// ── 两个方向都要能走（2026-12-11 补）────────────────────────────────
+//
+// 第一版假设同步是单向的（源 → 副本）。实际发生过反向：在副本里修好的
+// 通用判据（正则误判、静默 promise 可见性）需要**回填**到源仓库，
+// 否则源仓库那几条断言跑在旧规则上、独立 CLI 的用户拿到的是旧结论。
+//
+// 反向回填之后，清单里记的"源的哈希"就过期了，而内容是新的 ——
+// 这时候打"副本落后于源，请同步"，照着做会把有意分叉的文件覆盖掉。
+// 所以判断改成"比实时的源和副本"，清单只用来回答"基准之后谁动过"。
+// 判据只有一份：lib/engine-fresh.mjs。这个脚本不自己再写一遍。
+//
 // 用法：
-//   node bin/vendor-engine.mjs              # 从默认源同步
-//   node bin/vendor-engine.mjs --check      # 只检查是否落后，不改文件（退出码 1 = 落后）
+//   node bin/vendor-engine.mjs                      # 源 → 副本
+//   node bin/vendor-engine.mjs --check              # 只检查，不改文件（退出码 1 = 需要动作）
+//   node bin/vendor-engine.mjs --accept             # 刷新基准，不动任何文件
+//   node bin/vendor-engine.mjs --accept --fork lib/external.mjs
+//                                                  # 同上，并把 external.mjs 标为有意分叉
+//   node bin/vendor-engine.mjs --force              # 副本有本地改动也照样覆盖（危险）
 //   SHIPCHECK_ROOT=<路径> node bin/vendor-engine.mjs
 
 import fs from 'node:fs';
 import path from 'node:path';
 import crypto from 'node:crypto';
-import { fileURLToPath } from 'node:url';
+import { fileURLToPath, pathToFileURL } from 'node:url';
 
 const HERE = path.dirname(fileURLToPath(import.meta.url));
 const ROOT = path.join(HERE, '..');
@@ -70,90 +85,124 @@ if (!src) {
 
 const rels = listTargets(src);
 const srcHashes = Object.fromEntries(rels.map(r => [r, sha(path.join(src, r))]));
-
-const checkOnly = process.argv.includes('--check');
-// --accept：不覆盖任何文件，只把**当前副本**记为新的基准。
-// 用在"副本里的改动是要保留的、但源还跟不上"的时候。没有这个开关，
-// 那些改动就只剩两条路：被同步冲掉，或者清单永远说谎。
-const acceptOnly = process.argv.includes('--accept');
-// --force：明知副本被本地改过，仍然用源覆盖它。
-const force = process.argv.includes('--force');
-
-// 旧清单：用来判断"落后了哪些""多了哪些"
-let old = null;
-try { old = JSON.parse(fs.readFileSync(MANIFEST, 'utf8')); } catch { /* 第一次同步 */ }
-const oldHashes = old?.files || {};
-const oldCopies = old?.copies || oldHashes;   // 老清单没有 copies，退回用 files
-
-const changed = rels.filter(r => oldHashes[r] !== srcHashes[r]);
-const added = rels.filter(r => !(r in oldHashes));
-const removed = Object.keys(oldHashes).filter(r => !rels.includes(r));
-
-// 副本当前实际长什么样。这一步以前完全没有 —— 于是"副本被本地改过"这件事
-// 在自检和 --check 里都看不见，而补救命令恰好会把那些改动冲掉。见 lib/engine-fresh.mjs 的说明。
 const curCopies = Object.fromEntries(rels.map(r => {
   const p = path.join(DEST, r);
   return [r, fs.existsSync(p) ? sha(p) : null];
 }));
-const localEdits = rels.filter(r => old && curCopies[r] && oldCopies[r] && curCopies[r] !== oldCopies[r]);
-const copyMissing = rels.filter(r => !curCopies[r]);
 
-if (acceptOnly) {
-  if (!old) {
-    console.error('还没有清单，没有"基准"可接受。先正常同步一次。');
-    process.exit(1);
+let old = null;
+try { old = JSON.parse(fs.readFileSync(MANIFEST, 'utf8')); } catch { /* 第一次同步 */ }
+const oldForked = old?.forked || [];
+const oldHashes = old?.files || {};
+const oldCopies = old?.copies || oldHashes;   // 老清单没有 copies，退回用 files
+
+// 参数
+const argv = process.argv.slice(2);
+const checkOnly = argv.includes('--check');
+const acceptOnly = argv.includes('--accept');
+const force = argv.includes('--force');
+const forkArgs = [];
+const unfork = [];
+for (let i = 0; i < argv.length; i++) {
+  if (argv[i] === '--fork') {
+    if (!argv[i + 1]) { console.error('--fork 后面要跟文件路径，例如 --fork lib/external.mjs'); process.exit(64); }
+    forkArgs.push(argv[i + 1].replace(/\\/g, '/').replace(/^\.?\/?engine\//, ''));
+    i++;
+  } else if (argv[i] === '--unfork') {
+    if (!argv[i + 1]) { console.error('--unfork 后面要跟文件路径'); process.exit(64); }
+    unfork.push(argv[i + 1].replace(/\\/g, '/').replace(/^\.?\/?engine\//, ''));
+    i++;
   }
+}
+// 声明分叉：本次 --fork 的 + 清单里已有的（--unfork 可撤销）
+const forked = [...new Set([...oldForked, ...forkArgs])].filter(r => !unfork.includes(r));
+
+const writeManifest = (files, copies, forkedList) => {
   const man = {
-    ...old,
-    copies: curCopies,
-    localEdits,
-    acceptedAt: new Date().toISOString(),
+    _说明: 'engine/ 是从源仓库同步来的副本。files = 源的样子，copies = 副本的样子，'
+      + 'forked = 有意与源不同、同步时跳过的文件。判据见 lib/engine-fresh.mjs。',
+    source: src,
+    vendoredAt: new Date().toISOString(),
+    fileCount: rels.length,
+    files,
+    copies,
+    forked: forkedList,
   };
   fs.writeFileSync(MANIFEST, JSON.stringify(man, null, 2) + '\n');
-  console.log(`已把当前副本记为基准（${rels.length} 个文件）。`);
-  if (localEdits.length) {
-    console.log(`  接受了 ${localEdits.length} 处本地改动：${localEdits.join(', ')}`);
-    console.log('  这些改动现在算"应有状态"，以后只有再改它们才会被报出来。');
-    console.log('  它们还没进源仓库 —— 要长期保留的话，记得回填到源。');
+  return man;
+};
+
+// 先把 forked 的变动落盘，下面的统一判据才读得到（判据只有一份，在 lib/engine-fresh.mjs）。
+if (forkArgs.length || unfork.length) {
+  writeManifest(oldHashes, oldCopies, forked);
+}
+
+if (acceptOnly) {
+  // --accept 的语义：**当前状态就是基准**，一个文件都不动。
+  // 用在两种场合：① 副本里的改动是要保留的（还没回填到源）；
+  // ② 反向回填之后，源已经追上副本，基准需要跟着刷新。
+  writeManifest(srcHashes, curCopies, forked);
+  console.log(`基准已刷新（${rels.length} 个文件，未改动任何文件）。`);
+  const diff = rels.filter(r => srcHashes[r] !== curCopies[r]);
+  if (diff.length) {
+    console.log(`  源与副本仍不同 ${diff.length} 个：`);
+    for (const r of diff) {
+      console.log(`    ${forked.includes(r) ? `· ${r}  已声明为分叉，同步时不会碰它` : `! ${r}  未声明分叉 —— 下次同步会被源覆盖`}`);
+    }
   } else {
-    console.log('  （副本和清单本来就一致，只刷新了基准时间）');
+    console.log('  源与副本内容全部一致。');
   }
+  if (forked.length) console.log(`  声明的分叉：${forked.join(', ')}`);
   process.exit(0);
 }
+
+// ── 判据只有一份：lib/engine-fresh.mjs ─────────────────────────────
+//
+// 这里**不自己再写一遍**"源和副本哪个新"。写了就是两套口径，
+// 而两套口径的下场这一轮已经见过两次：
+//   · scan.mjs 里判断正则字面量一严一松 → 一个 critical 假警报
+//   · 灯板和 agent 两条路各写一份忽略清单 → 同一个项目两种结论
+const { engineFreshness } = await import(pathToFileURL(path.join(ROOT, 'lib', 'engine-fresh.mjs')).href);
+const fresh = engineFreshness(ROOT);
 
 if (checkOnly) {
   if (!old) {
     console.log('engine/ 还没有同步记录（没有 VENDOR.json），无法判断版本。');
     process.exit(1);
   }
-  const problems = [];
-  if (localEdits.length) problems.push(`副本被本地改过：${localEdits.join(', ')}`);
-  if (copyMissing.length) problems.push(`副本缺文件：${copyMissing.join(', ')}`);
-  if (changed.length) problems.push(`源比副本新：${changed.filter(r => !added.includes(r)).join(', ') || '（都是新增）'}`);
-  if (added.length) problems.push(`源里有、副本没有：${added.join(', ')}`);
-  if (removed.length) problems.push(`副本有、源里已没有：${removed.join(', ')}`);
-
-  if (!problems.length) {
-    const accepted = (old.localEdits || []).length;
-    console.log(`engine/ 与源一致（${rels.length} 个文件，同步于 ${old.vendoredAt}${accepted ? `，含 ${accepted} 处已接受的本地改动` : ''}）`);
-    if (accepted) console.log(`  已接受的本地改动：${old.localEdits.join(', ')}（还没回填到源）`);
+  if (fresh.state === 'ok') {
+    // detail 自己就说全了（文件数 / 基准时间 / 分叉），这里不再拼第二段 ——
+    // 拼了就是括号套括号，读起来像程序在自言自语。
+    console.log(`engine/ ${fresh.detail}`);
     process.exit(0);
   }
-  console.log('engine/ 与源不一致：');
-  for (const p of problems) console.log(`  - ${p}`);
-  if (localEdits.length) {
-    console.log('\n注意：直接同步会用源覆盖上面这些本地改动。');
-    console.log('  要保留改动 → node bin/vendor-engine.mjs --accept');
-    console.log('  不要了     → node bin/vendor-engine.mjs --force');
-  } else {
-    console.log('\n同步：node bin/vendor-engine.mjs');
+  console.log(`engine/ 需要动作：${fresh.detail}`);
+  if (fresh.state === 'rebase') {
+    console.log('\n内容已经一致，只是基准过期 —— 刷新基准即可，不要动文件：');
+    console.log('  node bin/vendor-engine.mjs --accept');
+    process.exit(1);
   }
+  if (fresh.state === 'diverged') {
+    console.log('\n副本里有本地改动。直接同步会用源覆盖它们。');
+    console.log('  这些改动要保留  → node bin/vendor-engine.mjs --accept');
+    console.log('  确认可以丢掉    → node bin/vendor-engine.mjs --force');
+    process.exit(1);
+  }
+  // stale：两边不一致。方向可能是"该同步"也可能是"该回填"，不能替人决定。
+  console.log('\n先确认方向，别直接同步：');
+  console.log('  副本更新（该回填到源）→ 把副本的文件拷进源仓库，然后 --accept');
+  console.log('  源更新（该同步到副本）→ node bin/vendor-engine.mjs');
+  console.log('  本来就该不同（分叉）  → node bin/vendor-engine.mjs --fork <文件>');
   process.exit(1);
 }
 
-// ---------- 执行同步 ----------
-// 副本被本地改过就必须先问一声。不拦的话，这个脚本按文档一跑，
-// 那些改动就没了 —— 而它当时打印的是"已同步"，看起来一切正常。
+// ---------- 执行同步（源 → 副本）----------
+//
+// 同步只做一件事：把**源里有、且没被声明为分叉**的文件拷过来。
+// 分叉文件一律跳过 —— 这是"--force 也不会毁掉分叉"的保证。
+const toSync = rels.filter(r => !forked.includes(r) && srcHashes[r] !== curCopies[r]);
+const localEdits = rels.filter(r => curCopies[r] && oldCopies[r] && curCopies[r] !== oldCopies[r]);
+
 if (localEdits.length && !force) {
   console.error('拒绝同步：副本里有本地改动，同步会用源覆盖它们。');
   for (const r of localEdits) console.error(`  ! ${r}`);
@@ -163,35 +212,38 @@ if (localEdits.length && !force) {
   process.exit(3);
 }
 
-for (const r of rels) {
+if (!toSync.length) {
+  console.log('没有需要同步的文件。');
+  if (forked.length) console.log(`  跳过的声明分叉：${forked.join(', ')}`);
+  if (fresh.state === 'rebase') {
+    console.log('  内容已一致，基准过期 —— 建议刷新：node bin/vendor-engine.mjs --accept');
+  }
+  process.exit(0);
+}
+
+for (const r of toSync) {
   const to = path.join(DEST, r);
   fs.mkdirSync(path.dirname(to), { recursive: true });
   fs.copyFileSync(path.join(src, r), to);
+  console.log(`  同步 ${r}`);
 }
+
+const afterCopies = Object.fromEntries(rels.map(r => {
+  const p = path.join(DEST, r);
+  return [r, fs.existsSync(p) ? sha(p) : null];
+}));
 
 // 源里已经删掉的规则，副本里还留着 —— 不自动删。
 // 删文件是不可逆动作，而"多一条规则"通常只影响误报，不影响正确性。
 // 报出来让人决定，比替人决定安全。
+const removed = Object.keys(oldHashes).filter(r => !rels.includes(r));
 if (removed.length) {
   console.log('注意：以下文件在副本里有、源里已没有（未删除，请自行确认）：');
   for (const r of removed) console.log(`  - ${r}`);
 }
 
-const manifest = {
-  _说明: 'engine/ 是从源仓库同步来的副本。不要手改这里，改源仓库再跑 node bin/vendor-engine.mjs。'
-    + ' files 是同步那一刻源的样子，copies 是副本的样子 —— 两份都记，才能查出"副本被本地改过"。',
-  source: src,
-  vendoredAt: new Date().toISOString(),
-  fileCount: rels.length,
-  files: srcHashes,
-  copies: srcHashes,
-  localEdits: [],
-};
-fs.writeFileSync(MANIFEST, JSON.stringify(manifest, null, 2) + '\n');
+writeManifest(srcHashes, afterCopies, forked);
 
-console.log(`已同步 ${rels.length} 个文件 ← ${src}`);
-if (added.length) console.log(`  新增 ${added.length}：${added.join(', ')}`);
-const modified = changed.filter(r => !added.includes(r));
-if (modified.length) console.log(`  更新 ${modified.length}：${modified.join(', ')}`);
-if (!added.length && !modified.length) console.log('  （内容无变化，只刷新了时间戳）');
+console.log(`已同步 ${toSync.length} 个文件 ← ${src}`);
+if (forked.length) console.log(`  跳过的声明分叉：${forked.join(', ')}`);
 console.log(`清单：${MANIFEST}`);
