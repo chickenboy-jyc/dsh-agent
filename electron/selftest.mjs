@@ -93,11 +93,16 @@ for (const [p, mustHave] of [['/', '<title>'], ['/style.css', ':root'], ['/app.j
 //
 // 拿 app 自己当目标：它一定存在、一定有 package.json、一定不是空的。
 // 而且这样测的是"完整判据链"，包括外部检查器那一步。
+//
+// 注意 Origin 必须显式带：服务端只接受"本工具自己页面"发的写请求（挡 CSRF）。
+// 这个自检是脚本，不是页面，所以得把自己声明成本机同源 —— 漏了就会拿到 403，
+// 而 403 的响应里没有 tally，后面读 board.tally.green 会直接抛 TypeError，
+// 表现成"打包坏了"，实际只是自检自己没带够头（2026-12-11 踩过）。
 let board = null;
 try {
   const r = await fetch(`http://127.0.0.1:${PORT}/api/checkup`, {
     method: 'POST',
-    headers: { 'content-type': 'application/json' },
+    headers: { 'content-type': 'application/json', origin: `http://127.0.0.1:${PORT}` },
     body: JSON.stringify({ target: APP }),
     signal: AbortSignal.timeout(180000),
   });
@@ -107,7 +112,7 @@ try {
   ok('灯板返回 200', false, e.message);
 }
 
-if (board) {
+if (board && board.tally) {
   ok('灯板有 12 项判据', (board.results || []).length === 12, String((board.results || []).length));
   ok('每项都有 state 且只有三种值',
     (board.results || []).every(r => ['green', 'red', 'gray'].includes(r.state)));

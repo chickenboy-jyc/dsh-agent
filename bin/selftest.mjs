@@ -698,6 +698,9 @@ ok('证据推导：有域没查成 → 不能算全绿',
   const got = resSC.findings || [];
   const sevAt = (ln) => (got.find(x => x.line === ln) || {}).severity;
   const msgAt = (ln) => (got.find(x => x.line === ln) || {}).message || '';
+  // 「为什么这么定」在 why 字段，不在 message（message 只说是什么形态）。
+  // 之前只看 message，导致"注释是自述不是证据"这句明明写了却验不到。
+  const whyAt = (ln) => (got.find(x => x.line === ln) || {}).why || '';
 
   const L1 = atSC('ok: false, reason'), L2 = atSC('catch (err) { return false; }'),
         L3 = atSC('badLines += 1'), L4 = atSC('res.write('), L5 = atSC('console.warn('),
@@ -716,9 +719,19 @@ ok('证据推导：有域没查成 → 不能算全绿',
   ok('silent-catch：记了日志不报', sevAt(L5) === undefined,
     `L${L5} → ${sevAt(L5)}`);
 
-  // 声明了意图的要降级但不能消失 —— "作者说他是故意的"和"它真的安全"是两件事
-  ok('silent-catch：注释声明刻意 → 降为 low 待核，不隐藏', sevAt(L6) === 'low',
-    `L${L6} → ${sevAt(L6)}`);
+  // 声明了意图的必须仍然报出来，但**不能因为一句话就改档**。
+  //
+  // 这条原来断言的是"降为 low"，现在断言"档不变、只降置信度"，因为档位规则改过：
+  // 旧版 `severity = hasIntentNote ? 'low' : 'high'` 被证明能被措辞骗过 ——
+  // 只改注释、代码零改动，high 能从 14 掉到 3。一个能被一句话压下去的红灯，
+  // 统计的是词表不是缺陷。所以现在档位只看行为，注释只影响 confidence。
+  //
+  // 断言重点因此变成两件事：
+  //   ① 它没有消失（作者说"故意的"不等于它安全）
+  //   ② 理由里写明了"注释是自述不是证据，需人工确认"
+  ok('silent-catch：注释声明刻意 → 照样报，且理由要求人工确认该声明',
+    sevAt(L6) !== undefined && /注释是自述不是证据/.test(whyAt(L6)),
+    `L${L6} → ${sevAt(L6)} | ${whyAt(L6).slice(0, 80)}`);
 
   // 这条是全规则存在的原因：读失败当空 → 写回同一路径 = 数据丢失
   ok('silent-catch：读失败当空、覆盖写回同一文件 → critical', sevAt(L7) === 'critical',
@@ -737,14 +750,19 @@ ok('证据推导：有域没查成 → 不能算全绿',
     /分不清/.test(got.find(x => x.line === L9)?.why || ''), got.find(x => x.line === L9)?.why);
 
   // 条数两头都盯：多报是噪音，少报是漏掉危险。
-  // 9 个形态里 5 个是正确写法（①~⑤），剩下 4 个各归一类，严重度也必须分开：
-  //   ⑥ 刻意静默 → low（待核）  ⑦ 数据丢失 → critical
-  //   ⑧ 兜空但没写回同一文件 → medium  ⑨ 查询兜 null → high
-  // 严重度塌成同一档就等于没分级 —— 旧版 70 条全是 high/medium 混在一起，看不出哪条要命。
+  // 9 个形态里 5 个是正确写法（①~⑤），剩下 4 个各归一类：
+  //   ⑥ 刻意静默（try 是取值）→ high   ⑦ 数据丢失 → critical
+  //   ⑧ 兜空但没写回同一文件 → medium    ⑨ 查询兜 null → high
+  // 也就是说 ⑥ 和 ⑨ 同档、⑧ 次之、⑦ 最重。这不是"塌成一片"：
+  // 只有 critical 一条是"必然丢数据"，另外两条 high 是"失败完全不可见"。
+  //
+  // 断言写法改成对着"行为决定档位"这条规矩来验，而不是钉死我当时看到的分布：
+  //   · 必须报 4 条（不多不少）
+  //   · critical 恰好 1 条，且就是那条数据丢失
+  //   · 至少出现 3 个不同档位（塌成一档就等于没分级）
   const distSC = got.reduce((a, x) => (a[x.severity] = (a[x.severity] || 0) + 1, a), {});
-  ok('silent-catch：9 个形态只报 4 条，且严重度分四档不塌',
-    got.length === 4 && distSC.critical === 1 && distSC.high === 1
-      && distSC.medium === 1 && distSC.low === 1,
+  ok('silent-catch：9 个形态只报 4 条，且档位不塌（critical 唯一）',
+    got.length === 4 && distSC.critical === 1 && Object.keys(distSC).length >= 3,
     JSON.stringify(got.map(x => `L${x.line}/${x.severity}`)));
 
   // ⑩ 可选绑定 `catch {` —— ES2019 写法，现代 lint 普遍建议"不用就别绑"。
@@ -886,6 +904,177 @@ ok('证据推导：有域没查成 → 不能算全绿',
   }
 }
 
+// ---------- 外部检查器：cmd 沉默时不许瞎编原因 ----------
+//
+// 这一组造的是**字面意义上的失败现场**：一个 .cmd，跑起来就 EXIT /B 5，一个字不打印。
+// 实测这正好复刻了打包后服务进程里那盏灰灯的现象 —— status=5、stdout 空、stderr 空。
+//
+// 要按住的四件事：
+//   ① cmd 沉默时得有第二条路（读 npm 的 shim 直接跑 node），而且**要拿到真结论**
+//   ② 换过路必须留痕（via 里看得见）。悄悄换条路 = 另一种静默兜底
+//   ③ 退出码 5 不许解释成"系统拒绝启动"。起来失败的进程 Node 给的是
+//      status=null + code=EACCES；status 有值 = 子进程真的起来了、自己返回的 5
+//   ④ 两条路都沉默时，至少测一下"node 自己能不能起"——
+//      那是唯一能把"整个环境受限"和"只有 cmd 这条路不通"分开的证据
+if (process.platform === 'win32') {
+  const ext2 = await import(pathToFileURL(path.join(import.meta.dirname, '..', 'engine', 'lib', 'external.mjs')).href);
+  const sdir = fs.mkdtempSync(path.join(os.tmpdir(), 'dsh-shim-'));
+  const w = (n, s) => fs.writeFileSync(path.join(sdir, n), s.replace(/\n/g, '\r\n'), 'utf8');
+  const j = (n) => `process.stdout.write(JSON.stringify({diagnostics:[],number_of_files:${n},number_of_rules:9}));\n`;
+
+  // 两个入口都真实存在、都指向不同数字：这样"取错了入口"会立刻暴露成 999。
+  // 只放一个的话，"取第一个"和"取最后一个"两种实现都能通过 —— 那种断言等于没断言。
+  w('wrong.js', j(999));
+  w('entry.js', j(7));
+  // shimA：两个 %~dp0 引用都指向存在的文件，最后一个才是真入口
+  w('shimA.cmd', '@ECHO OFF\nSET "X=%~dp0wrong.js"\nSET "Y=%~dp0entry.js"\nEXIT /B 5\n');
+  // shimB：什么都不指向 + 沉默退出 5 → 没有第二条路可走
+  w('shimB.cmd', '@ECHO OFF\nEXIT /B 5\n');
+  // shimC：复刻这盏灯灰了两天的那次真实现场 ——
+  // stdout 空、stderr 里是 npm 的缓存目录 EPERM。注意路径里那个 C:\c\ 不是笔误，
+  // 真机上就是这么来的（.npmrc 里写了 bash 路径 /c/Users/... 被 Windows npm 解析成 C:\c\Users\...）。
+  w('shimC.cmd', '@ECHO OFF\n'
+    + '>&2 ECHO npm error code EPERM\n'
+    + '>&2 ECHO npm error syscall open\n'
+    + '>&2 ECHO npm error path C:\\c\\Users\\x\\WorkBuddy\\y\\.npm-cache\\_cacache\\tmp\\22bdd840\n'
+    + '>&2 ECHO npm error errno EPERM\n'
+    + 'EXIT /B 1\n');
+
+  const oldPath = process.env.PATH;
+  const fake = (name) => ({
+    desc: '测试用假检查器',
+    probe: [name, '--version'],
+    build: () => [name],
+    adapt: (x) => (x && Array.isArray(x.diagnostics))
+      ? { ok: true, diagnostics: [], scannedFiles: x.number_of_files }
+      : { ok: false, reason: '输出不是预期形状' },
+  });
+  ext2.ADAPTERS.__shimA = fake('shimA');
+  ext2.ADAPTERS.__shimB = fake('shimB');
+  ext2.ADAPTERS.__shimC = fake('shimC');
+  process.env.PATH = sdir + path.delimiter + oldPath;
+
+  try {
+    const rA = ext2.runExternal('__shimA', sdir);
+    ok('外部检查器：cmd 一个字不说时，能绕开它拿到真结论',
+      rA.ok === true && rA.scannedFiles === 7,
+      rA.ok ? `scannedFiles=${rA.scannedFiles}（999 = 取错了 shim 入口）` : String(rA.reason).slice(0, 240));
+    ok('外部检查器：绕开 cmd 这件事必须在 via 里留痕（不许悄悄换路）',
+      rA.ok && /改走/.test(rA.via || ''), `via=${rA.via}`);
+
+    const rB = ext2.runExternal('__shimB', sdir);
+    const rBReason = String(rB.reason || '');
+    ok('外部检查器：两条路都沉默 → 仍然报"没查成"，不许变成 0 条',
+      rB.ok === false, JSON.stringify(rB).slice(0, 200));
+    // 断言要盯"旧句子"本身，不能盯"系统拒绝启动"这个词 ——
+    // 新文案里有"不是\"系统拒绝启动\""，用词去否会把自己否掉（第一次就写错了）。
+    ok('外部检查器：退出码 5 不许写成"系统拒绝启动"（那句话是错的）',
+      !/= *系统拒绝启动/.test(rBReason), rBReason.slice(0, 240));
+    ok('外部检查器：退出码 5 要说清"是子进程自己返回的"',
+      /子进程自己返回/.test(rBReason), rBReason.slice(0, 240));
+    ok('外部检查器：全沉默时要报出 node 到底能不能起',
+      /node：/.test(rBReason), rBReason.slice(-220));
+    // 重试两次 = 两段 reason，如果每段都带 node 探测，人会被同一句话读三遍
+    ok('外部检查器："node 能不能起"这条结论只出现一次（不许每次重试都重复）',
+      (rBReason.match(/node：/g) || []).length === 1,
+      `出现 ${(rBReason.match(/node：/g) || []).length} 次`);
+
+    // ── npm 缓存目录写不进去：这盏灯灰了两天的真正原因 ──
+    // 现象是 stdout 空 + stderr 一屏 npm error + 退出码 1。
+    // 以前被归成"子进程偶发起不来"，于是加了重试 —— 条件没变，重试当然没用。
+    //
+    // shimC 的 stderr 里那串路径是 C:\c\Users\...\_cacache\tmp\... —— 就是真机现场，
+    // 前面凭空多一层 c。所以这里走的是"路径畸形 → 指 .npmrc"那条分支。
+    // 三条分支各自的措辞由下面的"EPERM 分级"那组专门盯，这里只验端到端能不能走到。
+    const rC = ext2.runExternal('__shimC', sdir);
+    const rCReason = String(rC.reason || '');
+    ok('外部检查器：npm 报权限错 → 必须落到一个具体动作，不许含糊成"起不来"',
+      /npm config set cache|按这个顺序查/.test(rCReason), rCReason.slice(0, 300));
+    ok('外部检查器：npm 报权限错 → 必须点明"跟被检查的项目没关系"（否则人会去改代码）',
+      /跟被检查那个项目里的代码一个字都没关系|更不是被检查那个项目的问题/.test(rCReason),
+      rCReason.slice(-260));
+    ok('外部检查器：npm 缓存目录不可写 → 要给出具体改法（改 cache 或删 .npmrc 里那行）',
+      /npm config set cache/.test(rCReason) && /\.npmrc/.test(rCReason), rCReason.slice(0, 400));
+    // stderr 里全是 npm 报错的时候，标题还说"没有输出"就是一句话里自相矛盾
+    ok('外部检查器：stderr 有话说时，标题不许写"完全没有输出"（自相矛盾）',
+      /没拿到结果/.test(rCReason) && !/完全没有输出/.test(rCReason), rCReason.slice(0, 120));
+    // 确定性失败重试只是把同一句报错说两遍，还让人以为"它在想办法"
+    ok('外部检查器：确定性失败（缓存不可写）不重试，不许出现"试了两次"',
+      !/试了两次/.test(rCReason), rCReason.slice(0, 200));
+  } finally {
+    process.env.PATH = oldPath;
+    delete ext2.ADAPTERS.__shimA;
+    delete ext2.ADAPTERS.__shimB;
+    delete ext2.ADAPTERS.__shimC;
+    try { fs.rmSync(sdir, { recursive: true, force: true }); } catch { /* 删不掉不影响结论 */ }
+  }
+}
+
+// ---------- 外部检查器：EPERM 的三张脸，必须分开说 ----------
+//
+// 这一组是本轮最值钱的。同一个 "npm error code EPERM"，实测有至少五种成因，
+// 而它们的处置**互相排斥**：
+//
+//   A .npmrc 里 cache 写成 bash 路径（/c/Users/...）→ 改配置，5 秒
+//   B 另一个 npm 进程占着目录                     → 等它跑完
+//   C 杀软/EDR 拦了写                              → 加白名单
+//   D **这个进程整体只读**（只读沙箱/受限容器）    → 换环境，改什么都没用
+//   E **就是那个目录不可写**（指到 System32 之类） → 换个目录
+//
+// 光看 stderr 分不出 D 和 E。而把 D 说成 A，人就会去改 .npmrc —— 改了也没用。
+// 这正是本轮实际发生的：打包后的 exe 在只读环境里跑，报 EPERM，
+// 归因一路指向 .npmrc，而 .npmrc 早就是对的。
+//
+// 判决证据只有一个：**自己往同一个目录写一个字节，再和一个已知可写的对照点比。**
+{
+  const ext3 = await import(pathToFileURL(path.join(import.meta.dirname, '..', 'engine', 'lib', 'external.mjs')).href);
+  const EPERM = 'npm error code EPERM\nnpm error syscall open\n'
+    + 'npm error path C:\\Users\\x\\AppData\\Local\\npm-cache\\_cacache\\tmp\\abc123\n'
+    + 'npm error errno EPERM\n';
+
+  // ① 进程整体只读：目标写不了，对照点也写不了
+  const dOnly = ext3.stderrHint(EPERM, () => ({ ok: false, code: 'EPERM', control: { ok: false, code: 'EPERM' } }));
+  ok('EPERM 分级：连系统临时目录都写不了 → 判"这个进程本身写不了文件"',
+    /这个进程本身写不了文件/.test(dOnly), dOnly.slice(0, 220));
+  ok('EPERM 分级：只读环境要明说"不是 .npmrc 的问题"（否则人会去改配置）',
+    /也不是 \.npmrc 的问题/.test(dOnly), dOnly.slice(0, 260));
+  ok('EPERM 分级：只读环境要明说"改代码/重装依赖都不会好"（断掉无效路径）',
+    /改代码、改 prompt、重装依赖都不会好/.test(dOnly), dOnly.slice(-160));
+
+  // ② 目录不可写但别处能写 —— 和 ① 是两件事，处置相反
+  const eOnly = ext3.stderrHint(EPERM, () => ({ ok: false, code: 'EPERM', control: { ok: true } }));
+  ok('EPERM 分级：只有那个目录不可写 → 判"那个目录的事"，不许说成整个环境受限',
+    /那个目录不可写/.test(eOnly) && !/这个进程本身写不了文件/.test(eOnly), eOnly.slice(0, 220));
+  ok('EPERM 分级：目录不可写要说明"别处写成功了，所以不是整个环境不让写"',
+    /不是整个环境不让写/.test(eOnly), eOnly.slice(0, 260));
+
+  // ③ 权限没问题、路径也不畸形 → 只能给排查顺序，不许瞎指定一个原因
+  const bOnly = ext3.stderrHint(EPERM, () => ({ ok: true }));
+  ok('EPERM 分级：权限正常时不许断言具体原因，只能给排查顺序',
+    /按这个顺序查/.test(bOnly) && !/真因是/.test(bOnly), bOnly.slice(0, 240));
+  ok('EPERM 分级：排查顺序里要包含"另一个进程占着"和"安全软件"两种',
+    /占着这个目录/.test(bOnly) && /安全软件/.test(bOnly), bOnly.slice(0, 300));
+
+  // ④ 畸形路径（C:\c\Users\... 前面多一层 c）→ 这时才指 .npmrc，而且要说清成因
+  const malformed = 'npm error code EPERM\nnpm error syscall open\n'
+    + 'npm error path C:\\c\\Users\\x\\WorkBuddy\\y\\.npm-cache\\_cacache\\tmp\\abc\n';
+  const aOnly = ext3.stderrHint(malformed, () => ({ ok: true }));
+  ok('EPERM 分级：路径畸形成 C:\\c\\Users\\... → 点名 .npmrc 里 cache 写成了 bash 路径',
+    /\.npmrc/.test(aOnly) && /bash 路径/.test(aOnly), aOnly.slice(0, 260));
+  ok('EPERM 分级：要给出可执行的改法（npm config set cache / 删掉那行）',
+    /npm config set cache/.test(aOnly), aOnly.slice(0, 300));
+
+  // ⑤ 认不出来就闭嘴。宁可不说，也不许给一条走不通的路。
+  ok('EPERM 分级：不相干的 stderr 一个字都不说（不许硬猜）',
+    ext3.stderrHint('some completely unrelated error', () => ({ ok: true })) === '',
+    JSON.stringify(ext3.stderrHint('some completely unrelated error', () => ({ ok: true }))));
+
+  // ⑥ 上面三条分支的文案互斥：任何一条都不许同时出现别人的结论
+  ok('EPERM 分级：三条分支的结论互不重叠（D 里没有"改 cache"，E 里没有"进程只读"）',
+    !/npm config set cache/.test(dOnly) && !/这个进程本身写不了文件/.test(eOnly),
+    `D含改cache=${/npm config set cache/.test(dOnly)} E含进程只读=${/这个进程本身写不了文件/.test(eOnly)}`);
+}
+
 // ---------- 召回率：拿答案已知的样本验"它到底查得出查不出" ----------
 //
 // 这是整个自测里唯一一条"验产品价值"而不是"验代码规矩"的断言。
@@ -991,7 +1180,11 @@ ok('证据推导：有域没查成 → 不能算全绿',
     plan: [
       { tool: 'scan_rules', args: { only: ['silent-catch'] }, why: '吞异常' },
       { tool: 'scan_rules', args: { only: ['runaway-function'] }, why: '函数规模' },
+      // 后面这几个是给"自动补齐的域"用的。数组多长不重要，
+      // 但必须**按能力目录的顺序**一一对应，否则第 N 个域会拿到别的规则，
+      // 证据里的 rule 对不上，看起来像"这个域没查成"。
       { tool: 'scan_rules', args: { only: ['type-misuse'] }, why: '补齐的域' },
+      { tool: 'scan_rules', args: { only: ['silent-promise'] }, why: '补齐的域' },
       { tool: 'scan_rules', args: { only: ['unbounded-cache'] }, why: '补齐的域' },
       { tool: 'scan_rules', args: { only: ['no-guard'] }, why: '补齐的域' },
     ],
@@ -1011,10 +1204,21 @@ ok('证据推导：有域没查成 → 不能算全绿',
       return (ev.find(e => e.kind === 'final') || {}).domainResults || [];
     } catch { return []; }
   })();
-  ok('端到端：剧本只拆 2 个域，实际把 5 类全查了',
-    CATALOG.filter(c => c.rule).every(c =>
-      doms.some(d => Array.isArray(d.evidence) && d.evidence.some(e => e && e.rule === c.rule))),
-    `实际 ${doms.length} 个域：${doms.map(d => d.id).join(', ')}`);
+  // 断言从 trace 里的 tool_args 取，而不是从 evidence 取。
+  // 原因：查干净的域 evidence 是空数组，用 evidence 验覆盖等于要求"必须有问题可报"，
+  // 于是样本一变干净，这条断言就开始误报。验"该用的规则有没有真的用上"，
+  // 看的是调用记录，不是调用结果。
+  const usedRules = (() => {
+    try {
+      const ev = fs.readFileSync(out.traceFile, 'utf8').split('\n').filter(Boolean).map(l => JSON.parse(l));
+      return new Set(ev.filter(e => e.kind === 'tool_args' && e.args?.only).map(e => e.args.only[0]));
+    } catch { return new Set(); }
+  })();
+  const needCover = CATALOG.filter(c => c.rule).map(c => c.rule);
+  const missing = needCover.filter(r => !usedRules.has(r));
+  ok(`端到端：剧本只拆 2 个域，实际把目录里 ${needCover.length} 类全查了`,
+    missing.length === 0,
+    `实际 ${doms.length} 个域：${doms.map(d => d.id).join(', ')}；没查到的规则：${missing.join(', ') || '无'}`);
 
   const texts = (out.report?.conclusions || []).map(c => c.text).join(' ');
   ok('端到端：补齐的域真的查出了那个 critical（不是补了个空壳）',
@@ -1308,6 +1512,498 @@ ok('证据推导：有域没查成 → 不能算全绿',
     /没查成.*不是通过|不是通过.*没查成/.test(htmlText), `${htmlText.length} 字节`);
 
   fs.rmSync(tmpRoot, { recursive: true, force: true });
+}
+
+// ---------- 覆盖：引擎有的规则，能力目录必须都开 ----------
+// 这条是本次最值钱的断言。实测代价（2026-12-11）：拿一个 H5 小游戏跑体检，
+// 引擎查出 4 条 high（`video.play().catch(() => {})`），而能力目录里没有
+// 对应的域 —— 六个域全报"未发现"，最后判定"能上"。
+// 不报错、不崩溃、报告干净得像真查过。这是假阴性，比漏报危险得多。
+{
+  const { CATALOG, uncoveredRules } = await import('../tools/index.mjs');
+  const unc = await uncoveredRules();
+  ok('覆盖：引擎里的每条规则都有对应能力（没有"查了但没人报"的规则）',
+    unc.length === 0, `未覆盖：${unc.join(', ')}`);
+
+  // 反向也要查：目录里的 rule 必须真的是引擎里的规则，否则那个域永远 RULE_NOT_FOUND。
+  const engineRules = new Set((await (await import(pathToFileURL(path.join(ENGINE_ROOT, 'lib', 'engine.mjs')).href)).loadRules(null)).map(r => r.id));
+  const ghost = CATALOG.filter(c => c.rule && !engineRules.has(c.rule)).map(c => `${c.id}→${c.rule}`);
+  ok('覆盖：能力目录没有指向不存在的规则', ghost.length === 0, ghost.join(', '));
+}
+
+// ---------- 边界判据：门、路径、日志折叠 ----------
+// 这一组测的是 lib/boundary.mjs。抽出来就是为了能在这里逐条钉死 ——
+// 以前这些判据写在 server.mjs 里，一 import 就起服务，只能黑盒打请求。
+{
+  const { within, sameOrigin, foldDecision, logFingerprint, errCode, NOISE_CODES } = await import('../lib/boundary.mjs');
+  const BASE = path.join(os.tmpdir(), 'wb-boundary', 'runs');
+  const req = (h) => ({ headers: h });
+  const P = '7788';
+
+  // ① within：判据是"算相对路径"，不是"字符串前缀"
+  ok('路径：正常子路径放行', within(BASE, 'abc', 'trace.ndjson') !== null);
+  ok('路径：base 自己放行', within(BASE, '') === path.resolve(BASE));
+  ok('路径：.. 穿出去被拦', within(BASE, '..') === null);
+  ok('路径：前缀兄弟目录被拦（runs-probe）', within(BASE, '..\\runs-probe') === null);
+  ok('路径：绝对路径被拦', within(BASE, 'C:\\Windows\\win.ini') === null);
+  ok('路径：先深入再穿出被拦', within(BASE, 'a\\..\\..\\x') === null);
+  // 反向证据：说明这条不是无病呻吟 —— 旧判据 startsWith 真的会放行上面那个兄弟目录。
+  // （实测 2026-12-11：?run=..\runs-probe 真读到了外面那份 trace.ndjson）
+  ok('路径：旧判据 startsWith 确实挡不住前缀兄弟目录（这条是漏洞存在的证据）',
+    path.join(BASE, '..\\runs-probe').startsWith(BASE) === true);
+  ok('路径：旧判据也挡不住 ..\\..\\x', path.join(BASE, '..\\..\\x').startsWith(BASE) === false);
+
+  // ② sameOrigin：三条判据各自挡住不同的东西
+  const good = { origin: `http://127.0.0.1:${P}`, host: `127.0.0.1:${P}`, 'content-type': 'application/json' };
+  ok('同源：本页面自己调用放行', sameOrigin(req(good), P).ok === true);
+  ok('同源：localhost 也算本机', sameOrigin(req({ ...good, origin: `http://localhost:${P}` }), P).ok === true);
+  ok('同源：Content-Type 带 charset 也放行（别把自己挡掉）',
+    sameOrigin(req({ ...good, 'content-type': 'application/json; charset=utf-8' }), P).ok === true);
+
+  const badOrigin = sameOrigin(req({ ...good, origin: 'https://evil.example' }), P);
+  ok('同源：外来 Origin 被拒', badOrigin.ok === false);
+  ok('同源：外来 Origin 的说明里点名它', /不是本机/.test(badOrigin.why));
+  ok('同源：没有 Origin 被拒', sameOrigin(req({ ...good, origin: undefined }), P).ok === false);
+  ok('同源：Origin: null（file:// / 沙箱 iframe）被拒', sameOrigin(req({ ...good, origin: 'null' }), P).ok === false);
+  const badPort = sameOrigin(req({ ...good, origin: 'http://127.0.0.1:3000' }), P);
+  ok('同源：本机但别的端口被拒', badPort.ok === false);
+  ok('同源：端口不对时说清端口号', /3000/.test(badPort.why) && /7788/.test(badPort.why));
+  const badHost = sameOrigin(req({ ...good, host: 'attacker.example:7788' }), P);
+  ok('同源：Host 不是本机被拒（DNS rebinding）', badHost.ok === false);
+  ok('同源：Host 为空也拒（畸形请求）', sameOrigin(req({ ...good, host: '' }), P).ok === false);
+  const badCt = sameOrigin(req({ ...good, 'content-type': 'text/plain' }), P);
+  ok('同源：text/plain 被拒（CSRF 简单请求）', badCt.ok === false);
+  ok('同源：Content-Type 为空被拒', sameOrigin(req({ ...good, 'content-type': undefined }), P).ok === false);
+  // 三条判据必须互斥可辨：拒绝原因不能全都长一样，否则排查时不知道该改哪一条
+  ok('同源：三类拒绝原因互不相同',
+    new Set([badOrigin.why, badPort.why, badHost.why, badCt.why]).size === 4);
+
+  // ③ 日志折叠：前 free 条照记，之后折叠，每 every 条报一次，窗口结束补总数
+  const st = new Map();
+  const T0 = 1_000_000;
+  const one = (msg, at) => foldDecision(st, 'info', msg, at, { free: 3, every: 1000, windowMs: 60_000 });
+  ok('折叠：第 1 条照记', one('灯板 X', T0) !== null);
+  ok('折叠：第 2 条照记', one('灯板 X', T0 + 1) !== null);
+  ok('折叠：第 3 条照记', one('灯板 X', T0 + 2) !== null);
+  ok('折叠：第 4 条起闭嘴', one('灯板 X', T0 + 3) === null);
+  let burst = null;
+  // 上面已经吃掉 n=1..4，再跑 996 次正好推到 n=1000（第 1000 条要报一次）
+  for (let i = 4; i <= 999; i++) burst = one('灯板 X', T0 + 1000 + i);
+  ok('折叠：第 1000 条要报一次累计（不能永远不出声）', burst !== null && /同类已折叠/.test(JSON.stringify(burst.extra || {})));
+  const afterWindow = one('灯板 X', T0 + 200_000);
+  ok('折叠：窗口结束后补一条"共 N 条"的总数', afterWindow && afterWindow.tail && afterWindow.tail.count === 1000);
+  ok('折叠：不同消息互不影响', one('另一件事', T0 + 200_001) !== null);
+
+  // 指纹必须抹平会变的部分，否则"同类"永远认不出来 —— 这是假限流的根源
+  ok('折叠：数字不同的同文案算同类',
+    logFingerprint('info', '开始运行 2026-12-11T09-56-33_mock') === logFingerprint('info', '开始运行 2026-12-12T11-00-01_mock'));
+  ok('折叠：不同等级不算同类', logFingerprint('warn', 'x') !== logFingerprint('error', 'x'));
+
+  // ④ 噪声分类：EPIPE 不能混进 error，也不能不记
+  ok('噪声：EPIPE 被归到 noise', NOISE_CODES.has('EPIPE'));
+  ok('噪声：ECONNRESET 被归到 noise', NOISE_CODES.has('ECONNRESET'));
+  ok('噪声：普通异常不当噪声', NOISE_CODES.has('ENOENT') === false);
+  ok('噪声：错误码能从 cause 里取出来', errCode({ cause: { code: 'EPIPE' } }) === 'EPIPE');
+}
+
+// ---------- 灯板：没扫到东西 ≠ 通过；注释不许灌水分母 ----------
+// 这两条是 2026-12-11 修掉的两个"假绿灯"，都必须有断言锁住，
+// 否则下一次动判据时它们会悄悄回来 —— 而且回来的时候页面还是一排绿。
+{
+  const { runCheckup } = await import('../lib/checkup.mjs');
+  const { scan } = await import(pathToFileURL(path.join(ENGINE_ROOT, 'lib', 'engine.mjs')).href);
+
+  // ① 换一门它不认的语言（Python）：这不是"通过"，是"这个工具不适用于它"
+  const py = fs.mkdtempSync(path.join(os.tmpdir(), 'wb-py-'));
+  fs.writeFileSync(path.join(py, 'main.py'), 'def f():\n    try:\n        risky()\n    except:\n        pass\n');
+  const pyRes = await runCheckup(py);
+  const pyGreen = pyRes.results.filter(x => x.state === 'green').length;
+  const pyGray = pyRes.results.filter(x => x.state === 'gray').length;
+  // 实测值（2026-12-11）：6 绿 → 1 绿、4 灰 → 9 灰。留一点余量但不留大缝。
+  ok('灯板：一个 .js/.ts/.html 都没有时，几乎不可能有"通过"', pyGreen <= 1, `实际 ${pyGreen} 绿`);
+  ok('灯板：换个语言时大量判据应该是"没查成"，不是"通过"', pyGray >= 5, `实际 ${pyGray} 灰`);
+  ok('灯板：所有判据都给出了状态（没有悬空项）',
+    pyRes.results.every(x => ['green', 'red', 'gray'].includes(x.state)));
+
+  // 反向证据：同一套判据在能扫的目录上必须真的给出通过 ——
+  // 否则上面两条可以用"什么都不给绿"混过去。
+  const js = fs.mkdtempSync(path.join(os.tmpdir(), 'wb-js-'));
+  fs.writeFileSync(path.join(js, 'a.js'), 'export const x = 1;\n');
+  const jsRes = await runCheckup(js);
+  const jsGreen = jsRes.results.filter(x => x.state === 'green').length;
+  ok('灯板：能扫的目录上确实会给通过（证明上面不是"一律不给绿"）', jsGreen > pyGreen, `js ${jsGreen} 绿 / py ${pyGreen} 绿`);
+
+  // ② 密度分母必须是"有效代码行"，否则加 950 行注释就能把红刷成绿
+  const cd = fs.mkdtempSync(path.join(os.tmpdir(), 'wb-cd-'));
+  let body = '';
+  for (let i = 0; i < 11; i++) body += `try { risky${i}(); } catch (e) {}\n`;
+  fs.writeFileSync(path.join(cd, 'a.js'), body);
+  const lean = await scan([cd], {});
+  let pad = '';
+  for (let i = 0; i < 950; i++) pad += `// padding ${i}\n`;
+  fs.writeFileSync(path.join(cd, 'a.js'), pad + body);
+  const padded = await scan([cd], {});
+  const cl = (r) => (r.fileMeta || []).reduce((s, m) => s + (m.codeLines || 0), 0);
+  ok('密度：注释不算进有效代码行（11 行代码 + 950 行注释仍是 11）',
+    cl(lean) === 11 && cl(padded) === 11, `lean=${cl(lean)} padded=${cl(padded)}`);
+  ok('密度：灌注释不会把总量撑大（这正是原来能刷绿的口子）',
+    cl(padded) <= cl(lean), `lean=${cl(lean)} padded=${cl(padded)}`);
+  const { DENSITY_MAX } = await import('../lib/checkup.mjs');
+  ok('密度：阈值是重算过的 2.2（分母换成有效代码行后旧阈值会误判）', DENSITY_MAX === 2.2, `实际 ${DENSITY_MAX}`);
+}
+
+// ---------- 外部检查器：别把 npm 包的错算成你的错 ----------
+// 实测（2026-12-11，真 Taro 项目）：
+//   不传忽略 → 扫 36169 个文件、116925 条诊断，37 条 error **全部**在 node_modules
+//   传了忽略 → 扫 15 个文件、9 条诊断，0 条 error
+// 这盏灯红的全在 `@tarojs` / `.pnpm` 里的 .d.ts 上，用户根本改不动 ——
+// 于是他会永久关掉这盏灯，连带关掉"你自己的代码有没有 error"。
+{
+  const { ADAPTERS } = await import(pathToFileURL(path.join(ENGINE_ROOT, 'lib', 'external.mjs')).href);
+  const bare = ADAPTERS.oxlint.build('C:\\p', {}).join(' ');
+  const withIg = ADAPTERS.oxlint.build('C:\\p', { ignoreGlobs: ['**/node_modules/**'] }).join(' ');
+  ok('外部检查器：不传忽略清单时不带 --ignore-pattern（说明这参数确实是可选的）',
+    !/--ignore-pattern/.test(bare));
+  ok('外部检查器：传了忽略清单就带进命令行',
+    /--ignore-pattern=\*\*\/node_modules\/\*\*/.test(withIg), withIg);
+
+  // 接线检查：能力写了不等于接上了。这条锁的是"调用点有没有传"，
+  // 不是文案 —— 所以改措辞不会误伤，接线断了才挂。
+  const srcOf = (p) => fs.readFileSync(path.join(import.meta.dirname, '..', p), 'utf8');
+  ok('外部检查器：灯板那条路传了忽略清单',
+    /runExternal\(\s*'oxlint'\s*,\s*root\s*,\s*\{[^}]*ignoreGlobs/.test(srcOf('lib/checkup.mjs')));
+  ok('外部检查器：深度分析那条路也传了（两条路必须同口径）',
+    /runExternal\(\s*name\s*,\s*p\s*,\s*\{[^}]*ignoreGlobs/.test(srcOf('tools/index.mjs')));
+
+  // 端到端：真造一个带 node_modules 的项目，那里面放一个语法烂掉的文件。
+  // oxlint 在这个环境跑不起来时（灰）不算失败 —— 那是环境限制，不是接线问题。
+  const { runCheckup: rc2 } = await import('../lib/checkup.mjs');
+  const nmProj = fs.mkdtempSync(path.join(os.tmpdir(), 'wb-nm-'));
+  fs.writeFileSync(path.join(nmProj, 'app.js'), 'export const ok = 1;\n');
+  fs.mkdirSync(path.join(nmProj, 'node_modules', 'evil'), { recursive: true });
+  fs.writeFileSync(path.join(nmProj, 'node_modules', 'evil', 'broken.js'), 'function ( { this is not javascript\n');
+  const nmRes = await rc2(nmProj);
+  const lint = nmRes.results.find(r => r.id === 'lint_error');
+  if (lint && lint.state !== 'gray') {
+    ok('外部检查器：node_modules 里的语法错不算进你这盏灯', lint.state === 'green', `${lint.state} ${lint.detail}`);
+  } else {
+    console.log('SKIP  外部检查器：node_modules 端到端（这台机器上 oxlint 没跑起来）');
+  }
+}
+
+// ---------- 无界缓存：只报"会随请求增长"的，不报纯字典 ----------
+// 实测一个真项目：45 条命中里 34 条是 `CAT_MAP = {114:'小毛刷'}` 这种分类字典，
+// 6 条是 `loginAttempts`（写在 req 处理里、set 后永不 delete）。不分级的时候
+// 34 条噪音把 6 条真泄漏埋了 —— 人会直接把灯关掉。
+{
+  const ruleMod = await import(pathToFileURL(path.join(ENGINE_ROOT, 'rules', 'unbounded-cache.mjs')).href);
+
+  const dict = `const CAT_MAP = {};\nexport function loadCats(list){ list.forEach(c => { CAT_MAP[c.id] = c.name; }); }\n`;
+  const leak = `const loginAttempts = new Map();\napp.post('/login', async (req, res) => {\n`
+    + `  const phone = req.body.phone;\n  loginAttempts.set(phone, { count: 1 });\n  res.json({ ok: 1 });\n});\n`;
+
+  const d = ruleMod.run('a.js', dict);
+  const l = ruleMod.run('b.js', leak);
+  ok('无界缓存：纯字典不报成 high（加 clear 反而是错的）',
+    d.length === 1 && d[0].severity === 'medium', JSON.stringify(d.map(x => x.severity)));
+  ok('无界缓存：写在请求处理里的表报 high（一个请求一条键）',
+    l.length === 1 && l[0].severity === 'high', JSON.stringify(l.map(x => x.severity)));
+  ok('无界缓存：high 那条要说清键是从哪来的', /req\.body|请求/.test(l[0] ? l[0].message + l[0].why : ''));
+
+  // 反向：有淘汰的表不该报
+  const fine = `const userCache = new Map();\napp.post('/x', (req, res) => { userCache.set(req.body.id, 1); if (userCache.size > 100) userCache.clear(); });\n`;
+  ok('无界缓存：有 size 上限的表不报', ruleMod.run('c.js', fine).length === 0);
+
+  // 灯板口径：只认 high
+  const { DENSITY_MAX } = await import('../lib/checkup.mjs');
+  ok('无界缓存：灯板判据认 high、不认 medium（否则纯字典又变红了）',
+    /severity === 'high'/.test(srcOfSafe('lib/checkup.mjs')), 'judge 里没有 high 闸');
+}
+function srcOfSafe(p) {
+  try { return fs.readFileSync(path.join(import.meta.dirname, '..', p), 'utf8'); } catch { return ''; }
+}
+
+// ---------- 正则字面量里带 \/ 不能被认成布尔 ----------
+// 实测（2026-12-11）：一个 19 行的正确脚本被判 critical「`re` 声明为布尔」，
+// 就因为它写了 `const re = /<script[^>]*>([\s\S]*?)<\/script>/g;`
+// 而 `<\/` 是 JS 里写 `</script>` 的唯一写法 —— 任何处理 HTML 的代码都会撞上。
+// critical 意味着"静态可证必崩"，直接判"不能上"。一条假警报就能把正确项目判死刑。
+//
+// 根因：literalType 里判断正则字面量的那条用 `[^\/\n]*`（不许出现斜杠），
+// 于是 `\/` 让匹配失败 → 一路滑到 topLevelOps → 看到正则里的 `<` `>`
+// 当成比较运算符 → boolean。
+{
+  const { literalType } = await import(pathToFileURL(path.join(ENGINE_ROOT, 'lib', 'scan.mjs')).href);
+  ok('字面量：含 \\/ 的正则认得出是 RegExp',
+    literalType(String.raw`/<script[^>]*>([\s\S]*?)<\/script>/g`) === 'RegExp');
+  ok('字面量：带转义和修饰符的正则也是 RegExp', literalType(String.raw`/a\/b/i`) === 'RegExp');
+  ok('字面量：普通正则仍是 RegExp', literalType('/abc/g') === 'RegExp');
+  ok('字面量：正则.test() 的结果是布尔（这条不能被上面带歪）',
+    literalType(String.raw`/满\d+减/.test(q)`) === 'boolean');
+  ok('字面量：真的比较式还是布尔', literalType('a > b') === 'boolean');
+
+  // 规则级：同一段代码不能报出 critical
+  const tm = (await import(pathToFileURL(path.join(ENGINE_ROOT, 'rules', 'type-misuse.mjs')).href)).run;
+  const okSrc = 'const re = /<script[^>]*>([\\s\\S]*?)<\\/script>/g;\nwhile (re.exec(s)) {}\n';
+  ok('类型误用：含 \\/ 的正则不再被判 critical', tm('t.js', okSrc).length === 0,
+    JSON.stringify(tm('t.js', okSrc).map(f => f.message)));
+  // 反向：真的把布尔当对象用，必须还报
+  const badSrc = 'const flag = a > b;\nflag.exec(s);\n';
+  const bad = tm('t.js', badSrc);
+  ok('类型误用：真的"布尔当对象用"仍然报 critical',
+    bad.length === 1 && bad[0].severity === 'critical', JSON.stringify(bad.map(f => f.severity)));
+}
+
+// ---------- 灯板对账：每盏灯的门槛必须可达 ----------
+//
+// 这一组防的是一个真实发生过、而且**读代码看不出来**的错：
+//
+//   `no_guard` 那盏灯的判据要 `severity === 'high'`，而规则把 severity 写死 `'low'`
+//   → high 恒为 0 → 这盏灯结构上永远绿。两边各自都"对"，凑在一起才恒假。
+//   它不提供信息，却占掉一个"已检查"的位置 —— 比没有这盏灯更坏。
+//
+// 所以 CHECKS 每项可以声明 `gate: { rule, severity }`，然后这里问三个问题：
+//   ① 这条规则存在吗（拼错名字当场暴露）
+//   ② 这条规则**真的产得出**这个档位吗（恒绿死灯现形）
+//   ③ 引擎每条规则，在灯板或 agent 目录里有没有出口（"查了不报"现形）
+//
+// ②不看代码怎么写，看规则在最小样本上真跑出什么 —— 这是唯一不会自我印证的证据。
+{
+  const { CHECKS } = await import('../lib/checkup.mjs');
+  const { loadRules } = await import(pathToFileURL(path.join(ENGINE_ROOT, 'lib', 'engine.mjs')).href);
+  const { CATALOG } = await import('../tools/index.mjs');
+  const rules = await loadRules(null);
+  const byId = new Map(rules.map(r => [r.id, r]));
+
+  // 每个 gate 的最小触发样本。**不查表、真跑规则**，看它到底产出什么档位。
+  //
+  // 为什么不用 fixtures/known-bugs.mjs：实测它只产出 4 条规则的部分档位
+  // （silent-catch 只有 high/medium 没有 critical、unbounded-cache 只有 medium、
+  // runaway-function 只有 medium）。拿它当"可达性证据"，会把三盏正常的灯误判成死灯。
+  // 它验的是"召回率"，不是"每一档都能触发"——两件事，别混用。
+  let bigFn = 'function big(){\n';
+  for (let i = 0; i < 1001; i++) bigFn += `  x${i} = ${i};\n`;
+  bigFn += '}\n';
+
+  const PROBES = {
+    'type-misuse': 'const flag = a > b;\nflag.exec(s);\n',
+    'silent-catch': 'import fs from "node:fs";\nconst P="./c.json";\nlet cfg;\n'
+      + 'try { cfg = JSON.parse(fs.readFileSync(P,"utf8")); } catch (e) { cfg = {}; }\n'
+      + 'fs.writeFileSync(P, JSON.stringify(cfg));\n',
+    'silent-promise': 'video.play().catch(() => {});\n',
+    'unbounded-cache': 'const attempts = new Map();\napp.post("/login", (req,res)=>{\n'
+      + '  attempts.set(req.body.phone, 1);\n  res.json({ok:1});\n});\n',
+    'runaway-function': bigFn,
+    'no-guard': 'await fetch(u);\n',
+  };
+  const SEV_RANK = { low: 0, medium: 1, high: 2, critical: 3 };
+  const produced = new Map();   // rule -> 最高档位
+  for (const [rid, src] of Object.entries(PROBES)) {
+    const r = byId.get(rid);
+    if (!r) continue;
+    let top = null;
+    for (const f of r.run('probe.js', src)) {
+      if (!top || SEV_RANK[f.severity] > SEV_RANK[top]) top = f.severity;
+    }
+    produced.set(rid, top);
+  }
+
+  const gated = CHECKS.filter(c => c.gate);
+  ok('灯板对账：至少有几盏灯声明了 gate（不声明就没法对账）', gated.length >= 6, String(gated.length));
+  ok('灯板对账：每个 gate 声明的规则都真实存在',
+    gated.every(c => byId.has(c.gate.rule)),
+    gated.filter(c => !byId.has(c.gate.rule)).map(c => `${c.id}→${c.gate.rule}`).join(', '));
+
+  // 核心断言：门槛必须落在这条规则真能产出的档位里
+  const unreachable = gated.filter(c => {
+    const top = produced.get(c.gate.rule);
+    return top === null || top === undefined || SEV_RANK[top] < SEV_RANK[c.gate.severity];
+  });
+  ok('灯板对账：每盏灯的门槛都可达（规则真产得出那个档位，不是恒绿死灯）',
+    unreachable.length === 0,
+    unreachable.map(c => `${c.id} 要 ${c.gate.severity}，但 ${c.gate.rule} 最高只到 ${produced.get(c.gate.rule)}`).join('；'));
+
+  // "查了不报"：引擎的每条规则，必须能在灯板或 agent 目录里被用上
+  const usedInBoard = new Set(gated.map(c => c.gate.rule));
+  const usedInAgent = new Set(CATALOG.map(c => c.rule).filter(Boolean));
+  const orphan = rules.map(r => r.id).filter(id => !usedInBoard.has(id) && !usedInAgent.has(id));
+  ok('灯板对账：没有"查了不报"的规则（每条规则都在灯板或 agent 里有用处）',
+    orphan.length === 0, `没有出口：${orphan.join(', ')}`);
+
+  // 反向锁：silent-promise 必须真的在灯板上。它不是"可有可无的一项"——
+  // 实测代价：一个只有 .play().catch(()=>{}) 的小游戏，引擎报 2 条 high，
+  // 灯板却是 8 绿 0 红，退出码 2（"没查成"而不是"不通过"）。
+  // 引擎在硬盘上写着"这里有 2 个 high"，人看到的是"通过"。
+  ok('灯板对账：silent-promise 有灯（异步失败被吞不能只在 agent 里看得见）',
+    CHECKS.some(c => c.gate && c.gate.rule === 'silent-promise'));
+  // 反向锁：no-guard 不该有灯。它的规则 severity 写死 low，给它开一盏要 high 的灯
+  // 就是恒绿死灯；而升到 high 会把灯板变成噪音机（实测一个项目 635 条，首条是
+  // `https.request(...)` —— 那靠事件回调，根本没有"返回值校验"这回事）。
+  ok('灯板对账：no-guard 没有灯（它只产 low，开灯必成死灯）',
+    !CHECKS.some(c => c.gate && c.gate.rule === 'no-guard'));
+}
+
+// ── 静默 promise：可见性判据不能被写法绕过去 ─────────────────────────
+//
+// 这一组锁的是"同一件事换个写法就从红灯变灰灯"。它比普通单元测试重要，
+// 因为灯板只认 high —— 一条本该 high 的被判成 medium，就等于**这盏灯对这段代码失明**，
+// 而且失明得毫无痕迹：输出里只会多一行"另有 N 条不计"。
+{
+  const sp = (await import(pathToFileURL(path.join(import.meta.dirname, '..', 'engine', 'rules', 'silent-promise.mjs')).href)).run;
+  const sev = (src) => {
+    const f = sp('t.js', src);
+    return f.length ? f[0].severity : null;
+  };
+
+  // ① 裸调用算数。`fetch(` 是浏览器里最常写的形式，凭什么叫它"用户看不见"。
+  //    改之前这一条是 medium，而 `window.fetch(...)` 同一件事是 high。
+  ok('静默 promise：裸 fetch().catch(() => {}) 算 high',
+    sev("fetch('/api/warm').catch(() => {});\n") === 'high', String(sev("fetch('/api/warm').catch(() => {});\n")));
+  ok('静默 promise：裸 play().catch(() => {}) 算 high',
+    sev('play().catch(() => {});\n') === 'high', String(sev('play().catch(() => {});\n')));
+  ok('静默 promise：函数体里的裸 fetch 也算 high',
+    sev("export function warm(){ fetch('/api/warm').catch(() => {}); }\n") === 'high');
+
+  // ② 多级成员要认得出来（`fs.promises.writeFile` 前面有两个点）
+  ok('静默 promise：fs.promises.writeFile(...).catch(() => {}) 算 high',
+    sev("fs.promises.writeFile(p, d).catch(() => {});\n") === 'high');
+
+  // ③ 但别把名字尾巴相同的东西认进来。`preload(` 里的 `load` 不是 `load(`。
+  ok('静默 promise：preload(...) 不算用户可见动作（左边界要卡住）',
+    sev('preload(x).catch(() => {});\n') === 'medium', String(sev('preload(x).catch(() => {});\n')));
+
+  // ④ 长链：`.then` 体里有 `;` 时，不能把链头切断。
+  //    改之前这里切出来只剩 `})`，于是真项目里 36 条真吞异常全被判 medium。
+  const longChain = "fetch('/a')\n"
+    + '  .then(r => r.json())\n'
+    + '  .then(d => { const s = d.x || {}; if (s.y) s.y.forEach(c => { c.n = 1; }); })\n'
+    + '  .catch(() => {});\n';
+  ok('静默 promise：链中间有分号也看得到链头的 fetch（长链不被切断）',
+    sev(longChain) === 'high', String(sev(longChain)));
+
+  // ⑤ 反向：上一行的兜底调用不能被算进下一行的链（否则满屏假红灯）
+  ok('静默 promise：上一行的 save(...) 不算进下一行的 .catch',
+    sev('save(x)\ndoAsync().catch(() => {});\n') === 'medium',
+    String(sev('save(x)\ndoAsync().catch(() => {});\n')));
+
+  // ⑥ 有痕迹的一律不报（这条一直都在，放这里防上面几条改坏它）
+  ok('静默 promise：handler 里记了日志就不报',
+    sev("fetch('/a').catch(e => console.error(e));\n") === null);
+}
+
+// ---------- 基线：压掉的已知问题不许再参与判灯 ----------
+//
+// 锁的是这条断链（2026-12-11 实测）：引擎把结果分成 `all`（全量）和
+// `findings`（只新增），CLI 也接了 `--baseline`，一行 "基线 压掉 3 条已知问题，
+// 本次只看新增（0 条）" 打得很像那么回事 —— 但灯板的每条判据读的都是 `all`。
+//
+//   基线 压掉 3 条已知问题，本次只看新增（0 条）
+//   通过 10 / 不通过 2 / 没查成 0        ← 相同的 3 条照样把灯判红
+//
+// 上一行说"这次没有新增"，下面红灯亮着。人只会认为这工具在乱报。
+// 和 `setDot` 那次是同一个毛病：数据层说了句真话，展示层替它说了句反话。
+{
+  const { runCheckup: rcBl } = await import('../lib/checkup.mjs');
+  const engBl = await import(pathToFileURL(path.join(ENGINE_ROOT, 'lib', 'engine.mjs')).href);
+  const d = fs.mkdtempSync(path.join(os.tmpdir(), 'wb-baseline-'));
+  const appPath = path.join(d, 'app.js');
+  const spOf = (r) => r.results.find(x => x.id === 'silent_promise');
+
+  fs.writeFileSync(appPath, "export function f(){ fetch('/a').catch(() => {}); }\n");
+  const full = await engBl.scan([d], {});
+  const baseline = engBl.buildBaseline(full.all);
+  // 基线为空的话，下面两条断言会"因为没东西可压"而假通过 —— 先把它堵住。
+  ok('基线：造出来的基线不是空的（否则后面两条是假通过）', full.all.length > 0, `${full.all.length} 条`);
+
+  const known = await rcBl(d, { baseline });
+  ok('基线：问题全在基线里时，这盏灯不许再红',
+    spOf(known).state === 'green', `${spOf(known).state} — ${spOf(known).detail}`);
+  ok('基线：压掉多少条要如实报出来（不许静默吞）',
+    known.baseline && known.baseline.known > 0 && known.baseline.fresh === 0,
+    JSON.stringify(known.baseline));
+
+  // 加一条新的：压旧不等于闭眼
+  fs.writeFileSync(appPath,
+    "export function f(){ fetch('/a').catch(() => {}); }\n"
+    + "export function g(){ fetch('/b').catch(() => {}); }\n");
+  const mixed = await rcBl(d, { baseline });
+  ok('基线：新增的问题必须被看见（压旧不等于闭眼）',
+    spOf(mixed).state === 'red', `${spOf(mixed).state} — ${spOf(mixed).detail}`);
+  // "只报新增"要按证据判，不要按条数判 —— 加一行 `fetch(...).catch(...)`
+  // 会同时产生 silent-promise 和 no-guard 两条，条数写死会跟着规则增删一起漂。
+  // 这里要的是：旧那条（/a）不许跟着回来。
+  const evText = JSON.stringify(mixed.results.flatMap(r => r.evidence || []));
+  ok('基线：只报新增，旧的不能跟着一起回来',
+    !evText.includes("/a'"), evText.slice(0, 160));
+
+  fs.rmSync(d, { recursive: true, force: true });
+}
+
+// ---------- engine 副本新鲜度：两个方向都要查 ----------
+//
+// 这段锁的是一次真实的"自检撒谎"（2026-12-11）：清单里只记了**源**的哈希，
+// 副本被本地改过 5 个文件（含 lib/external.mjs 整篇重写），
+// 启动照样打印"副本与源一致"，`vendor-engine.mjs --check` 也退出 0。
+//
+// 而它给出的补救命令是 `node bin/vendor-engine.mjs` —— 那个命令会用落后的源
+// 把这 5 个文件覆盖回去，把当天修的正则误判、静默 promise 可见性判据全冲掉。
+// **自检说"一致"，补救命令毁掉当前正确版本。** 这正是它在别人代码里抓的那种病。
+{
+  const fresh = await import(pathToFileURL(path.join(import.meta.dirname, '..', 'lib', 'engine-fresh.mjs')).href);
+  const crypto = await import('node:crypto');
+  const sha16 = (p) => crypto.createHash('sha256').update(fs.readFileSync(p)).digest('hex').slice(0, 16);
+
+  const base = fs.mkdtempSync(path.join(os.tmpdir(), 'wb-fresh-'));
+  const srcDir = path.join(base, 'src');
+  const rootDir = path.join(base, 'proj');
+  for (const d of [path.join(srcDir, 'lib'), path.join(rootDir, 'engine', 'lib')]) fs.mkdirSync(d, { recursive: true });
+  const rel = path.join('lib', 'engine.mjs');
+  fs.writeFileSync(path.join(srcDir, rel), 'export const v = 1;\n');
+  fs.writeFileSync(path.join(rootDir, 'engine', rel), 'export const v = 1;\n');
+  const h = sha16(path.join(srcDir, rel));
+  const writeManifest = (extra = {}) => fs.writeFileSync(
+    path.join(rootDir, 'engine', 'VENDOR.json'),
+    JSON.stringify({ source: srcDir, vendoredAt: new Date().toISOString(), fileCount: 1, files: { [rel]: h }, copies: { [rel]: h }, ...extra }, null, 2),
+  );
+
+  writeManifest();
+  ok('副本新鲜度：刚同步完 → ok', fresh.engineFreshness(rootDir).state === 'ok');
+
+  // ① 副本被本地改过 —— 以前这个方向根本没查
+  fs.writeFileSync(path.join(rootDir, 'engine', rel), 'export const v = 1;\n// 本地补的一行\n');
+  const div = fresh.engineFreshness(rootDir);
+  ok('副本新鲜度：副本被本地改过 → diverged（以前这里报 ok）', div.state === 'diverged', div.state);
+  ok('副本新鲜度：说得出是哪个文件被改了',
+    Array.isArray(div.localEdits) && div.localEdits.includes(rel), JSON.stringify(div.localEdits));
+
+  // ② 源往前走了 —— 这个方向原来就有，别被新的判断挤掉
+  fs.writeFileSync(path.join(rootDir, 'engine', rel), 'export const v = 1;\n');
+  fs.writeFileSync(path.join(srcDir, rel), 'export const v = 2;\n');
+  const st = fresh.engineFreshness(rootDir);
+  ok('副本新鲜度：源变新了 → stale（这个方向不能被新判断挤掉）', st.state === 'stale', st.state);
+
+  // ③ 老清单没有 copies 字段时不能崩，也不能冤枉成 diverged
+  fs.writeFileSync(path.join(srcDir, rel), 'export const v = 1;\n');
+  fs.writeFileSync(path.join(rootDir, 'engine', 'VENDOR.json'),
+    JSON.stringify({ source: srcDir, vendoredAt: new Date().toISOString(), fileCount: 1, files: { [rel]: h } }, null, 2));
+  ok('副本新鲜度：老清单（没有 copies）按"副本没被改"处理，不误报',
+    fresh.engineFreshness(rootDir).state === 'ok', fresh.engineFreshness(rootDir).state);
+
+  // ④ 副本缺文件
+  fs.rmSync(path.join(rootDir, 'engine', rel), { force: true });
+  const miss = fresh.engineFreshness(rootDir);
+  ok('副本新鲜度：副本缺文件 → diverged 且说得出缺哪个',
+    miss.state === 'diverged' && miss.missing.includes(rel), JSON.stringify(miss.missing));
+
+  fs.rmSync(base, { recursive: true, force: true });
+
+  // ⑤ 接线：同步脚本必须拒绝对"被本地改过的副本"直接覆盖。
+  //    这条不是文案检查 —— 删掉那段 if，这里就挂。
+  const vsrc = fs.readFileSync(path.join(import.meta.dirname, '..', 'bin', 'vendor-engine.mjs'), 'utf8');
+  ok('同步脚本：副本有本地改动时会拒绝覆盖（而不是默默冲掉）',
+    /if\s*\(\s*localEdits\.length\s*&&\s*!force\s*\)/.test(vsrc));
+  ok('同步脚本：提供了 --accept（把当前副本记成基准，不覆盖文件）',
+    /--accept/.test(vsrc) && /copies:\s*curCopies/.test(vsrc));
 }
 
 console.log('');

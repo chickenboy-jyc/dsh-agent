@@ -28,7 +28,34 @@ async function until(fn, ms = 30000, step = 200) {
   return null;
 }
 
-f.addEventListener('load', async () => {
+// 起跑点用"轮询到骨架出现"，不挂 load 事件、也不看 readyState 就动手。
+//
+// 踩过两个坑，都记在这：
+// 1) 只挂 load：iframe 在脚本挂上监听之前就加载完了，load 不会再触发，
+//    于是这个页面**一行不动、也不报错**，自检脚本干等到超时被信号打死。
+//    表现是"0 步"，看起来像产品没反应，其实是测量工具自己僵住了。
+// 2) 只看 readyState === 'complete'：iframe 刚建出来时 contentDocument 是
+//    about:blank，它的 readyState **也是 complete**。于是会把空白页当成已就绪，
+//    进去找 #modeSeg 拿到 null 直接抛错。
+// 所以判据只能落在"真实页面的骨架已经画出来"上，并且要一直重试、失败要报出来。
+(async () => {
+  const ready = await until(() => {
+    const doc = f.contentDocument;
+    if (!doc || doc.readyState !== 'complete') return false;
+    return doc.getElementById('modeSeg') && doc.getElementById('btnRun');
+  }, 15000, 100);
+
+  if (!ready) {
+    document.getElementById('out').textContent =
+      '没能开始：等了 15 秒，iframe 里始终没出现 #modeSeg / #btnRun。\n'
+      + '要么主页面没加载（服务在跑吗、端口对吗），要么这页选择器过时了。';
+    document.title = 'uicheck-done';
+    return;
+  }
+  runProbe();
+})();
+
+async function runProbe() {
   const d = f.contentDocument;
   const w = f.contentWindow;
   const qs = new URLSearchParams(location.search);
@@ -45,24 +72,85 @@ f.addEventListener('load', async () => {
     return;
   }
 
+  // 走到哪一步了 —— 超时的时候必须能说出"卡在哪"，否则又是一次"0 步"。
+  //
+  // 关键：每次 mark 立刻写进 DOM。原来只在最后一次性写，
+  // 于是中途卡住时页面上永远是 "running…"，外面看到的只有"0 步"，
+  // 分不清是没开始、卡住了、还是跑完了没写。进度必须是**看得见**的。
+  let phase = '准备';
+  const flush = () => { document.getElementById('out').textContent = out.join('\n'); };
+  const mark = (p) => { phase = p; log('阶段', p); flush(); };
+  mark('准备');
+
   try {
-    // 1. 切模式（默认预演，?mode=real 走真实）
-    const wantMode = new URLSearchParams(location.search).get('mode') === 'real' ? 'real' : 'mock';
+    // 1. 先勾"顺带跑完整链路"。
+    //
+    // 这一条是整页能跑起来的前提，也是我上一版漏掉、白等 7 分钟的原因：
+    // 主按钮的主流程是 `if (#deep.checked) await runChain()` ——
+    // 不勾就只跑灯板（3 秒、12 盏灯、不调模型、不产生链路），
+    // 于是 #verdict .badge 永远不会出现，探针就一直等到超时。
+    // 而页面上什么都没坏，只是"我没按对"，看起来却像产品死了。
+    const deep = d.querySelector('#deep');
+    if (!deep.checked) {
+      deep.checked = true;
+      // 必须手动派发 change —— 直接改 .checked 不会触发监听，
+      // 模式选择区会一直是 hidden，后面切模式点到的又是个隐藏按钮。
+      deep.dispatchEvent(new w.Event('change', { bubbles: true }));
+    }
+    log('deep 已勾', deep.checked);
+    log('模式区已露出', !d.querySelector('#modeGroup').hidden);
+
+    // 2. 切模式（默认预演，?mode=real 走真实）
+    const wantMode = qs.get('mode') === 'real' ? 'real' : 'mock';
     d.querySelector(`#modeSeg button[data-mode="${wantMode}"]`).click();
     log('mode 切到', d.querySelector('#modeSeg button.on').dataset.mode);
 
-    // 2. 填路径
-    d.querySelector('#target').value = 'C:/Users/kjhmm260330/AppData/Local/Temp/ai-guide.js';
-    log('target 填入', d.querySelector('#target').value !== '');
+    // 2.5 选剧本（?script=mock-faults.json 走故障注入）
+    //
+    // 为什么这一项必须能选：归因面板只有在真有故障时才该出现。
+    // 如果只跑"正常剧本"，归因面板永远是隐藏的 —— 那么"归因面板坏了"
+    // 和"这次确实没故障"看起来一模一样，功能等于没验。
+    // 用一个恰好通过的样本证明功能没问题，是这个工具最该避免的事。
+    const wantScript = qs.get('script');
+    const sel = d.querySelector('#script');
+    if (wantScript) {
+      if (![...sel.options].some(o => o.value === wantScript)) {
+        throw new Error(`剧本 ${wantScript} 不在下拉里（现有 ${[...sel.options].map(o => o.value).join(',')}）`);
+      }
+      sel.value = wantScript;
+    }
+    // 同时记"剧本是否真的会被用上"。
+    // 真实模式下下拉是灰的、值还留着 mock-script.json，
+    // 只读 value 会让人以为"真实模式也注入了剧本"，那是假的 ——
+    // 到底生不生效，看 disabled，不看值。
+    log('剧本', `${sel.value}（${wantScript ? '指定' : '默认'}）`);
+    log('剧本会被用上', !sel.disabled ? '是' : '否（真实模式不读剧本）');
 
-    // 3. 点开始
+    // 3. 填路径
+    const TARGET = qs.get('target') || 'C:/Users/kjhmm260330/AppData/Local/Temp/ai-guide.js';
+    d.querySelector('#target').value = TARGET;
+    log('target 填入', TARGET.slice(-28));
+
+    // 4. 点开始
+    mark('点开始');
     d.querySelector('#btnRun').click();
     log('点开始后按钮 disabled', d.querySelector('#btnRun').disabled);
 
-    // 4. 等结果（badge 出现）
-    const badge = await until(() => d.querySelector("#verdict .badge"), 420000);
+    // 5. 等结果（badge 出现）。
+    // 预演几十秒、真实几分钟，给的等待时间必须分开 ——
+    // 一刀切给 420 秒的话，预演真挂了也要干等七分钟才肯说。
+    mark('等判定');
+    const budget = wantMode === 'real' ? 420000 : 120000;
+    const badge = await until(() => d.querySelector('#verdict .badge'), budget);
     log('判定 badge 出现', badge ? badge.textContent : 'NO');
     log('badge 类名', badge ? badge.className : '-');
+    if (!badge) {
+      // 失败了要说清现场：灯板跑了没、有没有 toast 说原因。
+      log('灯板 meta', (d.querySelector('#boardMeta') || {}).textContent || '-');
+      log('toast', (d.querySelector('.toast') || {}).textContent || '无');
+      log('按钮已复位', !d.querySelector('#btnRun').disabled);
+      throw new Error(`等 ${budget / 1000}s 没等到判定（卡在「${phase}」）`);
+    }
 
     // 5. 等链路画完
     await until(() => d.querySelectorAll('#trace .step').length > 5, 30000);
@@ -113,16 +201,26 @@ f.addEventListener('load', async () => {
     log('trace 可滚动', tr.scrollHeight > tr.clientHeight);
 
     // 面板顺序与可见性
-    const vp = d.querySelector('#verdictPanel').getBoundingClientRect();
+    //
+    // 注意 id：判定面板的 id 是 #verdict，不是 #verdictPanel
+    // （#xxxPanel 只给了 trace / cause / gaps 三个）。
+    // 这里写错不会报"选择器错"，只会让 getBoundingClientRect 抛 null，
+    // 于是前面所有已经量好的数据全部作废 —— 一次笔误白跑一遍。
+    // 所以下面每个取值都带兜底，量不到就记成"缺失"，不中断整轮。
+    const box = (sel) => {
+      const e = d.querySelector(sel);
+      return e ? e.getBoundingClientRect() : null;
+    };
+    const vp = box('#verdict');
     const cp = d.querySelector('#causePanel');
     const gp = d.querySelector('#gapsPanel');
-    log('判定面板 宽x高', Math.round(vp.width) + 'x' + Math.round(vp.height));
-    log('归因面板 可见', !cp.hidden);
-    log('缺口面板 可见', !gp.hidden);
-    log('缺口条数', gp.querySelectorAll('.gap').length);
-    log('归因条数', cp.querySelectorAll('.cause').length);
+    log('判定面板 宽x高', vp ? Math.round(vp.width) + 'x' + Math.round(vp.height) : '缺失');
+    log('归因面板 可见', cp ? !cp.hidden : '缺失');
+    log('缺口面板 可见', gp ? !gp.hidden : '缺失');
+    log('缺口条数', gp ? gp.querySelectorAll('.gap').length : '缺失');
+    log('归因条数', cp ? cp.querySelectorAll('.cause').length : '缺失');
     log('结论条数', d.querySelectorAll('#verdict .concl .item').length);
-    log('usage 文本', d.querySelector('#usage').textContent.replace(/\s+/g, ' ').trim().slice(0, 90));
+    log('usage 文本', (d.querySelector('#usage').textContent || '').replace(/\s+/g, ' ').trim().slice(0, 90));
 
     // 右栏底部是否被裁掉（卡片超出文档宽度）
     log('文档 scrollW / clientW',
@@ -157,12 +255,34 @@ f.addEventListener('load', async () => {
 
     // 控制台错误（页面里捕获的）
     log('window.onerror 记录', (w.__errs || []).length);
+
+    // 标题旁那个状态点的判据。
+    //
+    // 为什么在浏览器里测而不是塞进 node 自测：这个函数用的是前端那份实现，
+    // 复制到 node 里断言就等于两份代码互相印证 —— 改了一边另一边照样绿。
+    // 这里直接调 iframe 里那个函数（同源，window 上的函数声明就是全局的）。
+    const bd = w.boardDot;
+    if (typeof bd !== 'function') {
+      log('状态点', '读不到 boardDot —— 说明它没挂在全局，这条验证失效');
+    } else {
+      const cases = [
+        ['12 全绿', { green: 12, red: 0, gray: 0 }, 'ok'],
+        ['11 绿 1 灰', { green: 11, red: 0, gray: 1 }, 'ok'],
+        ['1 绿 9 灰', { green: 1, red: 0, gray: 9 }, 'unknown'],
+        ['12 全灰', { green: 0, red: 0, gray: 12 }, 'unknown'],
+        ['1 红', { green: 11, red: 1, gray: 0 }, 'bad'],
+      ];
+      const bad = cases.filter(([, t, want]) => bd(t) !== want);
+      log('状态点判据（5 组）', bad.length ? `不符：${bad.map(([n]) => n).join('、')}` : '全对');
+      log('状态点 · 12 全灰时', bd({ green: 0, red: 0, gray: 12 }));
+      log('状态点 · 此刻页面上的', document.getElementById('f').contentDocument.getElementById('dot').dataset.state);
+    }
   } catch (e) {
     log('EXCEPTION', e.message + ' @ ' + (e.stack || '').split('\n')[1]);
   }
-  document.getElementById('out').textContent = out.join('\n');
+  flush();
   document.title = 'uicheck-done';
-});
+}
 </script>
 </body>
 </html>

@@ -24,10 +24,16 @@ import fs from 'node:fs';
 import path from 'node:path';
 
 const MODE = process.argv[2] === 'real' ? 'real' : 'mock';
+// 剧本可指定。默认正常剧本（无故障注入），传 faults 走 mock-faults.json ——
+// 归因面板只有在真有故障时才该出现，所以验它必须用故障剧本，
+// 否则"面板坏了"和"这次没故障"长得一模一样。
+const SCRIPT = process.argv[3] === 'faults' ? 'mock-faults.json' : '';
 // 页面端口可指定。默认 7788，但 7788 被占用时（比如另一个会话正开着服务）
 // 不能因此就测不了 —— 更不能去测另一个进程上的旧代码，那测出的结论是假的。
 const PAGE_PORT = process.env.PAGE_PORT || 7788;
-const URL_PAGE = `http://127.0.0.1:${PAGE_PORT}/_uicheck.html?run=1&mode=${MODE}`;
+const QS = new URLSearchParams({ run: '1', mode: MODE });
+if (SCRIPT) QS.set('script', SCRIPT);
+const URL_PAGE = `http://127.0.0.1:${PAGE_PORT}/_uicheck.html?${QS}`;
 const PORT = 9333;
 const CHROME = process.env.CHROME_PATH || 'C:/Program Files/Google/Chrome/Application/chrome.exe';
 const IS_WIN = process.platform === 'win32';
@@ -117,7 +123,10 @@ for (let i = 0; i < 600; i++) {
   // 步数在 iframe 里，不是顶层 document —— 这里查错地方就一直显示 0 步，
   // 看起来像"页面没动"，实际是读数读错了对象。
   const n = await evalJs("(document.getElementById('f').contentDocument || document).querySelectorAll('.step').length");
-  if (i % 10 === 0) process.stdout.write(`  ${Math.round((Date.now() - t0) / 1000)}s  已画 ${n} 步\n`);
+  // 顺便把探针自己写到"卡在哪一步"带出来。
+  // 只报"0 步"等于什么都没说：可能是没开始、卡在等结果、也可能已经失败。
+  const last = await evalJs("(document.getElementById('out').textContent || '').trim().split('\\n').pop()");
+  if (i % 5 === 0) process.stdout.write(`  ${Math.round((Date.now() - t0) / 1000)}s  ${n} 步  ${last ? '| ' + String(last).slice(0, 60) : ''}\n`);
   await sleep(1000);
 }
 

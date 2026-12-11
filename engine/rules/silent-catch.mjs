@@ -200,28 +200,56 @@ export function run(file, src) {
     const rawLines = bodyRaw.split('\n').map(s => s.trim()).filter(Boolean);
     const hasIntentNote = INTENT_NOTE.test(bodyRaw);
 
+    // try 体本来在干什么 —— 两个分支都要用，算一次。
+    //   "取值"（return 表达式/变量）→ 失败了调用方拿到缺失值，断链从这里开始
+    //   "动作"（写、删、改名）→ 空值只是附带，影响局部
+    const tryBody = tryBodyBefore(masked, m.index) || '';
+    const wasReading = /\breturn\s+(?!true|false|-?\d+$)/.test(tryBody)
+      && !DESTRUCTIVE.some(fn => tryBody.includes(fn + '('));
+
+    // ── 注释的定位：影响"我有多确定"，不影响"这有多严重" ──────────
+    //
+    // 之前这里是 `severity = hasIntentNote ? 'low' : 'high'` —— 注释措辞直接定档。
+    // 后果实测（语义等价变形自检，只改注释、代码零改动）：
+    //   清空所有注释体  → high 从 14 涨到 32（作者没留话，全部升档）
+    //   所有注释前加"忽略：" → high 从 14 降到 3（一句话全降档）
+    // 同一段逻辑两行并列：
+    //   } catch { /* 日志写不了也不能因此挂掉 */ }          → low
+    //   } catch { /* GUI 模式下没有 stdout */ }              → high
+    // 两行是同一个心智（写日志失败无所谓），差两个档，差别只在词表里有没有那几个字。
+    //
+    // 这不是精度问题：一个能被措辞骗过的红灯，统计的是词表，不是缺陷。
+    // 所以档位只由 catch 体的行为决定（留没留痕、兜的是不是"看起来正常"的值、
+    // try 本来是取值还是动作），注释只降 confidence —— 作者说"我想过"，
+    // 说明这事需要人去确认，但"他想过"和"他真想过"是两件事，不能让前者给后者降级。
+    const intentWhy = hasIntentNote
+      ? '注释声明了这是刻意的 —— 注释是自述不是证据，档位仍按行为定，需人工确认该声明是否成立'
+      : '';
+
     let severity, kind, why, fix;
 
     if (codeLines.length === 0) {
-      // A. 完全静默
-      severity = hasIntentNote ? 'low' : 'high';
+      // A. 完全静默：catch 体里一个字都没有
+      severity = wasReading ? 'high' : 'medium';
       kind = '空 catch / 只有注释';
-      why = hasIntentNote
-        ? '异常被丢弃，但注释声明了这是刻意的 —— 仍需人工确认"刻意"是否成立（降为待核，不隐藏）'
+      why = wasReading
+        ? '异常被完全丢弃，而这段 try 本来是**取值**：失败时调用方拿到的是缺失/旧值，'
+          + '分不清"本来没有"和"读失败了"，线上也不会有任何痕迹'
         : '异常被完全丢弃。这条通道失败时，线上不会有任何痕迹，也没人能从代码看出这里失败过';
+      if (intentWhy) why += '；' + intentWhy;
       fix = '至少记一行：console.warn 或团队自己的 note()，把失败和上下文留下';
     } else {
       // 块里有代码，但既没引用异常、也没记日志、也没把失败写进返回值
       const assigned = assignedNames(bodyMasked);
 
       // C. 静默之后又拿兜底值去覆盖同一个文件 —— 数据会被抹掉
-      const tryBody = tryBodyBefore(masked, m.index) || '';
       const danger = overwriteSameTarget(src, masked, tryBody, closeIdx + 1, assigned);
       if (danger) {
         severity = 'critical';
         kind = `读失败当空写回同一文件（${danger.via}）`;
         why = `\`${danger.target}\` 读失败时被兜成默认值，紧接着用 ${danger.via} 写回**同一个路径**。`
           + '结果是"读不出来"被当成"本来是空的"，原有内容被静默覆盖 —— 这是数据丢失，不是降级';
+        if (intentWhy) why += '；' + intentWhy;
         fix = '读失败必须与"确实是空"区分开：让 catch 返回失败标记并中止写入，别用兜底值继续写';
       } else {
         // B. 伪装：把失败变成看起来正常的值
@@ -230,18 +258,15 @@ export function run(file, src) {
         const fakes = fakeReturn || fakeAssign;
 
         // 返回值被兜成空值时，看这个函数本来在干什么：
-        //   try 里是"取值"（return 表达式/变量）→ 调用方拿不到区分信息 → high
-        //   try 里是"动作"（写、删、改名）→ 空值只是附带 → medium
-        const tryBody = tryBodyBefore(masked, m.index) || '';
-        const wasReading = /\breturn\s+(?!true|false|-?\d+$)/.test(tryBody)
-          && !DESTRUCTIVE.some(fn => tryBody.includes(fn + '('));
-
-        severity = hasIntentNote ? 'low' : (fakes && wasReading && fakeReturn ? 'high' : 'medium');
+        //   try 里是"取值" → 调用方拿不到区分信息 → high
+        //   try 里是"动作" → 空值只是附带 → medium
+        severity = (fakes && wasReading && fakeReturn) ? 'high' : 'medium';
         kind = fakes ? '失败被兜成"看起来正常"的值' : '有兜底但失败无痕';
         why = fakes
           ? '兜底值是 0 / 空串 / 空数组 / null 这类"看起来正常"的东西，调用方分不清"本来没有"和"读失败了"，'
             + '断链会从这一段开始，而日志里查不到任何东西'
           : '兜底逻辑覆盖了失败，但失败原因没有留下。同一段代码反复降级时，没人会发现';
+        if (intentWhy) why += '；' + intentWhy;
         fix = '兜底逻辑之前先留一行痕，把异常和当时的输入记下来';
       }
     }
@@ -249,7 +274,9 @@ export function run(file, src) {
     findings.push({
       rule: id,
       severity,
-      confidence: severity === 'low' ? 'medium' : 'high',
+      // 置信度：作者写了"我想过"，我就不能说自己很确定这是漏的。
+      // 这是注释唯一该影响的东西。
+      confidence: hasIntentNote ? 'medium' : 'high',
       file,
       line: ln,
       evidence: lineAt(lines, ln),

@@ -410,7 +410,20 @@ export function literalType(rhs) {
   const v = rhs.trim();
   if (!v) return null;
   // ---- 直接量：确定 ----
-  if (/^\/[^\/\n]*\/[gimsuy]*$/.test(v)) return 'RegExp';
+  //
+  // 中间必须允许**转义序列**——`(?:[^\/\\\n]|\\.)+` 而不是 `[^\/\n]*`。
+  //
+  // 少了这一层，`/<\/script>/g` 这种正则认不出来（`\/` 里的那个斜杠让
+  // `[^\/\n]*` 匹配不下去），于是一路滑到下面的 `topLevelOps`，
+  // 而那个函数看到正则里的 `<` `>` 就当成比较运算符 → 判成 boolean
+  // → 报 `re` 是布尔却被当对象用 → **critical → 直接判定"不能上"**。
+  // 实测（2026-12-11）：一个完全正确的 19 行脚本 `_check_html_js.js` 被判死刑，
+  // 就因为它写了 `const re = /<script[^>]*>([\s\S]*?)<\/script>/g;`
+  // 而 `<\/` 是 JS 里写 `</script>` 的唯一写法 —— 任何处理 HTML 的代码都会撞上。
+  //
+  // 同一个文件下面 regTest 用的就是正确写法，只有这一行是松的：
+  // 一严一松两套口径，代价是一个 critical 假警报。
+  if (/^\/(?:[^\/\\\n]|\\.)+\/[gimsuy]*$/.test(v)) return 'RegExp';
   // ---- 可证是正则的接收者上调用 .test() → 布尔 ----
   //
   // 这条是补回来的：上一轮把 test 从"方法名定类型"里整个删掉，为了消掉
@@ -454,9 +467,39 @@ export function literalType(rhs) {
   return null;
 }
 
+// 各类型的成员表。
+//
+// ── 这张表能证明什么、不能证明什么 ──────────────────────────────────
+//
+// 一开始这是"白名单"：不在表里 = 没有这个方法 = 这行必崩 = critical。
+// 实测撞墙（2026-12-11，一个真 Vue 项目）：
+//
+//   const now = new Date()
+//   const day = now.getDay() || 7        ← 报了 critical「这行必抛 TypeError」
+//   start.setDate(now.getDate() - day)   ← 同样报了
+//
+// 而 getDay / setDate 都是 Date 的标准方法，那三行完全正确。
+// 原因是表里 Date 只列了 16 个成员（真实有 40 来个），漏了一半以上。
+//
+// 于是必须区分两类类型：
+//
+//   原始值（string / number / boolean / bigint）
+//     —— 规范里成员是封闭的，而且**原始值挂不上自定义属性**
+//        （"abc".foo = 1 在严格模式下直接抛）。所以"不在表里"能推出"不存在"。
+//     → 不在表里 = 这行必崩 = critical
+//
+//   对象（Date / Array / Map / Set / RegExp）
+//     —— 两种可能都真实存在：① 表不全（上面就是个例子）② 使用者自己挂了属性
+//        （`arr.foo = 1`、`date.myFlag = true` 都是合法 JS）。
+//        所以"不在表里"证明不了"不存在"。
+//     → 只报 medium，措辞改成"可疑"，并说清"可能是表不全"
+//
+// 宁可报 medium 让人去看一眼，也不报 critical 让人去改一段没问题的代码。
+// 假红比灰坏：灰只说"我不知道"，红会说"这里有问题"。
 export const MEMBERS = {
   RegExp: new Set(['test', 'exec', 'source', 'flags', 'lastIndex', 'global', 'ignoreCase',
-    'multiline', 'sticky', 'unicode', 'dotAll', 'hasIndices', 'toString']),
+    'multiline', 'sticky', 'unicode', 'unicodeSets', 'dotAll', 'hasIndices', 'compile',
+    'toString']),
   boolean: new Set(['valueOf', 'toString']),
   number: new Set(['toFixed', 'toPrecision', 'toExponential', 'toString', 'valueOf',
     'toLocaleString', 'length']),
@@ -464,20 +507,41 @@ export const MEMBERS = {
     'indexOf', 'lastIndexOf', 'localeCompare', 'match', 'matchAll', 'normalize', 'padEnd',
     'padStart', 'repeat', 'replace', 'replaceAll', 'search', 'slice', 'split', 'startsWith',
     'substring', 'substr', 'toLowerCase', 'toUpperCase', 'trim', 'trimStart', 'trimEnd',
-    'at', 'length', 'toString', 'valueOf', 'toLocaleLowerCase', 'toLocaleUpperCase', 'isWellFormed']),
+    'at', 'length', 'toString', 'valueOf', 'toLocaleLowerCase', 'toLocaleUpperCase',
+    'isWellFormed', 'toWellFormed',
+    // 规范里还在、但已废弃的 HTML 包装方法。列出来不是为了用，是为了不误报 ——
+    // 老代码里真的有 `s.anchor()`。
+    'anchor', 'big', 'blink', 'bold', 'fixed', 'fontcolor', 'fontsize', 'italics',
+    'link', 'small', 'strike', 'sub', 'sup']),
   array: new Set(['at', 'concat', 'copyWithin', 'entries', 'every', 'fill', 'filter', 'find',
     'findIndex', 'findLast', 'findLastIndex', 'flat', 'flatMap', 'forEach', 'includes',
     'indexOf', 'join', 'keys', 'lastIndexOf', 'map', 'pop', 'push', 'reduce', 'reduceRight',
     'reverse', 'shift', 'slice', 'some', 'sort', 'splice', 'unshift', 'values', 'length',
-    'toString']),
+    'toLocaleString', 'toString',
+    // ES2023 起的不可变方法。少列它们会让 `arr.toSorted()` 报成"必崩"。
+    'toReversed', 'toSorted', 'toSpliced', 'with']),
   Map: new Set(['get', 'set', 'has', 'delete', 'clear', 'size', 'forEach', 'keys', 'values',
     'entries']),
   Set: new Set(['add', 'has', 'delete', 'clear', 'size', 'forEach', 'keys', 'values', 'entries']),
-  Date: new Set(['getTime', 'getFullYear', 'getMonth', 'getDate', 'getHours', 'getMinutes',
-    'getSeconds', 'getMilliseconds', 'toISOString', 'toJSON', 'setTime', 'valueOf',
-    'toLocaleString', 'toLocaleDateString', 'toDateString']),
+  Date: new Set(['getTime', 'getFullYear', 'getMonth', 'getDate', 'getDay', 'getHours',
+    'getMinutes', 'getSeconds', 'getMilliseconds', 'getTimezoneOffset',
+    'getUTCFullYear', 'getUTCMonth', 'getUTCDate', 'getUTCDay', 'getUTCHours',
+    'getUTCMinutes', 'getUTCSeconds', 'getUTCMilliseconds',
+    'setTime', 'setFullYear', 'setMonth', 'setDate', 'setHours', 'setMinutes',
+    'setSeconds', 'setMilliseconds',
+    'setUTCFullYear', 'setUTCMonth', 'setUTCDate', 'setUTCHours', 'setUTCMinutes',
+    'setUTCSeconds', 'setUTCMilliseconds',
+    'toISOString', 'toJSON', 'toDateString', 'toTimeString', 'toUTCString',
+    'toLocaleString', 'toLocaleDateString', 'toLocaleTimeString',
+    'toString', 'valueOf']),
   bigint: new Set(['toString', 'valueOf', 'toLocaleString']),
 };
+
+// 哪些类型的成员表是"封闭"的 —— 即"不在表里"可以推出"不存在"。
+//
+// 只有原始值在这一类，理由见上面 MEMBERS 的注释：原始值挂不上自定义属性。
+// 不在这张表里的类型（Date/array/Map/Set/RegExp）只能报 medium。
+export const CLOSED_TYPES = new Set(['string', 'number', 'boolean', 'bigint']);
 
 // 中文类型名，报告里好读
 export const TYPE_CN = {

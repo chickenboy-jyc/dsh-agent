@@ -8,7 +8,7 @@
 //   3) 形参同名直接跳过（形参从哪来，静态不知道）
 
 import {
-  readLines, maskSource, buildLineIndex, lineAt, literalType, MEMBERS, TYPE_CN,
+  readLines, maskSource, buildLineIndex, lineAt, literalType, MEMBERS, CLOSED_TYPES, TYPE_CN,
   buildScopes, makeScopeIndex, readExpression,
 } from '../lib/scan.mjs';
 
@@ -118,16 +118,32 @@ export function run(file, src) {
       if (allowed.has(member)) continue;
 
       const line = lineOf(useOffset);
+      const typeCn = TYPE_CN[type] || type;
+      // 档位由"这个结论能不能证明"决定，不由"问题看起来多严重"决定。
+      //
+      // 原始值：挂不上自定义属性，规范里成员也封闭 → 不在表里就是真不存在 → 必崩。
+      // 对象：两种可能都真实（表不全 / 使用者自己挂了属性）→ 只报 medium。
+      // 实测代价（2026-12-11）：把 Date 的 getDay/setDate 报成 critical，
+      // 而它们都是标准方法、那三行代码完全正确，只是表里漏了。
+      const provable = CLOSED_TYPES.has(type);
       findings.push({
         rule: id,
-        severity: 'critical',
-        confidence: 'high',
+        severity: provable ? 'critical' : 'medium',
+        confidence: provable ? 'high' : 'low',
         file,
         line,
         evidence: lineAt(lines, line),
-        message: `\`${name}\` 声明为${TYPE_CN[type] || type}，却被当作有 \`.${member}\` 的对象使用`,
-        why: `${TYPE_CN[type] || type} 没有 \`.${member}\` 方法，这行必抛 TypeError；如果外层有 try/catch，会被静默吞掉，后面的分支全部不执行`,
-        fix: `改调用方式，或把这个变量改成它真正需要的类型`,
+        message: `\`${name}\` 声明为${typeCn}，却被当作有 \`.${member}\` 的对象使用`,
+        why: provable
+          ? `${typeCn}没有 \`.${member}\`（原始值挂不上自定义属性，不在规范里就是不存在），`
+            + '这行必抛 TypeError；如果外层有 try/catch，会被静默吞掉，后面的分支全部不执行'
+          : `${typeCn}上没有 \`.${member}\` 这个标准方法。但**定不了"必崩"**：`
+            + `① 本规则的类型成员表不全（${typeCn}的标准成员远不止表里这些）；`
+            + '② 对象可以自己挂属性（`obj.foo = 1` 是合法 JS）。'
+            + '要判断只能看这一段代码本身 —— 如果这个变量确实是标记的类型，那就是类型配错了',
+        fix: provable
+          ? '改调用方式，或把这个变量改成它真正需要的类型'
+          : '先确认这个变量在运行时的真实类型：是类型配错就改类型，是这个对象本来就该有这个方法就查一下为什么这里是另一个类型',
         decl: eff.map(s => `L${s.line}: = ${s.rhs}`).join(' / '),
       });
     }

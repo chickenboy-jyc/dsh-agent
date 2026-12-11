@@ -7,39 +7,141 @@
 import http from 'node:http';
 import fs from 'node:fs';
 import path from 'node:path';
+import crypto from 'node:crypto';
 import { spawn } from 'node:child_process';
 import { fileURLToPath } from 'node:url';
 import { run } from '../lib/orchestrator.mjs';
 import { TOOLS, CATALOG } from '../tools/index.mjs';
 import { renderReplay, analyze, readTrace } from '../lib/replay.mjs';
 import { resolveDsh, readApiKey } from '../lib/dsh-driver.mjs';
+import { reportEngineFreshness } from '../lib/engine-fresh.mjs';
 import { runCheckup } from '../lib/checkup.mjs';
+import { sameOrigin, within, foldDecision, errCode, NOISE_CODES } from '../lib/boundary.mjs';
 
 const HERE = path.dirname(fileURLToPath(import.meta.url));
 const ROOT = path.join(HERE, '..');
 const RUNS = path.join(ROOT, 'runs');
+const FIXTURES = path.join(ROOT, 'fixtures');
 const WEB = path.join(ROOT, 'web');
 const LOGDIR = path.join(ROOT, 'logs');
 const LOGFILE = path.join(LOGDIR, 'server.log');
 const PORT = Number(process.env.PORT || 7788);
+
+// 实际监听的端口。默认等于 PORT，但被"另一份代码"占着时会自动往后让。
+//
+// 为什么允许自动让：桌面安装版（Electron）会一直重启它自己的服务去抢 7788，
+// 而它里面是打包那一刻的代码。如果只是硬退，用户双击 启动.bat 就再也起不来，
+// 唯一出路是去任务管理器找进程杀 —— 那是把工具的维护成本转嫁给人。
+// 让开端口，然后把"我为什么在这个端口"说清楚，比让人自己拼要靠谱。
+let activePort = PORT;
+const FALLBACK_MAX = 5;
+let fallbackUsed = 0;
 
 // 自己给自己认身份的标记。端口被占时靠它区分
 // "我自己的另一个实例" 和 "别的程序占了这个端口" —— 这两种情况处置完全相反。
 const MARKER = 'x-dsh-agent';
 const MARKER_VALUE = '1';
 
+// 版本指纹：光认出"是本工具"不够，还得认出"是哪份代码"。
+//
+// 现场：端口上跑着一个旧副本（另一个目录、或者昨天打的包），
+// 探针只验了"这是本工具"，于是很客气地说"已经有一个在跑了，直接用那个" ——
+// 用户打开就看到的是一份没有今天改动的页面，还以为改动生效了。
+// 这比端口被别的程序占用更坏：**它不报错**。
+//
+// 所以指纹必须覆盖"改了它会改变行为的那些文件"，而不是版本号字符串 ——
+// 版本号靠人记得去改，忘一次就永久说谎。
+const BUILD_FILES = [
+  'bin/server.mjs',
+  'lib/boundary.mjs',
+  'lib/orchestrator.mjs',
+  'lib/replay.mjs',
+  'lib/dsh-driver.mjs',
+  'tools/index.mjs',
+  'web/app.js',
+  'web/index.html',
+  'web/style.css',
+];
+const BUILD_ID = (() => {
+  const hash = crypto.createHash('sha1');
+  for (const rel of BUILD_FILES) {
+    try { hash.update(rel + '\0' + fs.readFileSync(path.join(ROOT, rel))); }
+    catch { hash.update(rel + '\0MISSING'); }  // 缺文件也要进哈希：删了文件本来就是一次改动
+  }
+  return hash.digest('hex').slice(0, 12);
+})();
+
 // ---------- 落盘日志 ----------
 // 为什么必须有：这个服务被强杀过一次，stderr 一片空白，
 // 事后完全无从判断"是被杀、是崩了、还是自己退出的"。
 // 一个专门抓"静默失败"的工具，自己不能静默失败。
+//
+// 但日志本身也能变成故障源。实测过一次：SSE 客户端断开后往死 socket 写，
+// 一直抛 EPIPE，**一秒 555 条，十几分钟灌出 116687 条 / 29MB**，
+// 还顺手把下一轮的前端自检卡死 120 秒。
+//
+// 所以这两件事必须在 logLine 里做，不能指望"每个调用点自己注意" ——
+// 漏一个调用点就等于没做（同 needsScan / needsDiff 的思路）：
+//   ① 同一类消息在窗口期内只落第一条，之后每满 100 条报一次累计数，
+//      出窗口时补一条总数。抹平数字再算指纹，否则每条都是"新消息"，限不住。
+//   ② 文件超过上限滚一个旧档，只留一代。
+const LOG_MAX_BYTES = 5 * 1024 * 1024;   // 5MB，够放几万条正常记录
+const LOG_MAX_KEYS = 500;                 // 指纹表上限，防止路径各不相同把表撑爆
+let logBytes = null;                      // null = 还没 stat 过
+let consoleDead = false;                  // stdout 被掐掉之后就不再推屏
+const logDedup = new Map();
+
+// 折叠不能"从第二条就闭嘴"：真人一分钟点三五次是常态，
+// 第 2 条就吞掉等于凭白丢日志。前 3 条照记，第 4 条起才折叠，
+// 之后每 1000 条报一次累计（116687 条 → 约 117 条）。
+// 判定逻辑在 lib/boundary.mjs 的 foldDecision 里，和自测用同一份。
+const LOG_FOLD = { free: 3, every: 1000, windowMs: 60_000 };
+
+function rotateIfNeeded() {
+  try {
+    if (logBytes === null) logBytes = fs.existsSync(LOGFILE) ? fs.statSync(LOGFILE).size : 0;
+    if (logBytes < LOG_MAX_BYTES) return;
+    // 只留一代：rename 会直接盖掉旧的 .1，不需要先删
+    fs.renameSync(LOGFILE, LOGFILE + '.1');
+    logBytes = 0;
+  } catch { /* 滚不动就继续追加，不能因为日志把服务搞挂 */ }
+}
+
 function logLine(level, msg, extra) {
+  const now = Date.now();
+  // 先剪枝再判：反过来的话会把 foldDecision 刚登记的那个指纹一起清掉，
+  // 于是下一条又被当成"新消息"记一遍，折叠直接失效。
+  if (logDedup.size >= LOG_MAX_KEYS) logDedup.clear();
+  const d = foldDecision(logDedup, level, msg, now, LOG_FOLD);
+  if (!d) return;                                  // 折叠掉，不落盘也不上屏
+  if (d.extra) extra = { ...(extra || {}), ...d.extra };
+  if (d.tail) {
+    // 上一轮的窗口结束了，把折叠掉的总数补记一条，否则那段就被永久吞掉
+    const tail = `${new Date().toISOString()} [${d.tail.level}] 上面这类消息共 ${d.tail.count} 条（已折叠）\n`;
+    try { fs.appendFileSync(LOGFILE, tail); logBytes = (logBytes || 0) + tail.length; } catch {}
+  }
+
   const line = `${new Date().toISOString()} [${level}] ${msg}${extra ? ' ' + JSON.stringify(extra) : ''}\n`;
+  rotateIfNeeded();
   try {
     fs.mkdirSync(LOGDIR, { recursive: true });
     fs.appendFileSync(LOGFILE, line);
+    logBytes = (logBytes || 0) + Buffer.byteLength(line);
   } catch { /* 写不进日志也不能因此挂掉，控制台还在 */ }
-  const tag = { info: '  ', warn: '  !', error: '  ✗' }[level] || '  ';
-  console.log(tag + ' ' + msg);
+  const tag = { info: '  ', warn: '  !', error: '  ✗', noise: '  ·' }[level] || '  ';
+  // stdout 被掐掉的时候（`node bin/server.mjs | head -3` 这种），console.log 会抛 EPIPE。
+  // 旧代码让它一路冒到 uncaughtException，而 handler 里又 console.log，又抛 ——
+  // 实测灌出 116687 条 / 29MB。这里就地停掉，但必须留一条痕：
+  // 悄悄不推屏正是这个工具最讨厌的那种静默。
+  if (consoleDead) return;
+  try {
+    console.log(tag + ' ' + msg);
+  } catch (e) {
+    consoleDead = true;
+    try {
+      fs.appendFileSync(LOGFILE, `${new Date().toISOString()} [warn] 控制台写不进（${errCode(e) || e.message}），之后只落盘不推屏\n`);
+    } catch { /* 连文件都写不了，那就真没辙了 */ }
+  }
 }
 
 // 上一次是正常退出的吗？
@@ -97,11 +199,29 @@ function json(res, code, obj) {
   res.end(body);
 }
 
+// ─────────────── 谁在调我：只允许"这个页面"自己调 ───────────────
+//
+// 为什么只监听 127.0.0.1 还不够：**浏览器不认这个边界。**
+// 只要请求是"简单请求"，别的网页就能在不触发预检的情况下发过来 ——
+// `Content-Type: text/plain` + `fetch(url, {mode:'no-cors', body:'{...}'})`
+// 就是一条：没有 OPTIONS 预检，服务端收到的是一个完全正常的 POST。
+//
+// 实测（2026-12-11）：
+//   curl -X POST /api/checkup -H "Content-Type: text/plain" -H "Origin: https://evil.example" -d '{"target":"..."}'
+//   → http=200，返回完整灯板
+// 也就是说：用户开着这个工具，随手点开一个被挂马的页面（或者一条 Ads 里的页面），
+// 那个页面就能扫他任意目录；如果带 `mode:"real"`，还能直接烧掉 DeepSeek 余额。
+// 攻击方读不到响应（no-cors），但**不需要读**——副作用已经发生了。
+//
+// 判据本身在 lib/boundary.mjs 的 sameOrigin() 里 —— 抽出去是为了能被自测直接调，
+// 不然只能黑盒打请求，测的是"跑起来什么样"，不是"分支对不对"。
+// 用三条：① Origin 必须存在且是本机同端口 ② Host 必须是本机名 ③ Content-Type 必须 json。
+
 function serveStatic(req, res, urlPath) {
   const rel = urlPath === '/' ? 'index.html' : urlPath.slice(1);
-  const file = path.join(WEB, rel);
   // 防目录穿越
-  if (!file.startsWith(WEB)) return json(res, 403, { error: 'forbidden' });
+  const file = within(WEB, rel);
+  if (!file) return json(res, 403, { error: 'forbidden' });
   if (!fs.existsSync(file) || fs.statSync(file).isDirectory()) {
     return json(res, 404, { error: 'not found' });
   }
@@ -141,9 +261,22 @@ async function handleRun(req, res) {
   const runDir = path.join(RUNS, runId);
   fs.mkdirSync(runDir, { recursive: true });
 
-  const mockScript = mode === 'mock'
-    ? JSON.parse(fs.readFileSync(path.join(ROOT, 'fixtures', p.script || 'mock-script.json'), 'utf8'))
-    : null;
+  // p.script 是请求体里前端能直接填的字段。之前是 path.join 完就 readFileSync，
+  // 没有任何边界 —— 实测传 `../../../../AppData/Local/npm-cache/package.json`
+  // 能读到目标目录外面的文件（那次正好穿到 C:\c 那个坑里）。
+  // 它只该指向 fixtures 里那几个剧本。
+  const scriptPath = mode === 'mock' ? within(FIXTURES, p.script || 'mock-script.json') : null;
+  if (mode === 'mock' && !scriptPath) {
+    return json(res, 400, {
+      error: 'script 只能指 fixtures 目录里的文件',
+      got: String(p.script || ''),
+      hint: `默认是 mock-script.json；可用的剧本在 ${FIXTURES} 下`,
+    });
+  }
+  if (mode === 'mock' && !fs.existsSync(scriptPath)) {
+    return json(res, 400, { error: `剧本不存在：${scriptPath}` });
+  }
+  const mockScript = mode === 'mock' ? JSON.parse(fs.readFileSync(scriptPath, 'utf8')) : null;
 
   const result = await run({
     goal, target: abs, tools: TOOLS, catalog: CATALOG, runDir, mode, mockScript,
@@ -189,9 +322,22 @@ async function handleRunStream(req, res) {
   const runDir = path.join(RUNS, runId);
   fs.mkdirSync(runDir, { recursive: true });
 
-  const mockScript = mode === 'mock'
-    ? JSON.parse(fs.readFileSync(path.join(ROOT, 'fixtures', p.script || 'mock-script.json'), 'utf8'))
-    : null;
+  // p.script 是请求体里前端能直接填的字段。之前是 path.join 完就 readFileSync，
+  // 没有任何边界 —— 实测传 `../../../../AppData/Local/npm-cache/package.json`
+  // 能读到目标目录外面的文件（那次正好穿到 C:\c 那个坑里）。
+  // 它只该指向 fixtures 里那几个剧本。
+  const scriptPath = mode === 'mock' ? within(FIXTURES, p.script || 'mock-script.json') : null;
+  if (mode === 'mock' && !scriptPath) {
+    return json(res, 400, {
+      error: 'script 只能指 fixtures 目录里的文件',
+      got: String(p.script || ''),
+      hint: `默认是 mock-script.json；可用的剧本在 ${FIXTURES} 下`,
+    });
+  }
+  if (mode === 'mock' && !fs.existsSync(scriptPath)) {
+    return json(res, 400, { error: `剧本不存在：${scriptPath}` });
+  }
+  const mockScript = mode === 'mock' ? JSON.parse(fs.readFileSync(scriptPath, 'utf8')) : null;
 
   res.writeHead(200, {
     'content-type': 'text/event-stream; charset=utf-8',
@@ -231,8 +377,11 @@ async function handleRunStream(req, res) {
 
 function handleReplay(req, res, url) {
   const runId = url.searchParams.get('run');
-  const dir = runId ? path.join(RUNS, runId) : null;
-  if (!dir || !dir.startsWith(RUNS) || !fs.existsSync(path.join(dir, 'trace.ndjson'))) {
+  // ?run= 是查询串，谁都能改。原来靠 `dir.startsWith(RUNS)` 挡穿越，
+  // 但那是**字符串前缀**：`?run=../runs-probe` 算出来的目录确实以 RUNS 开头，
+  // 实测能读到兄弟目录里的 trace。改用 within，判据变成"是不是真的在 RUNS 里面"。
+  const dir = runId ? within(RUNS, runId) : null;
+  if (!dir || !fs.existsSync(path.join(dir, 'trace.ndjson'))) {
     return json(res, 404, { error: '找不到这次运行' });
   }
   const text = renderReplay(dir);
@@ -356,17 +505,45 @@ function handleRuns(req, res) {
 
 function handleTrace(req, res, url) {
   const runId = url.searchParams.get('run');
-  const dir = runId ? path.join(RUNS, runId) : null;
-  if (!dir || !dir.startsWith(RUNS) || !fs.existsSync(path.join(dir, 'trace.ndjson'))) {
+  // ?run= 是查询串，谁都能改。原来靠 `dir.startsWith(RUNS)` 挡穿越，
+  // 但那是**字符串前缀**：`?run=../runs-probe` 算出来的目录确实以 RUNS 开头，
+  // 实测能读到兄弟目录里的 trace。改用 within，判据变成"是不是真的在 RUNS 里面"。
+  const dir = runId ? within(RUNS, runId) : null;
+  if (!dir || !fs.existsSync(path.join(dir, 'trace.ndjson'))) {
     return json(res, 404, { error: '找不到这次运行' });
   }
   return json(res, 200, { events: readTrace(dir) });
 }
 
+// 所有会**产生副作用**的接口（扫描、跑链路、烧 token）都必须过这道闸。
+// 不放在各个 handler 里，是因为那样每加一个写接口就要记得加一次，忘一个就漏一个 ——
+// 和"判据要声明 needsScan"是同一个道理：能统一就别分散。
+const WRITE_ROUTES = new Set(['/api/checkup', '/api/run', '/api/run/stream']);
+
 const server = http.createServer(async (req, res) => {
   const url = new URL(req.url, `http://${req.headers.host}`);
   try {
+    if (req.method === 'POST' && WRITE_ROUTES.has(url.pathname)) {
+      const guard = sameOrigin(req, activePort);
+      if (!guard.ok) {
+        // 403 而不是 400：这不是"请求写错了"，是"不许你调"。
+        // 日志要记，因为正常使用中不该出现 —— 一旦出现就是有人在打，或者前端忘了带头。
+        logLine('warn', `拒绝了一个不是本页面发起的写请求 ${url.pathname}：${guard.why}`, {
+          origin: req.headers.origin || null, ct: req.headers['content-type'] || null,
+        });
+        return json(res, 403, {
+          error: '只接受本工具自己页面的请求',
+          why: guard.why,
+          hint: '浏览器里正常使用不会遇到这个；如果你在写脚本，请带上 Origin 和 Content-Type: application/json',
+        });
+      }
+    }
     if (req.method === 'GET' && url.pathname === '/api/runs') return handleRuns(req, res);
+    // 版本指纹：只给"端口上那个是不是同一份代码"这一个问题用。
+    // 带上 root，人在两个副本之间分不清的时候能直接看到是哪一份。
+    if (req.method === 'GET' && url.pathname === '/api/version') {
+      return json(res, 200, { build: BUILD_ID, pid: process.pid, root: ROOT });
+    }
     if (req.method === 'GET' && url.pathname === '/api/fs') return handleFs(req, res, url);
     if (req.method === 'POST' && url.pathname === '/api/checkup') return await handleCheckup(req, res);
     if (req.method === 'GET' && url.pathname === '/api/replay') return handleReplay(req, res, url);
@@ -397,15 +574,31 @@ function openBrowser(url) {
   } catch { /* 拉不起浏览器不算错误，地址已经打出来了 */ }
 }
 
-// 端口被占时，先问一句"那个占端口的是不是我自己"。
-// 这两种情况处置完全相反：
-//   是我自己  → 什么都不用做，直接把浏览器指向它。再起一个只会报错，用户以为工具坏了。
-//   是别的程序 → 必须明说端口被谁占了，否则用户会一直点、一直失败、不知道为什么。
+// 端口被占时，问两句：
+//   1) 那个占端口的是不是我这个工具？
+//   2) 是不是**这一份**代码？
+// 三种结果，处置各不相同：
+//   是别的程序   → 明说端口被谁占了，否则用户会一直点、一直失败、不知道为什么。
+//   是本工具的旧副本 → 必须报警。它不崩、不报错，只是**页面看起来是对的**，
+//                      而看到的是一份没有当前改动的代码 —— 这类"静默过期"最难查。
+//   完全是这一份 → 什么都不用做，直接把浏览器指向它。再起一个只会报错。
 async function probeExisting() {
   try {
     const ac = new AbortController();
     const t = setTimeout(() => ac.abort(), 1500);
-    const r = await fetch(`http://127.0.0.1:${PORT}/api/runs`, { signal: ac.signal });
+
+    // 先问版本。老实例没有这个接口 —— 那本身就是"不是这一份"的铁证，
+    // 不需要再猜它是哪个年代的。
+    let build = null, root = null;
+    try {
+      const vr = await fetch(`http://127.0.0.1:${activePort}/api/version`, { signal: ac.signal });
+      if (vr.ok) {
+        const vb = await vr.json().catch(() => null);
+        if (vb && typeof vb.build === 'string') { build = vb.build; root = vb.root; }
+      }
+    } catch { /* 下面统一按 /api/runs 再判一次 */ }
+
+    const r = await fetch(`http://127.0.0.1:${activePort}/api/runs`, { signal: ac.signal });
     clearTimeout(t);
     if (r.status !== 200) return { mine: false, status: r.status };
 
@@ -419,7 +612,13 @@ async function probeExisting() {
       || (body && Array.isArray(body.runs));
 
     if (!looksLikeUs) return { mine: false, status: r.status };
-    return { mine: true, runs: body?.runs?.length ?? 0 };
+    return {
+      mine: true,
+      runs: body?.runs?.length ?? 0,
+      build,
+      root,
+      sameBuild: build === BUILD_ID,
+    };
   } catch (e) {
     return { mine: false, error: e.message };
   }
@@ -433,10 +632,10 @@ server.on('error', async (e) => {
   }
 
   const probe = await probeExisting();
-  const url = `http://127.0.0.1:${PORT}`;
+  const url = `http://127.0.0.1:${activePort}`;
 
-  if (probe.mine) {
-    logLine('warn', `端口 ${PORT} 已被本工具的另一个实例占用，直接用那个`, { runs: probe.runs });
+  if (probe.mine && probe.sameBuild) {
+    logLine('warn', `端口 ${activePort} 已被本工具的另一个实例占用，直接用那个`, { runs: probe.runs, build: probe.build });
     console.log(`\n  已经有一个在跑了（${probe.runs} 条历史记录）`);
     console.log(`  ${url}\n`);
     console.log('  不用开第二个，直接用上面这个地址。');
@@ -445,19 +644,55 @@ server.on('error', async (e) => {
     process.exit(0);
   }
 
-  logLine('error', `端口 ${PORT} 被别的程序占用`, { detail: probe.error || `HTTP ${probe.status}` });
-  console.log(`\n  端口 ${PORT} 被别的程序占用了，起不来。`);
+  // 是本工具，但不是这一份代码。
+  //
+  // 最典型的来源：桌面安装版（Electron）常驻，它一发现自己的服务没了就重启，
+  // 于是 7788 一直是打包那一刻的代码。那种情况下"直接用那个"最坏 ——
+  // 它跑得起来、页面长得也对、一个错都不报，只是里面没有当前目录的改动。
+  // 用户没有任何线索能发现，最后会得出"我改了没用"或者"这功能就这样"。
+  //
+  // 处置：让开，换下一个端口，然后把两个 build 都摆出来。
+  if (probe.mine) {
+    const theirs = probe.build || '问不到 build（那一份太老，没有 /api/version）';
+    if (fallbackUsed < FALLBACK_MAX) {
+      fallbackUsed += 1;
+      const next = PORT + fallbackUsed;
+      logLine('warn', `端口 ${activePort} 上是另一份代码，改用 ${next}`, {
+        theirs, ours: BUILD_ID, root: probe.root,
+      });
+      console.log(`\n  ! ${activePort} 上跑的是另一份代码，不是这个目录的。`);
+      console.log(`      它　：${theirs}${probe.root ? `  (${probe.root})` : ''}`);
+      console.log(`      这里：${BUILD_ID}  (${ROOT})`);
+      console.log(`    它里面没有当前改动 —— 打开它只会让人以为改动没生效，而且全程不报错。`);
+      console.log(`    所以让开，改用 ${next}。\n`);
+      activePort = next;
+      server.listen(activePort, '127.0.0.1');
+      return;
+    }
+    logLine('error', `连试 ${FALLBACK_MAX} 个端口都被别的副本占着`, { from: PORT, to: activePort, theirs });
+    console.log(`\n  从 ${PORT} 往后的 ${FALLBACK_MAX} 个端口都被别的副本占着，起不来。`);
+    console.log(`  指定一个空闲端口：set PORT=7801 && node bin/server.mjs\n`);
+    process.exit(1);
+  }
+
+  logLine('error', `端口 ${activePort} 被别的程序占用`, { detail: probe.error || `HTTP ${probe.status}` });
+  console.log(`\n  端口 ${activePort} 被别的程序占用了，起不来。`);
   console.log(`  换一个端口：set PORT=7799 && node bin/server.mjs\n`);
   process.exit(1);
 });
 
-server.listen(PORT, '127.0.0.1', () => {
-  const url = `http://127.0.0.1:${PORT}`;
+// 用 'listening' 事件而不是 listen 的回调：
+// 端口被"另一份代码"占着时要退让重听，回调形式只能挂一次，第二次监听就什么都不打了。
+function onListening() {
+  const url = `http://127.0.0.1:${activePort}`;
 
   // 先看上次是怎么没的，再记这次的启动 —— 顺序反了就把上一次的痕迹盖掉了。
   const prev = inspectLastSession();
 
-  logLine('info', `服务已启动 ${url}`, { pid: process.pid, portSource: process.env.PORT ? 'env' : 'default' });
+  logLine('info', `服务已启动 ${url}`, {
+    pid: process.pid,
+    portSource: process.env.PORT ? 'env' : (fallbackUsed ? 'fallback' : 'default'),
+  });
   console.log(`\n  工程化体检 agent 已启动`);
   console.log(`  ${url}`);
   // 端口来源要说出来。
@@ -466,6 +701,9 @@ server.listen(PORT, '127.0.0.1', () => {
   // 端口不是默认值时，必须交代它是从哪来的。
   if (process.env.PORT) {
     console.log(`  ! 端口来自环境变量 PORT=${process.env.PORT}（不是默认的 7788）`);
+  } else if (fallbackUsed) {
+    console.log(`  ! 默认的 ${PORT} 上跑着另一份代码，自动让到了 ${activePort}`);
+    console.log('    两份代码的页面长得一样，别拿那个当这个用。');
   }
   console.log(`  日志 ${LOGFILE}\n`);
 
@@ -496,28 +734,56 @@ server.listen(PORT, '127.0.0.1', () => {
   const dsh = resolveDsh();
   console.log(dsh ? `  harness  ${dsh.root}` : '  harness  没找到（用 DSH_ROOT 指定安装目录）');
   if (readApiKey()) {
-    console.log('  凭证     已读到\n');
+    console.log('  凭证     已读到');
   } else {
     console.log('  凭证     没读到 —— 真实模式会失败。');
     console.log('           写在 ~/.dsh/.credentials.yaml 的 refs.DEEPSEEK_API_KEY，');
-    console.log('           或设环境变量 DEEPSEEK_API_KEY。预演模式不受影响。\n');
+    console.log('           或设环境变量 DEEPSEEK_API_KEY。预演模式不受影响。');
   }
+
+  // 引擎副本是不是最新的。
+  // 副本落后不会报错、不会崩，只会让结论基于旧规则 —— 这种失败最难发现。
+  reportEngineFreshness((s) => console.log(s));
+
+  // 把版本指纹打出来。
+  // 它唯一的用途是"和端口上那个比一比"：两个窗口各开一份代码时，
+  // 光看地址是分不出来的，看这 12 位才能一眼确定自己打开的是哪一份。
+  console.log(`  build    ${BUILD_ID}  (${ROOT})`);
+  console.log('');
 
   // 双击入口用：--open 才会自动拉起浏览器。
   // 默认不拉，是为了让 CLI / 自测 / 多开时不被弹窗打断。
   if (process.argv.includes('--open')) openBrowser(url);
-});
+}
+
+server.on('listening', onListening);
+server.listen(activePort, '127.0.0.1');
 
 // ---------- 不许静默死 ----------
 // 这个服务被杀过一次，stderr 全空，事后完全无法判断死因。
 // 现在：异常一律落盘 + 打到控制台，并且**不退出** ——
 // 一个请求出错不该让整个工具下线。
+//
+// 对端先走了（浏览器关页面、下游管道被关掉）会抛 EPIPE，那不是服务的故障，
+// 混在 error 里会把真故障稀释掉。单独归一类 noise：照记，但靠 logLine 的折叠压量，
+// 措辞直说"不用管"。（NOISE_CODES / errCode 在 lib/boundary.mjs，和自测同一份）
 process.on('uncaughtException', (e) => {
-  logLine('error', `未捕获异常（服务继续运行）：${e.message}`, { stack: (e.stack || '').split('\n').slice(0, 3) });
+  const code = errCode(e);
+  const brief = { code: code || undefined, stack: (e.stack || '').split('\n').slice(0, 3) };
+  if (NOISE_CODES.has(code)) {
+    logLine('noise', `对端已经关了，往它写不进去（${code}）—— 不是故障，不用管`, brief);
+    return;
+  }
+  logLine('error', `未捕获异常（服务继续运行）：${e.message}`, brief);
 });
 process.on('unhandledRejection', (r) => {
   const msg = r instanceof Error ? r.message : String(r);
-  logLine('error', `未处理的 Promise 拒绝（服务继续运行）：${msg}`);
+  const code = errCode(r);
+  if (NOISE_CODES.has(code)) {
+    logLine('noise', `对端已经关了，往它写不进去（${code}）—— 不是故障，不用管`, { code });
+    return;
+  }
+  logLine('error', `未处理的 Promise 拒绝（服务继续运行）：${msg}`, { code: code || undefined });
 });
 for (const sig of ['SIGINT', 'SIGTERM', 'SIGHUP']) {
   process.on(sig, () => {

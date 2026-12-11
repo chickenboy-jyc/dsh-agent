@@ -11,6 +11,7 @@
 
 import path from 'node:path';
 import fs from 'node:fs';
+import { pathToFileURL } from 'node:url';
 import { runCheckup, renderHtml, exitCodeOf, ICON, LABEL } from '../lib/checkup.mjs';
 
 const args = process.argv.slice(2);
@@ -19,14 +20,27 @@ const args = process.argv.slice(2);
 // 而"目标目录"是靠"第一个不以 -- 开头的参数"猜的 —— 于是 `--html out/r.html target`
 // 会把输出路径当成目标扫描，`--html` 不带值直接把 undefined 喂给 path.resolve 崩掉。
 // 所以：认得出的旗标才收，认不出的直接报错（静默忽略未知参数 = 用户以为改了，其实没改）。
-const VALUE_FLAGS = new Set(['--html']);
+const VALUE_FLAGS = new Set(['--html', '--baseline', '--write-baseline']);
 let htmlOut = null;
+let baselinePath = null;
+let writeBaselinePath = null;
 const positional = [];
 for (let i = 0; i < args.length; i++) {
   const a = args[i];
   if (a === '--json') continue;
   if (VALUE_FLAGS.has(a)) {
     const next = args[i + 1];
+    const hasVal = next && !next.startsWith('--');
+    if (a === '--baseline') {
+      if (!hasVal) { console.error('--baseline 后面要跟基线文件路径'); process.exit(64); }
+      baselinePath = path.resolve(next); i++;
+      continue;
+    }
+    if (a === '--write-baseline') {
+      if (!hasVal) { console.error('--write-baseline 后面要跟输出路径'); process.exit(64); }
+      writeBaselinePath = path.resolve(next); i++;
+      continue;
+    }
     if (next && !next.startsWith('--') && /\.html?$/i.test(next)) {
       htmlOut = path.resolve(next);
       i++;
@@ -36,7 +50,7 @@ for (let i = 0; i < args.length; i++) {
     continue;
   }
   if (a.startsWith('--')) {
-    console.error(`未知参数：${a}\n可用：--json / --html [输出.html] / <目标目录>`);
+    console.error(`未知参数：${a}\n可用：--json / --html [输出.html] / --baseline <基线.json> / --write-baseline <输出.json> / <目标目录>`);
     process.exit(64);
   }
   positional.push(a);
@@ -49,7 +63,20 @@ if (!fs.existsSync(target)) {
   process.exit(64);
 }
 
-const payload = await runCheckup(target);
+// 读基线。读不出来必须报错退出，不能"当成没有基线继续跑" ——
+// 那样人会以为"只报了新增"，实际是全量，而且他是在看一份红得离谱的板子。
+let baseline = null;
+if (baselinePath) {
+  try {
+    baseline = JSON.parse(fs.readFileSync(baselinePath, 'utf8'));
+  } catch (e) {
+    console.error(`基线读不出来：${baselinePath}\n${e.message}\n`
+      + '（如果基线文件还没生成，先用 --write-baseline 生成一份）');
+    process.exit(64);
+  }
+}
+
+const payload = await runCheckup(target, baseline ? { baseline } : {});
 const { tally, results } = payload;
 
 if (payload.error && tally.green === 0 && tally.red === 0) {
@@ -86,7 +113,23 @@ if (asJson) {
 // 终端渲染
 console.log(`目标 ${payload.target}`);
 console.log(`规模 ${payload.scale.files} 个文件 / ${(payload.scale.lines / 1000).toFixed(1)} 千行`);
+// 用了基线就必须在显眼处说出来。否则人看到"0 条"会当成"没有"，
+// 而实际是"全被基线压掉了" —— 那是最容易骗过自己的一行输出。
+if (payload.baseline) {
+  console.log(`基线 压掉 ${payload.baseline.known} 条已知问题，本次只看新增（${payload.baseline.fresh} 条）`);
+}
 console.log('');
+
+// 生成基线要在渲染之后、早退之前做一次独立的 scan（不带 baseline），
+// 否则 `--baseline x --write-baseline x` 这个组合会把"压剩的"写成新基线，
+// 一轮下来已知问题会自己消失。
+if (writeBaselinePath) {
+  const engine = await import(pathToFileURL(path.join(import.meta.dirname, '..', 'engine', 'lib', 'engine.mjs')).href);
+  const fresh = await engine.scan([target], {});
+  fs.mkdirSync(path.dirname(writeBaselinePath), { recursive: true });
+  fs.writeFileSync(writeBaselinePath, JSON.stringify(engine.buildBaseline(fresh.all), null, 2), 'utf8');
+  if (!asJson) console.log(`基线已写出：${writeBaselinePath}（${fresh.all.length} 条）\n`);
+}
 
 let lastGroup = null;
 for (const r of results) {

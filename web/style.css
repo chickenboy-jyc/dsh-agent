@@ -105,6 +105,12 @@ body {
 .dot[data-state="running"] { background: var(--orange); animation: pulse 1.3s infinite; }
 .dot[data-state="ok"] { background: var(--green); }
 .dot[data-state="bad"] { background: var(--red); }
+/* 大部分判据没查成时的状态。必须跟 ok 长得不一样 ——
+   这个点只有 7px，靠颜色区分；用"空心"再叠一层，色盲也能看出不是一个东西。 */
+.dot[data-state="unknown"] {
+  background: transparent;
+  box-shadow: inset 0 0 0 1.5px var(--orange);
+}
 @keyframes pulse { 50% { opacity: .3; } }
 
 /* ─────────── 输入区 ─────────── */

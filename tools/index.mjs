@@ -209,8 +209,12 @@ export const TOOLS = [
     async run({ path: p, checker }) {
       ensureFile(p);
       const { runExternal } = await import(pathToFileURL(path.join(ENGINE, 'lib', 'external.mjs')).href);
+      const { externalIgnoreGlobs } = await import(pathToFileURL(path.join(ENGINE, 'lib', 'engine.mjs')).href);
       const name = checker || 'oxlint';
-      const r = runExternal(name, p);
+      // 和灯板用同一份忽略清单（engine 里只定义一份）。
+      // 不传的话，这条路会把 node_modules 里 npm 包的错当成"你的项目有问题"，
+      // 而灯板那条路传了 —— 同一个项目两条路给出两种结论，那是最难查的一类不一致。
+      const r = runExternal(name, p, { ignoreGlobs: externalIgnoreGlobs() });
 
       // 没跑成必须走 error 通道，让出参校验判成"不可信"——
       // 不许走 data:[] 那条路，否则"工具没装"会被下游读成"0 条 = 干净"。
@@ -258,12 +262,32 @@ export const TOOLS = [
 //   模型只负责"要查什么"，不负责"用什么规则查"。
 export const CATALOG = [
   { id: 'type_misuse',     title: '类型误用',   what: '变量被当成它不可能是的类型用，静态可证必错', rule: 'type-misuse' },
-  { id: 'silent_catch',    title: '异常被吞',   what: 'catch 里不留痕，失败时线上看不出来',          rule: 'silent-catch' },
+  { id: 'silent_catch',    title: '异常被吞',   what: 'try/catch 里不留痕，失败时线上看不出来',      rule: 'silent-catch' },
+  // 单独列一条，因为现代代码的失败大多不走 try：
+  // `.catch(() => {})` 把视频播放失败、请求失败全吃掉，界面表现是"卡住"，
+  // 而 silent-catch 只看 try/catch，一条都抓不到。
+  // 实测代价：一个 H5 小游戏 4 处 `video.play().catch(() => {})`，
+  // 目录里没有这条能力 → 五个域全报"未发现" → 判定"能上"。
+  { id: 'silent_promise',  title: '异步失败被吞', what: 'promise 的 .catch 空实现或伪装成正常值，失败不留痕', rule: 'silent-promise' },
   { id: 'runaway_function',title: '函数失控',   what: '函数长到无法人工验证',                        rule: 'runaway-function' },
   { id: 'unbounded_cache', title: '缓存无界',   what: '模块级缓存没有 TTL 或上限，可能永远是旧数据',  rule: 'unbounded-cache' },
   { id: 'no_guard',        title: '调用无校验', what: '外部调用之后没有对结果做校验',                 rule: 'no-guard' },
   { id: 'change_impact',   title: '改动影响面', what: '这次改的行落在多大的函数里',                   tool: 'impact_of_change' },
 ];
+
+// 引擎里有、但能力目录里没有对应项的规则。
+//
+// 这个函数存在的理由，是防一类最坏的结果：**假阴性**。
+// 引擎查出了 4 条 high，而目录里没开对应的域，报告就写"能上"——
+// 它不报错、不崩溃，结论看起来干干净净，比漏报更危险的地方在于
+// 它让人以为查过了。
+//
+// 所以覆盖关系必须能被检查，而不是靠我记得加。
+export async function uncoveredRules() {
+  const all = (await loadRules(null)).map(r => r.id);
+  const covered = new Set(CATALOG.map(c => c.rule).filter(Boolean));
+  return all.filter(r => !covered.has(r));
+}
 
 // 域 id → 真实规则 ID（没有对应规则的域返回 null）
 export function rulesForCapability(capability) {

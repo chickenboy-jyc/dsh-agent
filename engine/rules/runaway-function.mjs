@@ -41,7 +41,24 @@ export function run(file, src) {
       const body = masked.slice(braceIdx + 1, closeIdx);
       const startLine = lineOf(m.index);
       const endLine = lineOf(closeIdx);
-      const span = endLine - startLine + 1;
+
+      // ── 数"有效代码行"，不数物理行 ──────────────────────────────
+      //
+      // 原来这里是 `span = endLine - startLine + 1`。实测（repro-lines.mjs）：
+      // 同一段逻辑（150 条赋值、0 分支、0 嵌套）三份样本逐字相同，只改填空行和注释：
+      //   153 行代码              → 156 物理行 → 不报
+      //   153 行 + 60 个空行       → 231 物理行 → 判"229 行巨型函数"（medium）
+      //   153 行 + 60 行注释       → 231 物理行 → 判"229 行巨型函数"（medium）
+      // 也就是说：prettier 格式化一下、给函数补段说明、留几个空行，
+      // 同一个函数就会从"没问题"变成"巨型函数"。那量的是排版，不是复杂度。
+      //
+      // 用 masked 判空：注释在里面已经是空格，所以 trim 后非空 = 这一行有真代码。
+      // 字符串字面量保留首尾引号，所以 `const x = 'a';` 仍算代码行（正确）。
+      const maskedLines = masked.split('\n');
+      let span = 0;
+      for (let ln = startLine; ln <= endLine && ln <= maskedLines.length; ln++) {
+        if (maskedLines[ln - 1].trim()) span += 1;
+      }
 
       const returns = (body.match(/\breturn\b/g) || []).length;
       const ifs = (body.match(/\bif\s*\(/g) || []).length;

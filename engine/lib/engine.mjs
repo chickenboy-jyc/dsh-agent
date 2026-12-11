@@ -6,6 +6,10 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath, pathToFileURL } from 'node:url';
 import { applyBaseline, buildBaseline, summarize, verdict } from './report.mjs';
+// maskSource 用来算"有效代码行"（密度判据的分母）。
+// 复用它而不是另写一个"去注释" —— 屏蔽规则必须和规则引擎看到的完全一致，
+// 否则会出现"分母里算的注释"和"规则实际看的代码"是两份不同的东西。
+import { maskSource } from './scan.mjs';
 
 const HERE = path.dirname(fileURLToPath(import.meta.url));
 const RULES_DIR = path.join(HERE, '..', 'rules');
@@ -24,6 +28,26 @@ export async function loadRules(only) {
   return rules;
 }
 
+// ── 收哪些文件 ────────────────────────────────────────────────
+//
+// 原来的清单只有 .js 系。实测代价（2026-12-11）：拿一个真实交付物跑 ——
+// 桌面上的单文件 H5 小游戏，226 行，其中 104 行是 <script> 里的 JS ——
+// 一个源文件都没收到，12 盏灯全判"没查成"。对使用者来说这和"工具坏了"没区别。
+// 而单文件 HTML 是最常见的交付形态之一（活动页、小游戏、演示页都是）。
+//
+// 所以把 .html/.htm/.vue 也收进来，但**不能整份喂给规则**：
+// HTML 标签、CSS、文案都会进到规则的视野里，而规则是按 JS 语法写的。
+const HTML_EXT = /\.(html?|vue)$/i;
+
+// 认识的扩展名，只在这一处定义。
+//
+// 为什么单独导出：`lib/checkup.mjs` 在"一个源文件都没扫到"的时候要跟人说
+// **它到底认哪些后缀** —— 不然人只知道"没查成"，不知道下一步该干什么
+// （换个语法？改用别的工具？还是这个目录本来就不该扫？）。
+// 这份清单如果是手写在文案里的，将来加了 .py 支持就会两边不一致，
+// 而那种不一致最坏：文案说"我只认 js"，实际已经认了，人会去做无谓的转换。
+export const SOURCE_EXTS = ['mjs', 'cjs', 'js', 'jsx', 'ts', 'tsx', 'html', 'htm', 'vue'];
+
 export function collectFiles(target, out = [], ignore = null, baseDir = null) {
   const st = fs.statSync(target);
   if (st.isFile()) { out.push(target); return out; }   // 显式指定的文件不受忽略清单影响
@@ -32,9 +56,55 @@ export function collectFiles(target, out = [], ignore = null, baseDir = null) {
     const p = path.join(target, e.name);
     if (ignore && ignore(path.relative(base, p))) continue;
     if (e.isDirectory()) collectFiles(p, out, ignore, base);
-    else if (/\.(mjs|cjs|js|jsx|ts|tsx)$/.test(e.name)) out.push(p);
+    else if (/\.(mjs|cjs|js|jsx|ts|tsx)$/.test(e.name) || HTML_EXT.test(e.name)) out.push(p);
   }
   return out;
+}
+
+// ── HTML / Vue 里的内嵌脚本 ────────────────────────────────────
+//
+// 做法是**行号对齐的抽取**：非脚本区的字符全换成空格（保留 \n），
+// 脚本区原样保留。这样规则报出来的 line 就是 HTML 里的真实行号 ——
+// 没有行号映射表，也就没有"映射算错指错地方"这种可能。
+//
+// 不收的几类，理由都是"收进来只会产生假结论"：
+//   · <script src="...">  —— 没有内容，抽出来是空的
+//   · type="application/json" / text/template / text/x-template
+//     —— 里面是数据或模板，不是代码。对着 JSON 报"这里没有 try/catch"
+//        是典型的"判据接错了对象"
+const SCRIPT_RE = /<script\b([^>]*)>([\s\S]*?)<\/script\s*>/gi;
+
+export function extractHtmlScripts(html) {
+  const chars = html.split('');
+  for (let i = 0; i < chars.length; i++) if (chars[i] !== '\n') chars[i] = ' ';
+
+  const scripts = [];
+  SCRIPT_RE.lastIndex = 0;   // 带 g 的正则是有状态的，复用前必须复位
+  let m;
+  while ((m = SCRIPT_RE.exec(html))) {
+    const attrs = m[1] || '';
+    const body = m[2] || '';
+    const type = (attrs.match(/\btype\s*=\s*["']([^"']+)["']/i) || [])[1];
+    const isJs = !type
+      || /^(module|text\/javascript|application\/javascript|text\/ecmascript)$/i.test(type.trim());
+    if (!isJs) continue;
+    if (!body.trim()) continue;
+    const start = m.index + m[0].indexOf('>') + 1;
+    for (let i = 0; i < body.length; i++) chars[start + i] = body[i];
+    scripts.push({ line: html.slice(0, start).split('\n').length, type: (type || 'classic').trim() });
+  }
+
+  const code = chars.join('');
+  // 有效代码行：抽取后又屏蔽掉注释，剩下的非空行。
+  //
+  // 为什么必须屏蔽注释（2026-12-11 实测，这是判据被"形式"骗掉的一次）：
+  // 同一段代码、一个字节没改，只在后面追加 950 行注释 ——
+  //   原样   11 行 → 密度 83.33 → 红
+  //   +注释 961 行 → 密度  1.04 → 绿
+  // 阈值 1.5 是"偶发还是成片"的分界，而分母能被零成本吹大 87 倍，
+  // 它就不再是判据，只是个装饰。加注释这件事连改代码都不需要。
+  const codeLines = maskSource(code).split('\n').filter(l => l.trim()).length;
+  return { code, scripts, codeLines };
 }
 
 // 忽略清单：默认值 + .shipcheckignore + --ignore
@@ -45,6 +115,25 @@ const DEFAULT_IGNORE = [
   /(^|[\\/])out([\\/]|$)/, /(^|[\\/])dist([\\/]|$)/,
   /(^|[\\/])_bak_/, /\.bak$/, /\.min\.js$/,
 ];
+
+// 同一份"不该算进结论的目录"，要交给**外部检查器**一份。
+//
+// 实测代价（2026-12-11）：拿一个 Vue 项目跑，自研规则按上面的清单跳过了
+// node_modules，但 oxlint 拿到的是裸目录 —— 它扫了 11213 个文件、34713 条诊断，
+// "检查器 error" 那盏灯红在别人写的 .d.ts 上。而同一次禁用 node_modules 之后，
+// 是 18 个文件 0 条诊断。
+//
+// 这条错的性质是"两套忽略规则各写一份"：自研的跳过、外部的没跳过，
+// 于是同一台灯板上一半结论算的是自己的代码，另一半算的是 npm 包。
+// 所以清单只能有一份，两边都从这里取。
+const IGNORE_DIR_NAMES = ['node_modules', '.git', 'out', 'dist'];
+
+// 转成外部工具认的 glob（oxlint/eslint 的 --ignore-pattern 语义）。
+// 只给目录形态：`**/dist/**` 这种。文件级的（.bak / .min.js）外部工具本来也不看，
+// 多传反而可能因为版本差异报"未知参数"。
+export function externalIgnoreGlobs() {
+  return IGNORE_DIR_NAMES.map(d => `**/${d}/**`);
+}
 
 export function makeIgnore(root, extra = []) {
   const pats = [...DEFAULT_IGNORE];
@@ -122,6 +211,7 @@ export async function scan(targets, opts = {}) {
   // 先分拣再跑规则：产物上的命中没有意义，跑了纯属浪费并污染结论。
   const kept = [];
   const skipped = [];
+  const fileMeta = [];   // 每个被查文件的"查的是什么、有多少行代码"，报告层要用
   const limit = opts.maxBytes || MAX_FILE_BYTES;
   for (const f of files) {
     let src;
@@ -135,9 +225,32 @@ export async function scan(targets, opts = {}) {
       }
       src = fs.readFileSync(f, 'utf8');
     } catch { continue; }
+
+    // HTML / Vue：抽出内嵌脚本再往下走。行号已对齐，后面的流程不用知道这件事。
+    let kind = 'js';
+    let scripts = null;
+    // 有效代码行 = 屏蔽注释后的非空行，不是文件总行数。
+    // 口径必须和下面 HTML 分支、以及 extractHtmlScripts 保持一致 ——
+    // 三处口径不同的话，密度判据会随文件类型漂移，那就没法比较了。
+    let codeLines = maskSource(src).split('\n').filter(l => l.trim()).length;
+    if (HTML_EXT.test(f)) {
+      const ex = extractHtmlScripts(src);
+      if (!ex.scripts.length) {
+        // 没有脚本的页面（纯静态页 / 只有外链）不该算"查过了"。
+        // 收了它会让 checkup 的除零和分母都变味，所以明确报出来。
+        skipped.push({ file: f, reason: 'HTML 里没有内嵌 <script>（或只有外链 / 非 JS 块），没东西可查' });
+        continue;
+      }
+      kind = 'html-script';
+      src = ex.code;
+      scripts = ex.scripts;
+      codeLines = ex.codeLines;
+    }
+
     const why = opts.includeGenerated ? null : looksGenerated(f, src);
-    if (why) skipped.push({ file: f, reason: why });
-    else kept.push({ file: f, src });
+    if (why) { skipped.push({ file: f, reason: why }); continue; }
+    kept.push({ file: f, src });
+    fileMeta.push({ file: f, kind, scripts, codeLines });
   }
 
   let findings = [];
@@ -172,6 +285,9 @@ export async function scan(targets, opts = {}) {
   return {
     version: VERSION,
     files: kept.map(k => k.file),
+    // 与 files 一一对应：kind 说明查的是整个文件还是 HTML 里的内嵌脚本，
+    // codeLines 是有效代码行数（密度判据的分母必须用它，不能用文件总行数）
+    fileMeta,
     skipped,
     all,
     findings,

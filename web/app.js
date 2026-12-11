@@ -144,7 +144,27 @@ async function runBoard(target) {
 
   lastBoard = p;
   renderBoard(p);
-  setDot(p.tally.red ? 'bad' : (p.tally.gray ? 'ok' : 'ok'));
+  setDot(boardDot(p.tally));
+}
+
+// 标题旁那个 7px 的点，是整页最显眼的信号 —— 它必须跟灯板的诚实程度一致。
+//
+// 原来写的是 `red ? 'bad' : (gray ? 'ok' : 'ok')`，三元两支都是 ok，等于
+// **12 盏全灰（一个判据都没查成）时这个点还是绿的**。
+// 实测场景：拿一个 Python 项目去体检，判据一条都跑不了，灯全灰，
+// 而顶上的点绿着 —— 用户扫一眼就走，不会去数"没查成 9"。
+// 数据层说完"这不是通过"，展示层替它说了句"通过"，等于白改。
+//
+// 判据：红优先；绿占不到一半（一半以上没查成）→ unknown（空心橙，不是绿）。
+// 为什么是"过半"而不是"有灰就 unknown"：11 绿 1 灰是正常情况，
+// 那种情况说 unknown 会让人以为整次体检作废，反而麻木。
+function boardDot(t) {
+  if (!t) return 'bad';
+  if (t.red > 0) return 'bad';
+  const total = (t.green || 0) + (t.red || 0) + (t.gray || 0);
+  if (!total) return 'bad';
+  if ((t.gray || 0) * 2 > total) return 'unknown';
+  return 'ok';
 }
 
 function renderBoard(p) {
@@ -359,8 +379,15 @@ function handleFrame(frame) {
   let p;
   try { p = JSON.parse(data); } catch { return; }
 
-  if (event === 'start') addStep({ kind: 'run_start', meta: p });
-  else if (event === 'step') addStep(p);
+  if (event === 'start') {
+    // 不画。这一帧只是"请求已被接受"，而紧接着 trace 的 run_start 会作为
+    // step 推过来 —— 同一件事画两次，链路里就有两行「开始」，而且两行内容
+    // 还不一样（这帧没有 toolCount，那帧更全）。更麻烦的是：
+    // 实时跑 53 行、回放 52 行，差的那一行没法解释，反过来让人怀疑链路本身。
+    // 一个事实只画一次。
+    return;
+  }
+  if (event === 'step') addStep(p);
   else if (event === 'done') renderDone(p);
   else if (event === 'fatal') failOut(p.error);
 }
