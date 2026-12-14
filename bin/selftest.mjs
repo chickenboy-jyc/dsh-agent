@@ -2454,6 +2454,159 @@ function srcOfSafe(p) {
     withFakeVerify.ok && withFakeVerify.items[0].verify.some(c => c.includes('node --check')));
 }
 
+// ---------- trajectory：验的是"过程"，不是"结论" ----------
+//
+// AUDIT.md 第五节里这条挂了近两周，原话是「我只测了零件没测装配」。
+// 为什么必须单独立一组：上面所有断言验的都是**函数的返回值**，
+// 而返回值可以是"对的结论 + 错的过程" ——
+// 跳过两层校验照样能产出结论，少走一个阶段照样能出报告，
+// 甚至调了模型你从报告上也看不出来（结论只是"更好看"了一点）。
+// 所以这三条**只从 trace 验**，一行都不读 out.report。
+{
+  const { run } = await import('../lib/orchestrator.mjs');
+  const { TOOLS, CATALOG } = await import('../tools/index.mjs');
+  const tmpT = fs.mkdtempSync(path.join(os.tmpdir(), 'dsh-traj-'));
+  const fixture = path.join(import.meta.dirname, '..', 'fixtures', 'known-bugs.mjs');
+
+  // 剧本只拆 2 个域，剩下 4 类靠能力目录补齐 —— 这样域级 plan 有 6 条，
+  // 能同时验"每个域都有规划步"和"补齐的域也走了完整流程"。
+  //
+  // ⚠ 维护耦合：plan 数组的条数与**能力目录里带 rule 的条目数**一一对应。
+  // 以后加一条规则，这里的 plan 必须同步加一条，否则多出来的那个域拿不到计划，
+  // 断言会红在"域级 plan 数 ≠ 域数"上 —— 红得对，但提示不明显，
+  // 看到这条断言红了先去看 CATALOG 是不是加了一类。
+  const script = {
+    split_domains: [{ domains: [
+      { id: 'sw', question: '哪些地方吞异常', doneWhen: '列出空 catch', capability: 'silent_catch' },
+      { id: 'rf', question: '哪些函数过长', doneWhen: '列出超阈值函数', capability: 'runaway_function' },
+    ] }],
+    plan: [
+      { tool: 'scan_rules', args: { only: ['silent-catch'] }, why: '吞异常' },
+      { tool: 'scan_rules', args: { only: ['runaway-function'] }, why: '函数规模' },
+      { tool: 'scan_rules', args: { only: ['type-misuse'] }, why: '补齐' },
+      { tool: 'scan_rules', args: { only: ['silent-promise'] }, why: '补齐' },
+      { tool: 'scan_rules', args: { only: ['unbounded-cache'] }, why: '补齐' },
+      { tool: 'scan_rules', args: { only: ['no-guard'] }, why: '补齐' },
+    ],
+    summarize: [{ verdict: '不能上', conclusions: [], gaps: [] }],
+  };
+
+  const out = await run({
+    goal: 'trajectory 断言用',
+    target: fixture, tools: TOOLS, catalog: CATALOG,
+    runDir: path.join(tmpT, 'run'), mode: 'mock', mockScript: script,
+  });
+
+  const ev = (() => {
+    try { return fs.readFileSync(out.traceFile, 'utf8').split('\n').filter(Boolean).map(l => JSON.parse(l)); }
+    catch { return []; }
+  })();
+  const finEv = ev.find(e => e.kind === 'final') || {};
+  const nDomains = (finEv.domainResults || []).length;
+
+  // ① 五阶段全走完。
+  // 少走一个阶段它照样能出报告 —— 这正是必须从 trace 看的原因。
+  //
+  // 用 stage 字段判断，不解析 text。第一版写的是正则匹配 "阶段 0"，
+  // 结果 plan 事件根本没有 where 字段（字段名叫 text），断言当场红在
+  // 我自己身上 —— 而产品是对的。文本会改、字段不会，所以按字段写。
+  const planEv = ev.filter(e => e.kind === 'plan');
+  const stages = new Set(planEv.map(e => e.stage).filter(s => s !== undefined));
+  const hasStage0 = stages.has(0);
+  const hasStage4 = stages.has(4);
+  const missStage = [hasStage0 ? '' : '阶段0', hasStage4 ? '' : '阶段4'].filter(Boolean).join('、');
+  ok('trajectory：五个阶段都真的走了（阶段 0 与阶段 4 在 trace 里都有落地事件）',
+    hasStage0 && hasStage4,
+    `没走的：${missStage || '无'}；trace 里出现过的 stage：${JSON.stringify([...stages])}`);
+
+  // 域级 plan = stage 1 且带 domain 的那些。
+  const domainPlans = planEv.filter(e => e.stage === 1 && e.domain).map(e => e.domain);
+  ok('trajectory：每个域各有一步规划（域级 plan 数应等于域数）',
+    nDomains > 0 && domainPlans.length === nDomains,
+    `域 ${nDomains} 个，域级 plan ${domainPlans.length} 条：${JSON.stringify(domainPlans)}`);
+
+  // ② 目录命中就不许调模型。
+  // 这是"主干稳定"最核心的承诺，而它错了外面完全看不出来 ——
+  // 调了模型结论可能"更好看"，只是不再是确定性的了。
+  const llmCalls = ev.filter(e => e.kind === 'llm').map(e => String(e.purpose || ''));
+  ok('trajectory：目录命中的域一次模型都没调（llm 只该有拆域、汇总两次）',
+    llmCalls.length === 2 && llmCalls.includes('split_domains') && llmCalls.includes('summarize'),
+    `实际 llm 调用 ${llmCalls.length} 次：${JSON.stringify(llmCalls)}`);
+
+  // ③ 两层校验不许跳。
+  // 验的是"配对"而不是"数量 > 0"：数量大于 0 只能证明"校验过"，
+  // 漏掉一次 guard_out 就说明有一条路绕过了出参校验。
+  const n = k => ev.filter(e => e.kind === k).length;
+  const counts = { args: n('tool_args'), gin: n('guard_in'), res: n('tool_result'), gout: n('guard_out') };
+  ok('trajectory：每次工具调用都配了入参校验（tool_args = guard_in）',
+    counts.args > 0 && counts.args === counts.gin, JSON.stringify(counts));
+  ok('trajectory：每次工具调用都配了出参校验（tool_result = guard_out）',
+    counts.res > 0 && counts.res === counts.gout, JSON.stringify(counts));
+
+  // 顺序也要对：guard_in 必须在 tool_result 之前。
+  // 先跑再补校验，等于没校验 —— 而结论看起来一模一样。
+  let orderOk = true, orderWhy = '';
+  for (let i = 0; i < ev.length; i++) {
+    if (ev[i].kind !== 'tool_result') continue;
+    const prev = ev.slice(0, i).reverse().find(e => e.kind === 'guard_in' || e.kind === 'tool_result');
+    if (!prev || prev.kind !== 'guard_in') {
+      orderOk = false;
+      orderWhy = `seq ${ev[i].seq} 之前没有 guard_in（前一个是 ${prev ? prev.kind : '无'}）`;
+      break;
+    }
+  }
+  ok('trajectory：入参校验发生在执行之前（不许先跑再补校验）', orderOk, orderWhy);
+
+  try { fs.rmSync(tmpT, { recursive: true, force: true }); } catch { /* 删不掉不影响结论 */ }
+}
+
+// ---------- 性能回归：上限以内的"很大"文件 ----------
+//
+// AUDIT.md 原话：「只靠体积上限兜住，没测过'上限以内但很大'的文件」。
+// 上一轮两个性能 bug 都是用户撞出来才发现的，所以这里要有一条会自己红的线。
+//
+// 真实基准（2026-12-14 实测本机）：356KB → 41ms，1.9MB → 185ms，单文件上限 2MB。
+// 上限设 3000ms，留 15 倍以上余量：目的是抓"某次改动让复杂度上了个量级"，
+// 不是抓"这台机器有点慢"。定太紧会在慢机器上假红 —— 那是把断言变成噪声。
+{
+  const { TOOLS } = await import('../tools/index.mjs');
+  const scanTool = TOOLS.find(t => t.id === 'scan_rules');
+  const tmpP = fs.mkdtempSync(path.join(os.tmpdir(), 'dsh-perf-'));
+  // 多行写法：确认规则真的命中了，否则测出来的只是"读文件多快"
+  const unit = 'export function bad_A(a) {\n  try {\n    return a.x;\n  } catch (e) {\n  }\n}\n';
+
+  // 按**目标字节数**生成，不拍 repeat 次数。
+  // 第一版写死 repeat(28000)，实际只有 1.95MB —— 没超上限，
+  // 于是"超限被拒"这条红在了我算错上，而产品是对的。
+  const makeAt = (name, bytes) => {
+    const p = path.join(tmpP, name);
+    fs.writeFileSync(p, unit.repeat(Math.ceil(bytes / Buffer.byteLength(unit))));
+    return p;
+  };
+
+  const big = makeAt('big.js', 1.9 * 1024 * 1024);
+  const bigSize = fs.statSync(big).size;
+  const t0 = Date.now();
+  const rBig = await scanTool.run({ path: big, only: ['silent-catch'] });
+  const ms = Date.now() - t0;
+  const nHit = Array.isArray(rBig.data) ? rBig.data.length : -1;
+  ok(`性能：上限内的 ${(bigSize / 1048576).toFixed(2)}MB 文件真的扫完了，且不超过 3000ms（实测 ${ms}ms）`,
+    bigSize < 2 * 1024 * 1024 && ms < 3000 && nHit > 0,
+    `体积 ${bigSize} 字节，耗时 ${ms}ms，命中 ${nHit} 条`);
+
+  // 超限必须被拒，而且说得出为什么。
+  // "悄悄少扫"正是这工具自己抓的那类毛病，所以跳过必须带理由。
+  const over = makeAt('over.js', 2.1 * 1024 * 1024);
+  const overSize = fs.statSync(over).size;
+  const rOver = await scanTool.run({ path: over, only: ['silent-catch'] });
+  const reasons = Object.keys(rOver.meta?.skippedByReason || {});
+  ok(`性能：超 2MB 的文件被跳过并给出理由（${(overSize / 1048576).toFixed(2)}MB）`,
+    overSize > 2 * 1024 * 1024 && (rOver.meta?.skippedFiles || 0) >= 1 && reasons.length > 0,
+    `skipped=${rOver.meta?.skippedFiles} 理由=${JSON.stringify(reasons)}`);
+
+  try { fs.rmSync(tmpP, { recursive: true, force: true }); } catch { /* 删不掉不影响结论 */ }
+}
+
 console.log('');
 // 为什么汇总要带条数：
 // 这套自测里有几条是**跟着环境走**的 —— 比如"外部检查器"那 3 条，机器上装了
