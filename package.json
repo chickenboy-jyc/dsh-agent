@@ -3,6 +3,24 @@
   "version": "0.3.0",
   "description": "上线前工程化体检 agent：主干五阶段固定编排 + 两层工具防护 + 四层覆盖对账单。给代码回答\"能不能上\"。",
   "type": "module",
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/chickenboy-jyc/dsh-agent.git"
+  },
+  "homepage": "https://github.com/chickenboy-jyc/dsh-agent#readme",
+  "bugs": {
+    "url": "https://github.com/chickenboy-jyc/dsh-agent/issues"
+  },
+  "files": [
+    "bin/",
+    "lib/",
+    "tools/",
+    "web/",
+    "engine/",
+    "fixtures/",
+    "README.md",
+    "LICENSE"
+  ],
   "bin": {
     "dsh-agent": "bin/agent.mjs"
   },
@@ -18,7 +36,7 @@
     "external": "node bin/external.mjs ."
   },
   "engines": {
-    "node": ">=20"
+    "node": ">=20.11"
   },
   "keywords": [
     "agent",
