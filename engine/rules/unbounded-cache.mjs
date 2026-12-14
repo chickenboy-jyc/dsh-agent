@@ -38,14 +38,34 @@ function growsWithRequests(masked, name, scopes, scopeIdx) {
   // 所有写入点：X.set(...) 和 X[key] = ...
   const writes = [];
   const reSet = new RegExp(`(^|[^.\\w$])${esc}\\s*\\.\\s*set\\s*\\(`, 'g');
-  const reIdx = new RegExp(`(^|[^.\\w$])${esc}\\s*\\[`, 'g');
+  // 方括号只有在**后面跟赋值**时才算写入。
+  //
+  // 原来写的是 `X\s*\[`，一律当写入 —— 于是纯读
+  //   const n = CAT_MAP[req.body.id];
+  // 被判成"在请求处理里被写入"，文案还跟着说 "被写入（req.body）"，
+  // 一个字节都没写。这是"判据对、证据假"的典型：结论指向了正确的位置，
+  // 但给的理由是编的 —— 而人只要按理由去核对一次，就不再相信这份报告了。
+  //
+  // `X[k] = v` / `X[k] += v` / `X[k]++` 才算写；`X[k]` 只是读。
+  const reIdx = new RegExp(`(^|[^.\\w$])${esc}\\s*\\[[^\\]]*\\]\\s*(?:[+\\-*/%]?=(?!=)|\\+\\+|--)`, 'g');
   let w;
   while ((w = reSet.exec(masked)) !== null) writes.push(w.index);
   while ((w = reIdx.exec(masked)) !== null) writes.push(w.index);
   if (!writes.length) return null;
 
   for (const at of writes) {
-    const sc = innermostScope(scopes, at) || (scopeIdx && scopeIdx.innermost(at));
+    // ── 2026-12-13 修：写入点在**模块顶层**时这里必崩 ──────────────────
+    //
+    // 原来写的是 `scopeIdx.innermost(at)`，而 makeScopeIndex() 只返回
+    // `{ chainAt, innerAt }` —— **没有 innermost 这个方法**。
+    // 顶层写入（`CAT_MAP.set('114','小毛刷')` 直接写在模块作用域里）时，
+    // innermostScope() 返回 null（顶层不属于任何函数作用域），
+    // 短路逻辑就真的去调 scopeIdx.innermost → TypeError，
+    // 整条规则抛出，**这盏灯反而变绿**（见 lib/checkup.mjs 的规则崩溃闸）。
+    //
+    // 正确的方法名是 innerAt。拿不到就退回 null —— 那表示"判不出在不在请求里"，
+    // 结论是 medium，不是崩溃。
+    const sc = innermostScope(scopes, at) || (scopeIdx ? scopeIdx.innerAt(at) : null);
     if (!sc) continue;
     // 形参里就有 req 这类名字
     for (const p of sc.params || []) {
@@ -75,7 +95,18 @@ export function run(file, src) {
   } catch { /* 作用域建不出来就退化成 medium，不许因此漏报整条规则 */ }
 
   // 顶层声明（顶格 const/let）
-  const declRe = /^(?:const|let|var)\s+([A-Za-z_$][\w$]*)\s*=\s*(new\s+(?:Map|Set)\s*\(\)|Object\.create\(null\)|\{\s*\})/gm;
+  //
+  // ── 2026-12-13 修：`new Map([[...]])` 原来整个不进候选 ──────────────
+  //
+  // 原来括号写死成空的：`new\s+(?:Map|Set)\s*\(\)`。
+  // 于是字典式写法 `const CAT_MAP = new Map([['114','小毛刷'],['225','牙科镊']])`
+  // 一条都匹配不到 —— 报 0 条，而这条正是最该被降成 medium 列出来的形态
+  // （数据有限、永不删、加 clear 反而错）。漏掉它等于把这盏灯最典型的
+  // "噪音源"从统计里抹掉，剩下能报的只有 `new Map()` 那一种。
+  //
+  // 放宽成"括号里可以有东西"，初始化参数是什么不再关心：
+  // 我们要判的是"这张表后续有没有写入/有没有淘汰"，不是它怎么被构造的。
+  const declRe = /^(?:const|let|var)\s+([A-Za-z_$][\w$]*)\s*=\s*(new\s+(?:Map|Set)\s*\([^)]*\)|Object\.create\(null\)|\{\s*\})/gm;
   let m;
   while ((m = declRe.exec(masked)) !== null) {
     const name = m[1];

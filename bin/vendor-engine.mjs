@@ -118,10 +118,19 @@ for (let i = 0; i < argv.length; i++) {
 const forked = [...new Set([...oldForked, ...forkArgs])].filter(r => !unfork.includes(r));
 
 const writeManifest = (files, copies, forkedList) => {
+  // source 写成相对仓库根的路径。
+  //
+  // 原来写的是 path.resolve 出来的绝对路径，于是清单里躺着
+  // C:\Users\<用户名>\WorkBuddy\<时间戳>\shipcheck —— 这是个公开仓库，
+  // 那条路径既泄漏了本机目录结构，对别人也完全没用（他没有这个目录）。
+  // 相对路径换台机器照样解析得出来；真在别的盘上（relative 会给出 ../..），
+  // 那也仍然可用，只是难看。
+  const relSrc = path.relative(ROOT, src) || '.';
   const man = {
     _说明: 'engine/ 是从源仓库同步来的副本。files = 源的样子，copies = 副本的样子，'
-      + 'forked = 有意与源不同、同步时跳过的文件。判据见 lib/engine-fresh.mjs。',
-    source: src,
+      + 'forked = 有意与源不同、同步时跳过的文件。判据见 lib/engine-fresh.mjs。'
+      + 'source 是相对仓库根的路径，别改成绝对路径（这是公开仓库）。',
+    source: relSrc.split(path.sep).join('/'),
     vendoredAt: new Date().toISOString(),
     fileCount: rels.length,
     files,
@@ -169,6 +178,14 @@ if (checkOnly) {
   if (!old) {
     console.log('engine/ 还没有同步记录（没有 VENDOR.json），无法判断版本。');
     process.exit(1);
+  }
+  if (fresh.state === 'nosource') {
+    // clone 下来的仓库没有源仓库，这里没有"动作"可做，退出码 0。
+    // 但绝不能顺着往下走成 stale 的提示 —— 那会让人以为"该同步了"，
+    // 而他手上没有源可以同步。
+    console.log(`engine/ ${fresh.detail}`);
+    console.log('（源仓库不进公开仓库，所以"与源一致"这件事没法验证 —— 这里不假装验证过。）');
+    process.exit(0);
   }
   if (fresh.state === 'ok') {
     // detail 自己就说全了（文件数 / 基准时间 / 分叉），这里不再拼第二段 ——

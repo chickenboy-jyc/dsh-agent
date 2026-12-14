@@ -17,6 +17,9 @@ Thumbs.db
 
 # 编辑器 / 协作工具的本地状态目录
 .workbuddy/
+# 备份目录（.workbuddy-backup-20261214 这种）。它们是改文件前的副本，
+# 进了 git 就变成"同一份代码的第二份真相"，谁都不知道该信哪一份。
+.workbuddy-backup-*/
 .vscode/
 .idea/
 

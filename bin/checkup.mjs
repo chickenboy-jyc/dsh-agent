@@ -139,6 +139,10 @@ console.log(`规模 ${payload.scale.files} 个文件 / ${(payload.scale.lines / 
 if (payload.baseline) {
   console.log(`基线 压掉 ${payload.baseline.known} 条已知问题，本次只看新增（${payload.baseline.fresh} 条）`);
 }
+// 结论先行，而且这句话里必须带住"我只看了哪几类"。
+// 实测（2026-12-13）：只给灯板计数时，"通过 12 / 不通过 0"被读成"没事"，
+// 而同一份代码里有现成的 SQL 注入 —— 因为那句话没说"注入不在我的视野里"。
+if (payload.conclusion) console.log(`\n结论  ${payload.conclusion}`);
 console.log('');
 
 // 生成基线要在渲染之后、早退之前做一次独立的 scan（不带 baseline），
@@ -172,4 +176,21 @@ for (const r of results) {
 
 console.log(`通过 ${tally.green} / 不通过 ${tally.red} / 没查成 ${tally.gray}`);
 if (tally.gray) console.log('**"没查成"不是通过，它需要人去处理，不计入绿灯。**');
+
+// ── 能力边界：每次都必须印，不管扫到什么 ──────────────────────────────
+//
+// 不印这一段的后果有实测：s6-full（2 个文件、带 test/锁文件/CI）拿到
+// "通过 12 / 不通过 0"，而 server.js 第一段就是 SQL 注入。
+// 人看到 12 盏绿灯，会认为"这个项目没问题"；实际是"这 12 类没问题"。
+// 这两句话差很多，而报告里原来一个字都没提。
+if (payload.coverage) {
+  console.log('');
+  console.log('本工具不检查（这些没查，不是"查过没问题"）：');
+  for (const s of payload.coverage.notChecked) console.log(`  · ${s}`);
+  if (payload.coverage.hits && payload.coverage.hits.length) {
+    console.log('');
+    console.log('注意：扫描到注入形态（不产生红灯，静态证不了会不会被利用，请人工确认）：');
+    for (const h of payload.coverage.hits) console.log(`  · ${h.kind}  ${h.file}`);
+  }
+}
 console.log('');

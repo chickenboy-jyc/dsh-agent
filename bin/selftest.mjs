@@ -1782,6 +1782,51 @@ if (process.platform === 'win32') {
   const { DENSITY_MAX } = await import('../lib/checkup.mjs');
   ok('无界缓存：灯板判据认 high、不认 medium（否则纯字典又变红了）',
     /severity === 'high'/.test(srcOfSafe('lib/checkup.mjs')), 'judge 里没有 high 闸');
+
+  // ── 2026-12-13 修的四个真行为，从 shipcheck 的断言搬过来对齐 ─────────
+  //
+  // 为什么必须搬：engine/ 是副本，规则在这里也跑，但测试只在源仓库那边加。
+  // 结果是同一份代码，一边有 4 条断言盯着、一边一条都没有 —— 而"两套口径"
+  // 这个病这一轮已经吃过好几次了（scan.mjs 一严一松、忽略清单各写一份）。
+  //
+  // 共同点很刺眼：**加这些断言之前，自测全绿的同时这四条在坏**。
+  // 所以每条锁两件事：档位对不对，以及**规则有没有崩** ——
+  // 规则抛错时结果是空数组，只看"有没有 high"的话，崩溃会伪装成"没有高危"。
+  const ucCases = [
+    {
+      name: '无界缓存：写入点在模块顶层不许崩（方法名写错一个字就必崩）',
+      src: ['const CAT_MAP = new Map();', "CAT_MAP.set('114', '小毛刷');",
+        'export function n1(id) { return CAT_MAP.get(id); }'].join('\n'),
+      want: 'medium',
+    },
+    {
+      name: '无界缓存：new Map([[...]]) 要进候选（漏了等于最典型的噪音源看不见）',
+      src: ["const CAT_MAP = new Map([['114', '小毛刷'], ['225', '牙科镊']]);",
+        'export function n2(id) { return CAT_MAP.get(id); }'].join('\n'),
+      want: 'medium',
+    },
+    {
+      name: '无界缓存：方括号纯读不算写入（原来谎报"被写入"并判 high）',
+      src: ['const CAT_MAP = new Map();',
+        'app.post("/n", (req, res) => { const v = CAT_MAP[req.body.id]; res.json({ v }); });'].join('\n'),
+      want: 'medium',
+    },
+    {
+      name: '无界缓存：方括号赋值才算写入（X[k] = v 必须 high）',
+      src: ['const hitsMap = new Map();',
+        'app.post("/h", (req, res) => { hitsMap[req.body.id] = (hitsMap[req.body.id] || 0) + 1; res.json({ ok: 1 }); });'].join('\n'),
+      want: 'high',
+    },
+  ];
+  for (const c of ucCases) {
+    let thrown = null;
+    let got = [];
+    try {
+      got = ruleMod.run('probe.js', c.src);
+    } catch (e) { thrown = e; }
+    ok(c.name, !thrown && got.length >= 1 && got.every(x => x.severity === c.want),
+      thrown ? `抛出 ${thrown.message}` : (got.map(x => x.severity).join(' | ') || '0 条'));
+  }
 }
 function srcOfSafe(p) {
   try { return fs.readFileSync(path.join(import.meta.dirname, '..', p), 'utf8'); } catch { return ''; }
