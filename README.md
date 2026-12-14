@@ -1,5 +1,8 @@
 # dsh-agent
 
+[![ci](https://github.com/chickenboy-jyc/dsh-agent/actions/workflows/ci.yml/badge.svg)](https://github.com/chickenboy-jyc/dsh-agent/actions/workflows/ci.yml)
+[![release](https://img.shields.io/github/v/release/chickenboy-jyc/dsh-agent?label=%E4%BE%BF%E6%90%BA%E7%89%88)](https://github.com/chickenboy-jyc/dsh-agent/releases/latest)
+
 用 DeepSeek Harness 做底座的工程化体检 agent。给代码做"上线前体检"，回答一个问题：**这东西能不能上。**
 
 **主干编排固定死。模型只负责三件事：拆任务域、目录外域的策略、解释结论。目录命中的域一律不调模型。中间全是确定性的。**
