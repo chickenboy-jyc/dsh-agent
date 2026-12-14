@@ -132,6 +132,10 @@ async function runBoard(target) {
     // 灯板失败必须显式说出来。悄悄留 12 个骨架，看起来像"还在跑"。
     $('#lights').innerHTML = '';
     $('#boardMeta').textContent = '没跑成';
+    // 上一次的结论条和能力边界必须一起清掉 —— 留着就是拿上一次的结论
+    // 给这一次的失败背书，比空着更坏。
+    $('#conclusion').hidden = true;
+    $('#scope').hidden = true;
     const box = el('div', 'board-idle');
     box.appendChild(el('p', '', `灯板没跑起来：${e.message}`));
     box.appendChild(el('p', 'sub', '这一屏不能当作"没有问题"。'));
@@ -177,6 +181,7 @@ function renderBoard(p) {
   const kl = (p.scale.lines / 1000).toFixed(1);
   $('#boardMeta').textContent = `${p.scale.files} 个文件 / ${kl} 千行 · ${p.results.length} 项判据`;
   $('#boardFoot').hidden = false;
+  renderConclusion(p);
 
   for (const r of p.results) {
     const card = el('button', 'light');
@@ -200,6 +205,46 @@ function renderBoard(p) {
     });
 
     box.appendChild(card);
+  }
+}
+
+// 结论条 + 能力边界。
+//
+// 这两块补的是同一个洞：上一版页面只有 12 盏灯和三个计数，
+// 于是"通过 12 / 不通过 0"被读成"这个项目没问题" —— 而实测里
+// 2 个文件的样本拿到 12 盏绿灯，代码里就有一条现成的 SQL 注入。
+// 灯没撒荒，是页面**没说它能看多远**。
+function renderConclusion(p) {
+  const c = $('#conclusion');
+  if (p && p.conclusion) {
+    c.hidden = false;
+    c.textContent = p.conclusion;
+    const hits = (p.coverage && p.coverage.hits) || [];
+    c.dataset.tone = p.tally.red ? 'bad'
+      : (p.tally.gray || hits.length) ? 'warn' : 'ok';
+  } else {
+    c.hidden = true;
+  }
+
+  const s = $('#scope');
+  const cov = p && p.coverage;
+  if (!cov || !Array.isArray(cov.notChecked)) { s.hidden = true; return; }
+  s.hidden = false;
+
+  const ul = $('#scopeList');
+  ul.innerHTML = '';
+  for (const t of cov.notChecked) ul.appendChild(el('li', '', t));
+
+  const hits = cov.hits || [];
+  const box = $('#scopeHits');
+  if (hits.length) {
+    const kinds = [...new Set(hits.map(h => h.kind))].join(' / ');
+    const files = [...new Set(hits.map(h => h.file))].slice(0, 6).join('、');
+    box.hidden = false;
+    box.textContent = `另外扫描到 ${kinds} 形态（${hits.length} 处，${files}）——`
+      + '静态证不了会不会被利用，请人工确认。它不产生红灯，所以别因为这里没红就跳过。';
+  } else {
+    box.hidden = true;
   }
 }
 

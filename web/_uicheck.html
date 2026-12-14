@@ -66,8 +66,9 @@ async function runProbe() {
   // 少一个"默认就动手"的入口，就少一类半夜自己花钱的事故。
   if (qs.get('run') !== '1') {
     document.getElementById('out').textContent =
-      '未自动运行。要跑请访问 _uicheck.html?run=1&mode=mock|real\n'
-      + '（正常情况用 node bin/uicheck.mjs，它会自己带上参数）';
+      '未自动运行。这页已经不在静态目录里了 —— 它一带上 ?run=1 就会发起真实模型调用，\n'
+      + '放在静态目录里，任何网页都能用 iframe 把你机器上的这个页面拉起来烧钱。\n'
+      + '所以现在要走带令牌的接口：node bin/uicheck.mjs（它自己会读 logs/.dev-token）';
     document.title = 'uicheck-done';
     return;
   }
@@ -126,10 +127,18 @@ async function runProbe() {
     log('剧本', `${sel.value}（${wantScript ? '指定' : '默认'}）`);
     log('剧本会被用上', !sel.disabled ? '是' : '否（真实模式不读剧本）');
 
-    // 3. 填路径
-    const TARGET = qs.get('target') || 'C:/Users/kjhmm260330/AppData/Local/Temp/ai-guide.js';
+    // 3. 填路径。
+    //
+    // 默认值不能写死某台机器的绝对路径：写在公开仓库里既是隐私泄漏，
+    // 换台机器又必然失败 —— 而失败的样子是"点了开始没反应"，
+    // 看起来像产品坏了，其实是测量脚本在找一条不存在的文件。
+    // 所以这里只认参数；没传就直接报错，让调用方把路径给出来。
+    const TARGET = qs.get('target');
+    if (!TARGET) {
+      throw new Error('没给 ?target=。uicheck.mjs 会用 --target 传，别手写死路径。');
+    }
     d.querySelector('#target').value = TARGET;
-    log('target 填入', TARGET.slice(-28));
+    log('target 填入', TARGET.length > 28 ? '…' + TARGET.slice(-28) : TARGET);
 
     // 4. 点开始
     mark('点开始');

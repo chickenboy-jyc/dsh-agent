@@ -217,8 +217,30 @@ function json(res, code, obj) {
 // 不然只能黑盒打请求，测的是"跑起来什么样"，不是"分支对不对"。
 // 用三条：① Origin 必须存在且是本机同端口 ② Host 必须是本机名 ③ Content-Type 必须 json。
 
+// 开发专用页面的令牌。每次启动换一个，写在 logs/.dev-token（logs/ 已在 .gitignore 里）。
+//
+// 为什么需要这个：web/_uicheck.html 是自检页，一加载、参数带 ?run=1 就会
+// **在真实机器上发起一次真实模型调用**。它在本机访问没问题，问题是——
+// 任何网页都能用 <iframe src="http://127.0.0.1:7788/_uicheck.html?run=1&mode=real">
+// 把它拉起来。不需要 CORS、不需要用户点任何东西，用户只要在看别的网页就行。
+// 那是别人在花你的钱，而你根本不知道发生了什么。
+//
+// 光靠"只监听 127.0.0.1"防不住这件事：127.0.0.1 的请求照样来自浏览器的任意页面。
+// 静态目录一律不发布 _ 开头的文件，这页改走带令牌的接口。
+const DEV_TOKEN_FILE = path.join(LOGDIR, '.dev-token');
+const DEV_TOKEN = (() => {
+  const t = crypto.randomBytes(16).toString('hex');
+  try {
+    fs.mkdirSync(LOGDIR, { recursive: true });
+    fs.writeFileSync(DEV_TOKEN_FILE, t + '\n', { mode: 0o600 });
+  } catch { /* 写不了也不该让服务起不来，uicheck 会报"读不到令牌" */ }
+  return t;
+})();
+
 function serveStatic(req, res, urlPath) {
   const rel = urlPath === '/' ? 'index.html' : urlPath.slice(1);
+  // 以 _ 开头的文件不发布。见上面 DEV_TOKEN 那段。
+  if (/^_/.test(rel)) return json(res, 404, { error: 'not found' });
   // 防目录穿越
   const file = within(WEB, rel);
   if (!file) return json(res, 403, { error: 'forbidden' });
@@ -545,6 +567,26 @@ const server = http.createServer(async (req, res) => {
       return json(res, 200, { build: BUILD_ID, pid: process.pid, root: ROOT });
     }
     if (req.method === 'GET' && url.pathname === '/api/fs') return handleFs(req, res, url);
+    // 开发专用页面：只有拿着本次启动的令牌才给。
+    // uicheck.mjs 从 logs/.dev-token 读，别的网页读不到（跨源读文件不现实，
+    // 而且令牌每次启动都换）。
+    if (req.method === 'GET' && url.pathname === '/api/dev/uicheck') {
+      const t = url.searchParams.get('t') || '';
+      let ok = false;
+      try {
+        const a = Buffer.from(t), b = Buffer.from(DEV_TOKEN);
+        ok = a.length === b.length && crypto.timingSafeEqual(a, b);
+      } catch { ok = false; }
+      if (!ok) {
+        logLine('warn', '有人拿着错误的令牌要开发页', { from: req.headers.origin || req.headers.referer || null });
+        return json(res, 403, { error: '需要本次启动的开发令牌', where: 'logs/.dev-token' });
+      }
+      const f = path.join(WEB, '_uicheck.html');
+      if (!fs.existsSync(f)) return json(res, 404, { error: 'not found' });
+      res.writeHead(200, { 'content-type': 'text/html; charset=utf-8', 'cache-control': 'no-store', [MARKER]: MARKER_VALUE });
+      if (req.method === 'HEAD') return res.end();
+      return fs.createReadStream(f).pipe(res);
+    }
     if (req.method === 'POST' && url.pathname === '/api/checkup') return await handleCheckup(req, res);
     if (req.method === 'GET' && url.pathname === '/api/replay') return handleReplay(req, res, url);
     if (req.method === 'GET' && url.pathname === '/api/trace') return handleTrace(req, res, url);

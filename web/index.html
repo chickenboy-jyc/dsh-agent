@@ -69,6 +69,12 @@
       </div>
     </div>
 
+    <!-- 结论条：一句话说清"这次到底看了什么"。
+         放在灯板**上方**而不是底部 —— "通过 12 / 不通过 0"最容易被读成"没事"，
+         而那句话必须立刻被它下一行的限定语修正。实际踩过：
+         2 个文件的样本拿到 12 盏绿灯，里面有现成的 SQL 注入。 -->
+    <div class="conclusion" id="conclusion" hidden></div>
+
     <div class="board-idle" id="boardIdle">
       <div class="idle-lights" aria-hidden="true">
         <i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i>
@@ -78,6 +84,15 @@
     </div>
 
     <div class="lights" id="lights" hidden></div>
+
+    <!-- 能力边界：这个工具**不查**什么。每次都给，不折叠 ——
+         折叠就等于没写，而"没写"正是它上一版最大的毛病：
+         灯板全绿，代码里一条现成的 SQL 注入，报告里一个字都没提。 -->
+    <div class="scope" id="scope" hidden>
+      <p class="scope-h">本工具不检查（这些没查，不是「查过没问题」）</p>
+      <ul id="scopeList"></ul>
+      <div class="scope-hits" id="scopeHits" hidden></div>
+    </div>
 
     <div class="board-foot" id="boardFoot" hidden>
       <span>「没查成」不是通过 —— 它需要人去处理，不计入绿灯。</span>

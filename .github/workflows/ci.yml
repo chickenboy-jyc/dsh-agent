@@ -1,0 +1,71 @@
+# 每次 push / PR 都把自测跑一遍。
+#
+# 为什么这不算"锦上添花"：
+# 这个工具的卖点是"每条规矩都真的在跑"，而证明这件事的只有 bin/selftest.mjs。
+# 没有 CI 的话，那句"300 余条断言全通过"只是在我这台机器上某一天成立 ——
+# 换个 Node 版本，没人知道还成不成立。
+# 一个专门抓"看起来能跑"的工具，自己的验证不能只靠"看起来能跑"。
+#
+# 不装依赖：这个仓库没有运行时依赖（见 package.json），npm test 直接起跑。
+# 这也是有意为之 —— 少一层 npm install，CI 就少一个能烂掉的地方。
+#
+# ── 为什么只有 windows-latest ─────────────────────────────────────────
+# 试过加 ubuntu，但自测里有一批断言是**按 Windows 路径语义**写的，在 POSIX 上必然红：
+#   · within(BASE, '..\\runs-probe') —— POSIX 里 `..\runs-probe` 是一个普通文件名，
+#     不是"穿到上一级"，断言"必须被拦"在 Linux 上根本不成立
+#   · 还有一批读 .cmd shim 的断言（解释器是 cmd，POSIX 没有）
+# 把这些改成"平台无关"，等于把断言改软 —— 那比不跑更糟。
+# 所以先只跑 Windows：绿灯是可信的，范围是窄的。
+# 要让 Linux 也进来，得先把那几十条拆成"平台无关"+"win32 专属"两组，那是一件单独的事。
+#
+# 这台机器本体也是 Windows 工具（DeepSeek Harness 是 Windows Electron 应用，
+# 启动方式是 启动.bat），Windows 是最要紧的那条腿。
+
+name: ci
+
+on:
+  push:
+    branches: [master, main]
+  pull_request:
+  workflow_dispatch:
+
+jobs:
+  selftest:
+    name: selftest (node ${{ matrix.node }})
+    runs-on: windows-latest
+    strategy:
+      fail-fast: false
+      matrix:
+        # 主流程声明支持 Node >= 20；bin/uicheck.mjs 单独要求 22。
+        # 两个都跑，是为了让 engines 那句话有证据。
+        node: [20, 22]
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: ${{ matrix.node }}
+
+      - name: 自测
+        run: node bin/selftest.mjs
+
+      # engine/ 是从另一个仓库同步来的副本。clone 下来时那个源仓库并不存在，
+      # 这件事必须被判成 nosource（"没比对过"），而不是 ok（"与源一致"）。
+      # 干净副本上曾经真的打印过"副本与源一致：11 个文件" —— 而它连源都没看见。
+      - name: engine 新鲜度（源不在本机时必须说 nosource，不能假装比对过）
+        shell: bash
+        run: |
+          out=$(node bin/vendor-engine.mjs --check) || exit 1
+          echo "$out"
+          case "$out" in
+            *"没做过"*|*"与源一致"*) ;;
+            *) echo "::error::vendor-engine --check 既没说『与源一致』也没说『没做过比对』，状态不明"; exit 1 ;;
+          esac
+
+      # 不带 harness 也能跑：--mock 走固定剧本，验的是编排/校验/回放，不是模型。
+      # 不只看退出码，还要看"判定"这一行真的打出来了 —— 退出 0 不代表有结论。
+      - name: 预演一次（mock，不调模型）
+        shell: bash
+        run: |
+          node bin/agent.mjs fixtures/known-bugs.mjs --mock | tee mock.log
+          grep -q "判定" mock.log || { echo "::error::预演没有产出判定"; exit 1; }

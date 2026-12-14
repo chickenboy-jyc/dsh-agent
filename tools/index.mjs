@@ -38,11 +38,26 @@ async function engine() {
 async function scan(...args) { return (await engine()).scan(...args); }
 async function loadRules(...args) { return (await engine()).loadRules(...args); }
 
+// 抛错必须带 code。
+//
+// 实测踩到：`path 不存在` 抛的是裸 Error（没有 code），而 guards.mjs 里那张
+// ARG_LIKE 表已经写着 PATH_NOT_FOUND —— 表写得再全，抛的人不填字段就等于没写。
+// 结果这条落到 TOOL_ERROR → 归类"工具坏" → 重试一次（参数一样，必然还错）→
+// 报告写"工具执行报错"，还多出一条"这个域没查到"的缺口。
+// 一个我自己造出来的假缺口。参数错就是参数错，得让下游一眼认出来。
+function argError(msg, code) {
+  const e = new Error(msg);
+  e.code = code;
+  return e;
+}
+
 function ensureFile(p) {
-  if (!fs.existsSync(p)) throw new Error(`路径不存在：${p}`);
+  if (!fs.existsSync(p)) throw argError(`路径不存在：${p}`, 'PATH_NOT_FOUND');
   const st = fs.statSync(p);
-  if (!st.isFile() && !st.isDirectory()) throw new Error(`不是文件也不是目录：${p}`);
-  if (st.isFile() && st.size > 20 * 1024 * 1024) throw new Error(`文件过大（${Math.round(st.size / 1048576)}MB）：${p}`);
+  if (!st.isFile() && !st.isDirectory()) throw argError(`不是文件也不是目录：${p}`, 'INVALID_ARG');
+  if (st.isFile() && st.size > 20 * 1024 * 1024) {
+    throw argError(`文件过大（${Math.round(st.size / 1048576)}MB）：${p}`, 'INVALID_ARG');
+  }
   return p;
 }
 
@@ -54,11 +69,9 @@ function ensureIsFile(p) {
   ensureFile(p);
   const st = fs.statSync(p);
   if (!st.isFile()) {
-    const e = new Error(`这里要的是单个文件，不是目录：${p}`);
     // 带上 code，出参校验才认得出这是"参数错"而不是"工具坏"。
     // 少了这一行，报告会告诉你"工具执行报错"，于是你去修一个没坏的工具。
-    e.code = 'NOT_A_FILE';
-    throw e;
+    throw argError(`这里要的是单个文件，不是目录：${p}`, 'NOT_A_FILE');
   }
   return p;
 }
