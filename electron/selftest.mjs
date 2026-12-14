@@ -123,9 +123,42 @@ if (board && board.tally) {
   ok('不是整排灰（至少判成了几项）',
     (board.results || []).filter(r => r.state !== 'gray').length >= 6,
     JSON.stringify(board.tally));
+
+  // ── 唯一允许的红：故意埋 bug 的样本 ─────────────────────────────
+  //
+  // 2026-12-14：fixtures/known-bugs.mjs 之前不进包，于是包里那个
+  // `bin/selftest.mjs` 跑到召回率一组直接 ENOENT 崩栈 —— 交付出去的自测
+  // 跑不完。补进包之后，扫安装目录就会看到一盏 type_crash 的红，
+  // 因为那文件里确实埋着 `if (isSale7.test(...))`（布尔没有 .test，必崩）。
+  // 换句话说：**这盏红是对的，工具没坏。**
+  //
+  // 但"对的红的"和"坏掉的红的"在屏幕上长得一模一样，而这里紧接着
+  // 又要打"打包自检全通过"—— 一个自检一边说通过、一边显示不通过 1，
+  // 这种自相矛盾比红灯本身更糟。
+  //
+  // 所以把它钉成断言，而不是当成噪音忽略：
+  //   · 红可以存在，但**只能是 type_crash**，且必须来自 fixtures/known-bugs.mjs
+  //   · 换成别的判据红了 → 立刻失败（说明真出问题了）
+  //   · 那盏红消失了 → 也失败（说明夹具没进包，自测又会崩回 ENOENT）
+  // 这样这盏红从"需要人脑解释的噪音"变成"能自证的回归锁"。
+  const reds = (board.results || []).filter(r => r.state === 'red');
+  const redIds = reds.map(r => r.id).sort().join(',');
+  // 用 `rel`（相对目标的路径）而不是 `file`（绝对路径）：
+  // 绝对路径里含用户名和安装位置，断言绑在上面换个目录就假失败。
+  const redFromSample = reds.every(r => (r.evidence || []).every(e =>
+    e && (e.rel === 'fixtures/known-bugs.mjs' || String(e.file || '').endsWith('fixtures/known-bugs.mjs'))));
+  ok('唯一允许的红是"样本里故意埋的 type_crash"，且来自 fixtures/known-bugs.mjs',
+    redIds === 'type_crash' && redFromSample,
+    reds.length === 0
+      ? '一盏红都没有 —— 夹具可能没进包，那样 bin/selftest.mjs 会 ENOENT 崩栈'
+      : `红=${redIds}${redFromSample ? '' : '（但证据里没有 known-bugs.mjs，红来自别处）'}`);
+
   console.log('');
   console.log(`  灯板结果：通过 ${board.tally.green} / 不通过 ${board.tally.red} / 没查成 ${board.tally.gray}`);
   console.log(`  规模：${board.scale.files} 个文件 / ${(board.scale.lines / 1000).toFixed(1)} 千行`);
+  if (reds.length) {
+    console.log('  那盏红是 fixtures/known-bugs.mjs 里故意埋的 bug（布尔当正则用），不是打包坏了。');
+  }
 }
 
 console.log('');

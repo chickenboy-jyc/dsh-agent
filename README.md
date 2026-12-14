@@ -13,7 +13,7 @@
 node bin/checkup.mjs  <你的项目目录> --html checkup.html    # 3 秒，12 盏灯，不要 key
 node bin/server.mjs --open                                  # 浏览器界面
 node bin/agent.mjs    <你的项目目录>                        # 完整五阶段链路（要 key）
-node bin/selftest.mjs                                       # 300 余条断言，验这套东西自己没坏
+node bin/selftest.mjs                                       # 334 条断言，验这套东西自己没坏
 ```
 
 **要 Node ≥ 20.11。** 不是"20 就够"：代码里有 26 处 `import.meta.dirname`，那是 20.11 才有的，写在 20.0 上会以 `undefined` 的形式炸在很靠里的位置。
@@ -84,9 +84,9 @@ node bin/selftest.mjs                                       # 300 余条断言�
 
 | 层 | 数量 | 跑法 | 现状 |
 |---|---|---|---|
-| 逻辑断言 | **300 条** | `node bin/selftest.mjs` | 300 PASS / 0 FAIL |
+| 逻辑断言 | **334 条** | `node bin/selftest.mjs` | 334 PASS / 0 FAIL |
 | **真实形态断言** | 31 条（在 163 里） | 同上 | 取自真实项目，不是我编的片段 |
-| 召回率考题 | 9 应命中 + 7 不该报 | 同上（在 300 条里面） | 全中、0 误报 |
+| 召回率考题 | 9 应命中 + 7 不该报 | 同上（在 334 条里面） | 全中、0 误报 |
 | 页面渲染自检 | 52 步真浏览器 | `node bin/uicheck.mjs` | 0 脏文本 / 0 空步骤 / 0 横向溢出 / 0 重叠 / 0 JS 报错 |
 | 故障注入 | 4 类同时注入 | `--mock --script mock-faults.json` | 4 类各自归到不同病因 |
 | 变异测试 | **22 处** | 手动拆掉判据/闸门 | 22 处全部被对应断言咬住 |
@@ -272,6 +272,29 @@ node bin/agent.mjs <路径> --fix-plan              # 体检 + 生成方案（�
 node electron/build-exe.mjs                       # 打便携版 exe（不用装 Node）
 ```
 
+**打完别只看"打包成功"，要拿包里那份自测**（源码改过就会落后）：
+
+```bash
+cd dist/工程化体检-win32-x64
+ELECTRON_RUN_AS_NODE=1 ./工程化体检.exe resources/app/electron/selftest.mjs   # → 打包自检全通过
+```
+
+两个数字容易看错，先说清：
+
+| 在哪跑 | 条数 | 为什么不一样 |
+|---|---|---|
+| 仓库里 `node bin/selftest.mjs` | **334** | 本机装了 oxlint |
+| 包里 `resources/app/bin/selftest.mjs` | **331** | 便携版没有 node_modules，oxlint 那 3 条整组不执行 |
+
+少的那 3 条属"外部检查器"一组：装得起来就验它的输出结构，装不起来就验它**说的是"没跑成"而不是"0 条"**——
+后者另有断言盯着，所以整组不执行不违规。汇总行现在会印条数，就是为了让"少跑了 3 条"留在屏幕上，
+而不是两句话都写成"全通过"。
+
+另外：**扫安装目录会看到 1 盏红灯**（`type_crash`），来自 `fixtures/known-bugs.mjs` 里故意埋的
+`if (isSale7.test(...))`——布尔没有 `.test`，运行必抛。那盏红是对的，不是打包坏了；
+包里那份自检已经把它钉成断言（"唯一允许的红必须是这一盏、且必须来自这个文件"），换成别的红就失败。
+
+
 **修复方案（给下一个 agent 的交接卡）**：`--fix-plan-only` 把引擎直扫的可信 findings 交给
 harness，换回一份 `fix-plan.json`。每条含 `file/line/evidence/before/after/confidence/verify`——
 定位、原文、验证命令由工具写死，模型只填 `after`（具体改法）；`before` 必须逐字等于原文，
@@ -371,6 +394,6 @@ docs/                 长文：改了什么 / 十条硬约束 / 它能测出什�
 AUDIT.md              对照业界四坐标 + 自我审计（漂移 9 条 / 幻觉 6 条 / 缺什么）
 ```
 
-**三个"验自己"的入口别混用**：`selftest.mjs`（逻辑层 300 条断言）、`uicheck.mjs`（**断言**：真浏览器量渲染结果，判红绿）、`shots.mjs`（**素材**：只截图不判定，失败不构成验收）。
+**三个"验自己"的入口别混用**：`selftest.mjs`（逻辑层 334 条断言）、`uicheck.mjs`（**断言**：真浏览器量渲染结果，判红绿）、`shots.mjs`（**素材**：只截图不判定，失败不构成验收）。
 
 **数字都能重算**：`node bin/stats.mjs` —— README 里每一个 token 与拆域分布的数字都出自它。

@@ -94,18 +94,41 @@ fs.mkdirSync(APP, { recursive: true });
 //   进包：bin / lib / tools / engine / web / electron —— 服务、判据、页面、主进程
 //   不进包：fixtures
 //
-// ── fixtures 为什么只挑两个文件 ──────────────────────────────────
+// ── fixtures 为什么挑这三个文件 ──────────────────────────────────
 //
 // 这个目录里混了两种东西：
 //   mock-script.json / mock-faults.json  ← 五阶段链路跑的是这两个"剧本"，
 //                                           服务端 readFileSync 读它们，缺了就是 500
-//   known-bugs.mjs                        ← **故意有 bug** 的样本，只给自测当靶子
+//   known-bugs.mjs                        ← **故意有 bug** 的样本，给自测当靶子
 //
-// 整目录搬进去的后果实测过：打包产物拿自己当目标跑灯板，那三个"故意埋的
-// 问题"会被判红 —— 于是交付出来的第一屏是 5 红，看着像工具自己做砸了。
-// 更糟的是它不可解释：用户不知道那红是夹具的红，只会以为代码有问题。
+// ── known-bugs.mjs 为什么原先不打包，以及为什么改主意 ─────────────
+//
+// 原先的理由是：整目录搬进去，产物拿自己当目标跑灯板，那三个"故意埋的
+// 问题"会被判红，看着像工具自己做砸了。
+//
+// 2026-12-14 实测把这个理由推翻了，代价比它防的那点事大得多：
+//   包里没有 known-bugs.mjs 时，`resources/app/bin/selftest.mjs`
+//   跑到第 164 条（共 334）直接 ENOENT 崩栈 —— 因为召回率那一组要读它当答案。
+//   也就是说**交付出去的包没有可用的自测**：用户或下游 agent 一跑，
+//   看到的是 Node 堆栈，只会判断"这个工具坏了"。
+//   另外 4 条路径注入断言也会连带失败（拿不存在的文件当靶子，
+//   isFile() 判否 → 退回目录拼接 → 又出现双层路径），于是那 4 条红
+//   看起来像路径解析又坏了，实际是文件不在。
+//
+// 而被防的那个场景需要用户**主动把安装目录当目标**才会发生：
+// 首屏目标框是空的（web/app.js 只从 localStorage 恢复上次的值），
+// 不会自动扫自己。真去扫了，那几盏红也是真的（样本里确实埋了 bug），
+// 只是需要解释 —— 这比"自测崩栈"好解释得多。
+//
+// 结论：宁可让用户在主动扫自己时装到 1 盏"可解释的红"
+// （实测就是 type_crash 这一盏，来自那行 `isSale7.test(...)`），
+// 也不能让自测在包里崩掉。前者是信息，后者是事故。
 const COPY = ['bin', 'lib', 'tools', 'engine', 'web', 'electron', 'README.md', 'LICENSE'];
-const COPY_FILE = ['fixtures/mock-script.json', 'fixtures/mock-faults.json'];
+const COPY_FILE = [
+  'fixtures/mock-script.json', 'fixtures/mock-faults.json',
+  // 自测的靶子，见上面那段。13.5KB，不打包等于交付一个跑不完的自测。
+  'fixtures/known-bugs.mjs',
+];
 const SKIP_DIR = new Set(['node_modules', '.git', 'runs', 'logs', 'out', 'dist']);
 
 function copyTree(src, dst) {

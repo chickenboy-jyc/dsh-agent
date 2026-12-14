@@ -20,9 +20,10 @@ const ENGINE_ROOT = process.env.SHIPCHECK_ROOT
   : path.join(import.meta.dirname, '..', 'engine');
 
 let fail = 0;
+let pass = 0;
 const ok = (name, cond, detail = '') => {
   console.log(`${cond ? 'PASS' : 'FAIL'}  ${name}${cond ? '' : '  — ' + detail}`);
-  if (!cond) fail++;
+  if (cond) pass++; else fail++;
 };
 
 // ---------- 入参强校验 ----------
@@ -2385,5 +2386,14 @@ function srcOfSafe(p) {
 }
 
 console.log('');
-console.log(fail === 0 ? '自测全通过' : `自测失败 ${fail} 条`);
+// 为什么汇总要带条数：
+// 这套自测里有几条是**跟着环境走**的 —— 比如"外部检查器"那 3 条，机器上装了
+// oxlint 才执行，没装就整组跳过（那一组另有一条专门断言"没跑成必须说没跑成"，
+// 所以跳过本身不违规）。问题在于汇总行原来只写"自测全通过"，
+// 于是 334 条全过和 331 条全过在屏幕上长得一模一样。
+// 2026-12-14 就是这么发现的：打包产物里少跑 3 条，而结论照样是"全通过"。
+// 印出条数不解决问题，但让"少跑了"这件事在屏幕上留下痕迹。
+console.log(fail === 0
+  ? `自测全通过（${pass} 条）`
+  : `自测失败 ${fail} 条（通过 ${pass} 条）`);
 process.exit(fail ? 1 : 0);
