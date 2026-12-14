@@ -2279,6 +2279,75 @@ function srcOfSafe(p) {
   // 而两套口径的下场这一轮见过两次（正则一严一松、忽略清单两份）。
   ok('同步脚本：判据复用 lib/engine-fresh.mjs，不自己再写一套',
     /engineFreshness\(ROOT\)/.test(vsrc) && !/function\s+engineFreshness/.test(vsrc));
+
+  // ⑥ CLI 层：没有源的时候 --check 必须能跑完。
+  //
+  // 2026-12-14：CI 三次全红，全死在这一步。上面 ①–⑦ 都是**函数级**断言，
+  // 直接调 engineFreshness(rootDir) —— 它当然会返回 nosource，所以一直绿。
+  // 但真正的入口 bin/vendor-engine.mjs 在解析 --check **之前**就
+  // `if (!src) { console.error(...); process.exit(2); }`，于是"源不在本机"
+  // 这个分支从 CLI 走一次都没被走到过。
+  //
+  // 这正是"数据层能处理、入口层不让它到那一步"：自测全绿、CI 全红，
+  // 而且**本机永远复现不了**（本机有 ../shipcheck 兄弟目录，走的是另一条分支）。
+  // 所以这条必须起子进程，而且必须在一个真的没有源的目录里跑。
+  {
+    // 目录要多套一层：proj 的父目录里不许有叫 shipcheck 的东西，
+    // 否则 resolveSource 的第二候选（ROOT/../shipcheck）会兜住，又测不到 null。
+    const base = fs.mkdtempSync(path.join(os.tmpdir(), 'wb-cli-nosrc-'));
+    const proj = path.join(base, 'dsh-agent');
+    // 不用 fs.cpSync：2026-12-14 实测，在**便携版**里跑这一步会静默退出 127
+    // （包路径含中文「工程化体检」，cpSync 递归复制直接死，一行输出都没有，
+    //  连 catch 都进不去；同样的源换成英文路径就正常，单文件 copyFileSync
+    //  在中文路径下也正常）。手写递归复制同样的目录，同一个位置，正常。
+    // 自测跑不完比自测少一条严重得多，所以这里不用有问题的 API。
+    const copyDir = (s, d) => {
+      fs.mkdirSync(d, { recursive: true });
+      for (const name of fs.readdirSync(s)) {
+        const sp = path.join(s, name), dp = path.join(d, name);
+        if (fs.statSync(sp).isDirectory()) copyDir(sp, dp);
+        else fs.copyFileSync(sp, dp);
+      }
+    };
+    for (const d of ['bin', 'lib', 'engine']) {
+      copyDir(path.join(import.meta.dirname, '..', d), path.join(proj, d));
+    }
+    const env = { ...process.env };
+    delete env.SHIPCHECK_ROOT;
+    const runCli = (args) => {
+      let out = '', code = 0;
+      try {
+        out = execFileSync(process.execPath, [path.join(proj, 'bin', 'vendor-engine.mjs'), ...args],
+          { encoding: 'utf8', env, stdio: ['ignore', 'pipe', 'pipe'] });
+      } catch (e) {
+        code = typeof e.status === 'number' ? e.status : -1;
+        out = String(e.stdout || '') + String(e.stderr || '');
+      }
+      return { out, code };
+    };
+
+    const chk = runCli(['--check']);
+    // 判据盯"有没有**宣称**一致"，不是"有没有出现这四个字"。
+    // 第一版写的是 !/与源一致/，结果 nosource 那句「所以"与源一致"这件事
+    // 没法验证」自己撞了枪口 —— 它是在解释为什么不能说一致，却被当成违规。
+    // 这和 --accept 那条（原先锁 copies: curCopies 字面量）是同一个坑：
+    // 断言锁字面量，就会在我改进文案时误报，而不是在行为变坏时报警。
+    // 这里锁 ok 状态的原文案「副本与源一致」，它是宣称，nosource 不会说这句。
+    ok('CLI 新鲜度：没有源时 --check 必须 exit 0 且不宣称"副本与源一致"（CI 就死在这里）',
+      chk.code === 0 && /没做过/.test(chk.out) && !/副本与源一致/.test(chk.out),
+      `exit=${chk.code} — ${chk.out.replace(/\s+/g, ' ').slice(0, 170)}`);
+
+    // 同一份没有源的项目里，--accept 必须被拦住：它会写清单，
+    // 而源不存在时 srcHashes 是 {}，写下去等于把基准清空 —— 之后所有旧问题
+    // 都变"新增"，红灯一片，还没人看得出原因。
+    const acc = runCli(['--accept']);
+    const manAfter = JSON.parse(fs.readFileSync(path.join(proj, 'engine', 'VENDOR.json'), 'utf8'));
+    ok('CLI 新鲜度：没有源时 --accept 被拦住，且清单没被清空',
+      acc.code !== 0 && Object.keys(manAfter.files || {}).length > 0,
+      `exit=${acc.code} files=${Object.keys(manAfter.files || {}).length}`);
+
+    fs.rmSync(base, { recursive: true, force: true });
+  }
 }
 
 // ---------- 修复方案（fix-plan）：给下游 agent 的交接卡 ----------
