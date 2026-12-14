@@ -15,6 +15,11 @@ node_modules/
 Thumbs.db
 *.log
 
+# 编辑器 / 协作工具的本地状态目录
+.workbuddy/
+.vscode/
+.idea/
+
 # 本机凭证
 .dsh/
 *.credentials.yaml
@@ -28,3 +33,11 @@ checkup-report.html
 # 打包产物：258MB，其中 99.8% 是 Electron 运行时，入库没有任何意义。
 # 要出包就 node electron/build-exe.mjs（会自动从本机 Electron 缓存拼装）。
 dist/
+
+# 临时文件。加这一条是因为 2026-12-14 真的在仓库根目录留下过一个
+# tmp-known-bugs-patched.mjs —— 那是**打过补丁的埋雷样本副本**。
+# 危害很具体：有人拿它跑召回测试，会得出"扫描器全漏了"的结论，
+# 而真相是他用了被改过的靶子。临时文件不该出现在源码树里，
+# 但既然会有人手滑，就让它至少别被 git 收走。
+tmp-*
+*.tmp

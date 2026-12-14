@@ -309,6 +309,51 @@ if (e2e.ok) {
       h.ok === true && h.args.path === realDir, JSON.stringify(h));
   }
 
+  // target 是单个文件时，路径解析不能再拼一层。
+  // 实测（真实模式跑出来的）：target = fixtures\known-bugs.mjs，模型按项目结构回填
+  // "fixtures\known-bugs.mjs"，原来的 path.resolve(target, args.path) 拼成
+  // ...\known-bugs.mjs\fixtures\known-bugs.mjs —— 一个必然不存在的路径。
+  // 工具报"路径不存在"，守卫归成 TOOL_ERROR（工具坏）→ 重试一次（参数一样，必然还错）→
+  // 报告里凭空多一条"change_impact 没查到"的缺口。
+  {
+    const repo = path.join(import.meta.dirname, '..');
+    const realFile = path.join(repo, 'fixtures', 'known-bugs.mjs');
+
+    const f1 = resolveToolPath(impTool,
+      { path: path.join('fixtures', 'known-bugs.mjs'), lines: [1] }, realFile);
+    ok('路径注入：target 是文件 + 模型给相对路径指回它自己 → 解析成那个文件（不再拼一层）',
+      f1.ok === true && f1.args.path === realFile && /目标文件本身/.test(f1.note || ''), JSON.stringify(f1));
+
+    const f2 = resolveToolPath(impTool, { path: path.basename(realFile), lines: [1] }, realFile);
+    ok('路径注入：target 是文件 + 只给了文件名 → 也认（同一目录下唯一）',
+      f2.ok === true && f2.args.path === realFile, JSON.stringify(f2));
+
+    const f3 = resolveToolPath(impTool,
+      { path: path.join('lib', 'checkup.mjs'), lines: [1] }, realFile);
+    // 实测两次真实运行都是这个形状：目标是单个文件，模型按整个仓库的视角回填别的文件。
+    // 合法路径集合只有 {target}，所以收回来并留痕 —— 照它给的查会得到一份
+    // "目标之外的某个文件"的结论，那比不查更糟。
+    ok('路径注入：target 是文件 + 模型指了别的文件 → 收回到目标文件，并写明收回了什么',
+      f3.ok === true && f3.args.path === realFile && /收回到目标文件/.test(f3.note || ''), JSON.stringify(f3));
+  }
+
+  // target 指到子目录、模型给的是"从仓库根算"的相对路径 → 按工作目录兜底，且留痕。
+  {
+    const repo = path.join(import.meta.dirname, '..');
+    const subDir = path.join(repo, 'fixtures');
+    const f4 = resolveToolPath(impTool,
+      { path: path.join('fixtures', 'known-bugs.mjs'), lines: [1] }, subDir);
+    ok('路径注入：target 是子目录 + 模型给仓库根相对路径 → 兜底解析命中真实文件，并写明改了什么',
+      f4.ok === true && f4.args.path === path.join(repo, 'fixtures', 'known-bugs.mjs')
+        && /工作目录/.test(f4.note || ''), JSON.stringify(f4));
+
+    // 兜底也不许把范围放到 target 之外。
+    const f5 = resolveToolPath(impTool,
+      { path: path.join('lib', 'orchestrator.mjs'), lines: [1] }, subDir);
+    ok('路径注入：兜底解析同样受"不许越出目标范围"约束',
+      f5.ok === false && /不存在|越出/.test(f5.reason), JSON.stringify(f5));
+  }
+
   ok('能力目录：change_impact 映射到 impact_of_change（不是 id 猜的）',
     CATALOG.find(x => x.id === 'change_impact')?.tool === 'impact_of_change');
 }
@@ -340,6 +385,25 @@ if (e2e.ok) {
     JSON.stringify({ kind: v.kind, code: v.code, detail: v.detail }));
   ok('端到端：这条错的修法要说"给文件"，不是"去修工具"',
     /单个文件/.test(v.detail || ''), String(v.detail));
+
+  // 路径不存在（ensureFile 抛的那种）也必须带 code。
+  // 之前 ensureFile 抛的是裸 Error，code 是 undefined —— 而 guards.mjs 里
+  // ARG_LIKE 表明明写着 PATH_NOT_FOUND，表写得再全，抛的人不填字段等于没写。
+  // 后果链：TOOL_ERROR → 判"工具坏" → retry_once（参数一模一样，必然还错）→
+  // 报告写"工具执行报错"，还多一条不存在的缺口。
+  const scanTool = TOOLS.find(t => t.id === 'scan_rules');
+  let miss = null, missRes = null;
+  try {
+    missRes = await scanTool.run({ path: path.join(import.meta.dirname, '..', '不存在的东西.mjs') });
+  } catch (e) { miss = e; }
+  const mv = miss
+    ? validateResult('scan_rules', { error: miss.message, code: miss.code }, scanTool.resultSpec)
+    : validateResult('scan_rules', missRes, scanTool.resultSpec);
+  ok('端到端：路径不存在 → 带 code、归为参数错（不是工具坏）',
+    mv.ok === false && mv.kind === 'reject' && mv.code === 'PATH_NOT_FOUND',
+    JSON.stringify({ kind: mv.kind, code: mv.code, hasCode: miss ? String(miss.code) : null }));
+  ok('端到端：参数错对应的动作是"兜底"，不是"重试一次"（重试参数不变，必然还错）',
+    decideAfterGuard(mv) === 'fallback', decideAfterGuard(mv));
 }
 
 // ---------- 汇总输出校验（最讽刺的那个缺口）----------
@@ -2074,6 +2138,30 @@ function srcOfSafe(p) {
   const st = fresh.engineFreshness(rootDir);
   ok('副本新鲜度：源变新了 → stale（这个方向不能被新判断挤掉）', st.state === 'stale', st.state);
 
+  // ②.5 源不在本机 —— 公开仓库 clone 下来的默认情况。
+  //      这一条是拿"干净副本"实测出来的：/tmp 下没有 ../shipcheck，
+  //      源一个字节都没读到，函数照样返回 ok 并打印"副本与源一致：11 个文件"。
+  //      一次比对都没发生却声称比对过 —— 它能长出来，就是因为 else 分支天然兜住了所有没判到的情况。
+  {
+    const orphan = path.join(base, 'orphan');
+    fs.mkdirSync(path.join(orphan, 'engine', path.dirname(rel)), { recursive: true });
+    fs.writeFileSync(path.join(orphan, 'engine', rel), 'export const v = 1;\n');
+    fs.writeFileSync(path.join(orphan, 'engine', 'VENDOR.json'), JSON.stringify({
+      source: '../不存在的源仓库', vendoredAt: new Date().toISOString(),
+      fileCount: 1, files: { [rel]: h }, copies: { [rel]: h },
+    }, null, 2));
+    const ns = fresh.engineFreshness(orphan);
+    ok('副本新鲜度：源不在本机 → nosource（不许说"与源一致"）',
+      ns.state === 'nosource' && /没做过/.test(ns.detail || ''), JSON.stringify(ns));
+
+    // 副本自己在基准之后被改过，这时更要报出来 —— 但没有源，不能说"与源一致"。
+    fs.writeFileSync(path.join(orphan, 'engine', rel), 'export const v = 1;\n// 本地改的\n');
+    const ns2 = fresh.engineFreshness(orphan);
+    ok('副本新鲜度：源不在本机但副本被改过 → 仍报 nosource，并点名被改的文件',
+      ns2.state === 'nosource' && (ns2.localEdits || []).includes(rel), JSON.stringify(ns2));
+    fs.rmSync(orphan, { recursive: true, force: true });
+  }
+
   // ③ 老清单没有 copies 字段时不能崩，也不能冤枉成 diverged
   fs.writeFileSync(path.join(srcDir, rel), 'export const v = 1;\n');
   fs.writeFileSync(path.join(rootDir, 'engine', 'VENDOR.json'),
@@ -2145,6 +2233,110 @@ function srcOfSafe(p) {
   // 而两套口径的下场这一轮见过两次（正则一严一松、忽略清单两份）。
   ok('同步脚本：判据复用 lib/engine-fresh.mjs，不自己再写一套',
     /engineFreshness\(ROOT\)/.test(vsrc) && !/function\s+engineFreshness/.test(vsrc));
+}
+
+// ---------- 修复方案（fix-plan）：给下游 agent 的交接卡 ----------
+// 这一组全是纯函数断言，不调 harness —— 能离线跑，也能在没 key 的机器上报出真问题。
+{
+  const fp = await import('../lib/fix-plan.mjs');
+  const seed = (over = {}) => ({
+    rule: 'type-misuse', severity: 'critical', file: 'lib/foo.mjs', line: 172,
+    evidence: 'if (isSale7.test(row.name)) return 1;',
+    message: '布尔当对象用', why: '必抛 TypeError', fix: '改调用方式', ...over,
+  });
+
+  // ① 输入干净化：脏 finding 不许喂给模型，否则它会帮不存在的代码编改法。
+  const clean = fp.cleanFindings([
+    seed(),
+    seed(),                                        // duplicate —— 同一处不重复喂
+    seed({ line: 0 }),                             // 行号非法
+    seed({ file: '' }),                            // 没有文件
+    seed({ severity: 'banana' }),                  // 非法档位
+    null,
+  ]);
+  ok('修复方案：脏 finding 被挡、重复被去重', clean.length === 1, `留下 ${clean.length} 条`);
+
+  // ② task 里验证命令是工具给的，不许模型自己填。
+  const task = fp.buildFixPlanTask(clean, 'lib/foo.mjs');
+  ok('修复方案：task 写死了验证命令（node --check）', /node --check/.test(task));
+  ok('修复方案：task 要求 before 与原文逐字一致', /before.*完全一致|before.*完全一致/.test(task) || /before/.test(task) && /一致/.test(task));
+  ok('修复方案：task 明说不许重写整个文件', /不许重写整个文件/.test(task));
+
+  // ③ 回包校验：锚点必须对得上原文。这是防模型瞎编的命门。
+  const good = {
+    version: fp.FIX_PLAN_VERSION,
+    items: [{
+      index: 1, file: 'lib/foo.mjs', line: 172,
+      evidence: 'if (isSale7.test(row.name)) return 1;',
+      before: 'if (isSale7.test(row.name)) return 1;',
+      after: 'if (SALE7_RE.test(row.name)) return 1;',
+      confidence: 'high', note: '',
+    }],
+  };
+  ok('修复方案：合法回包通过', fp.validateFixPlan(good, clean).ok);
+  ok('修复方案：before 被改写就打回',
+    fp.validateFixPlan({ ...good, items: [{ ...good.items[0], before: '被改过的原文' }] }, clean).code === 'ANCHOR_OR_SCHEMA');
+  // 引擎的 evidence 去掉了前导缩进，文件里的真实行带缩进 ——
+  // 模型照抄 evidence 是对的，校验器不许比引擎还严把对的打回（本轮真踩到）。
+  ok('修复方案：before 带前导缩进也算对（对齐引擎 evidence 口径）',
+    fp.validateFixPlan({ ...good, items: [{ ...good.items[0], before: '  ' + good.items[0].before }] }, clean).ok);
+  // ── 准入判据（2026-12-14）────────────────────────────────────
+  //
+  // 上一版只有 confidence 和一段中文 note，下游 agent 没有可执行的依据。
+  // 这几条锁的是"改不改"只用布尔判断，不解析中文。
+  //
+  // 最要紧的一条是最先那条：high + 有 after → 可以自动应用。
+  // 然后是它的反面：medium / low / 空 after 一个都不许自动应用。
+  const one = (over) => fp.validateFixPlan({ ...good, items: [{ ...good.items[0], ...over }] }, clean).items[0];
+
+  const gHigh = one({});
+  ok('准入判据：high + 给了改法 → 允许自动应用',
+    gHigh.autoApply === true && gHigh.requiresHuman === false, JSON.stringify([gHigh.autoApply, gHigh.requiresHuman]));
+
+  // 这条对应 fixtures/known-bugs.mjs:172 那个真实样本：
+  // `if (isSale7.test(...))` 被改成 `if (isSale7)`，不崩了但 return 0 永远不可达。
+  // 模型自己标了 medium —— 那就绝不许 agent 自动应用。
+  const gMedium = one({ after: 'if (isSale7) return 1;', confidence: 'medium', note: '需业务确认' });
+  ok('准入判据：medium 不许自动应用（改完不崩但语义可能错的就是这一类）',
+    gMedium.autoApply === false && gMedium.requiresHuman === true && gMedium.gateReason === 'needs_business_context',
+    JSON.stringify([gMedium.autoApply, gMedium.gateReason]));
+  ok('准入判据：medium 即便带着 after，也不许自动应用',
+    gMedium.after.trim().length > 0 && gMedium.autoApply === false);
+
+  const gLowEmpty = one({ after: '', confidence: 'low', note: '判不了' });
+  ok('准入判据：给不出改法 → requiresHuman，原因 no_fix_given',
+    gLowEmpty.autoApply === false && gLowEmpty.gateReason === 'no_fix_given', gLowEmpty.gateReason);
+
+  const gLowHas = one({ after: 'x();', confidence: 'low', note: '不太确定' });
+  ok('准入判据：说自己不确定却给了改法 → 也不许自动应用',
+    gLowHas.autoApply === false && gLowHas.gateReason === 'low_confidence', gLowHas.gateReason);
+
+  // 布尔字段写成字符串 true 是最容易犯的错，也是最难发现的 ——
+  // agent 里 `if (item.autoApply)` 对 "false" 也是真，会全部应用。
+  ok('准入判据：autoApply 必须是布尔，不许是字符串',
+    gHigh.autoApply === true && gMedium.autoApply === false
+    && typeof gHigh.autoApply === 'boolean' && typeof gMedium.autoApply === 'boolean');
+
+  // applyHint 挪到顶层：一份，不是每条 14 份。
+  const noHintInItems = fp.validateFixPlan(good, clean).items.every(x => !('applyHint' in x));
+  ok('准入判据：applyHint 不再塞进每条（全局约定只有一份）', noHintInItems);
+  ok('修复方案：task 里 schema 版本已跟上 FIX_PLAN_VERSION',
+    new RegExp(`"version":\\s*${fp.FIX_PLAN_VERSION}`).test(task), `版本 ${fp.FIX_PLAN_VERSION}`);
+  ok('修复方案：file 对不上就打回',
+    fp.validateFixPlan({ ...good, items: [{ ...good.items[0], file: 'lib/bar.mjs' }] }, clean).code === 'ANCHOR_OR_SCHEMA');
+  ok('修复方案：after 与原文相同（没真改）被打回',
+    fp.validateFixPlan({ ...good, items: [{ ...good.items[0], after: 'if (isSale7.test(row.name)) return 1;' }] }, clean).code === 'ANCHOR_OR_SCHEMA');
+  ok('修复方案：after 空但 confidence=high 被打回',
+    fp.validateFixPlan({ ...good, items: [{ ...good.items[0], after: '' }] }, clean).code === 'ANCHOR_OR_SCHEMA');
+  ok('修复方案：漏项被打回',
+    fp.validateFixPlan({ ...good, items: [] }, clean).code === 'ITEM_COUNT');
+  // after 为空但明确 low 是允许的 —— 这是"诚实说判不了"，不是假交付。
+  ok('修复方案：low 置信允许不给改法（诚实留白）',
+    fp.validateFixPlan({ ...good, items: [{ ...good.items[0], after: '', confidence: 'low', note: '需要业务上下文' }] }, clean).ok);
+  // 验证命令工具给死，不信模型填的。
+  const withFakeVerify = fp.validateFixPlan(good, clean);
+  ok('修复方案：验收命令由工具给定，模型填的不算',
+    withFakeVerify.ok && withFakeVerify.items[0].verify.some(c => c.includes('node --check')));
 }
 
 console.log('');
