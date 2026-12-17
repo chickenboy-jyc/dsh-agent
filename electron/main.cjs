@@ -147,7 +147,7 @@ function createWindow() {
     minWidth: 880,
     minHeight: 620,
     backgroundColor: '#ffffff',
-    title: '工程化体检',
+    title: '希孚之翼',
     // 先隐藏，等页面画完再显示。否则会先闪一下白屏再出内容，
     // 在深色模式下白屏特别刺眼。
     show: false,

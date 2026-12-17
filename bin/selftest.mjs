@@ -1717,6 +1717,108 @@ if (process.platform === 'win32') {
   ok('密度：阈值是重算过的 2.2（分母换成有效代码行后旧阈值会误判）', DENSITY_MAX === 2.2, `实际 ${DENSITY_MAX}`);
 }
 
+// ---------- 判定与盲区：6 类"没查"必须进判定，不许只当清单 ----------
+// 实测（2026-12-14，_blindspot/s6-full）：12 盏全绿，代码里躺着现成 SQL 注入。
+// 第二版把 6 类盲区列在页面底部，结论句主句仍是"静态规则未见问题" ——
+// 清单在，判定还是"没事"。这里锁四件事：
+//   ① 四个分支都有机器可读的 verdict（code / label / canShip）
+//   ② 结论句必须以 verdict.label 开头（四个出口读同一句判断）
+//   ③ 全绿也不算"通过"：那 6 类要显性出现在结论里，canShip 恒 false
+//   ④ 静态 HTML 和活页面都得跟着变 —— 截图转出去只剩静态那份
+{
+  const { verdictOf, NOT_CHECKED, runCheckup: rcV, renderHtml: rhV, exitCodeOf: ecV } = await import('../lib/checkup.mjs');
+
+  // ① 四个分支用纯函数喂出来。为什么不造真目录：limited 要求 0 红 0 灰 0 hits，
+  // 而临时目录天然带 4 盏灰（没 package.json / 不是 git 仓库），把它凑齐就得
+  // 依赖这台机器装没装 git —— 环境一变，测的就不是判定了。
+  const bClean = verdictOf({ green: 12, red: 0, gray: 0 }, []);
+  const bHit = verdictOf({ green: 12, red: 0, gray: 0 }, [{ kind: 'SQL 拼接', file: 'a.js' }]);
+  const bRed = verdictOf({ green: 8, red: 4, gray: 0 }, []);
+  const bGray = verdictOf({ green: 8, red: 0, gray: 4 }, []);
+  const all4 = [bClean, bHit, bRed, bGray];
+
+  ok('判定：四个分支各有 code（limited / suspect / stop / incomplete）',
+    bClean.verdict.code === 'limited' && bHit.verdict.code === 'suspect'
+      && bRed.verdict.code === 'stop' && bGray.verdict.code === 'incomplete',
+    all4.map(x => x.verdict.code).join(' / '));
+
+  // 最核心一条：这工具永远不许点头。任何一个分支 canShip=true 都等于把 6 类没查说成了查过。
+  ok('判定：四个分支 canShip 全是 false（这工具没有"可以上"这一档）',
+    all4.every(x => x.verdict.canShip === false),
+    all4.map(x => x.verdict.canShip).join(' / '));
+
+  // 判定句和 label 必须一致：改了文案没跟上 label，页面上就会出现"不能上"配黄灯这种自相矛盾
+  ok('判定：四个分支的结论句都以 verdict.label 开头',
+    all4.every(x => x.conclusion.startsWith(x.verdict.label + '：')),
+    all4.map(x => x.conclusion.slice(0, 10)).join(' | '));
+
+  // ② 盲区要真的进入结论句。用短名（split('（')[0]）—— 改说明文字不误伤，
+  // 把某类从结论里拿掉立刻红。
+  const shorts = NOT_CHECKED.map(s => s.split('（')[0]);
+  ok('盲区：6 类没查全部出现在"全绿"的结论句里（不是只列在清单里）',
+    shorts.length === 6 && shorts.every(s => bClean.conclusion.includes(s)),
+    `缺：${shorts.filter(s => !bClean.conclusion.includes(s)).join('、') || '无'} | ${bClean.conclusion}`);
+  ok('盲区：全绿结论明说"只证明这 N 类没问题"且"不是可以上"',
+    /只证明/.test(bClean.conclusion) && /不是「可以上」/.test(bClean.conclusion), bClean.conclusion);
+  ok('盲区：检测到注入形态时点名形态，且不再用"静态规则未见问题"开头',
+    /SQL 拼接/.test(bHit.conclusion) && !/^静态规则未见问题/.test(bHit.conclusion), bHit.conclusion);
+  ok('盲区：旧版"静态规则未见问题（只看这…）"的软说法已从四个分支消失',
+    all4.every(x => !/静态规则未见问题（只看这/.test(x.conclusion)),
+    all4.map(x => x.conclusion.slice(0, 8)).join(' | '));
+
+  // ③ 退出码和判定是两件事：verdict 说"不能当通过"，exit 仍按灯板走。
+  // 锁这条是防有人顺手"修"成退出码也非 0 —— CI 闸门会跟着全红。
+  ok('判定/退出码分离：limited 退出 0，但 verdict 仍不是"可以上"',
+    ecV({ green: 12, red: 0, gray: 0 }) === 0 && bClean.verdict.canShip === false);
+  ok('判定/退出码分离：incomplete 退出 2，stop 退出 1',
+    ecV({ green: 8, red: 0, gray: 4 }) === 2 && ecV({ green: 8, red: 4, gray: 0 }) === 1);
+
+  // ④ 端到端两个能稳定造的样本：红灯（fixtures 同款 silent-promise）和纯 Python
+  const mkTmp = (prefix, name, content) => {
+    const d = fs.mkdtempSync(path.join(os.tmpdir(), prefix));
+    fs.writeFileSync(path.join(d, name), content);
+    return d;
+  };
+  const dRed = mkTmp('wb-v-red-', 'game.js',
+    'export function start() {\n  fetch(\'/api/progress\').then(r => r.json()).then(() => {}).catch(() => {});\n}\n');
+  const dPy = mkTmp('wb-v-py-', 'main.py', 'def f():\n    try:\n        risky()\n    except:\n        pass\n');
+  try {
+    const pRed = await rcV(dRed);
+    const pPy = await rcV(dPy);
+    ok('判定端到端：真样本红灯 → verdict=stop（不能上）',
+      pRed.verdict.code === 'stop' && pRed.verdict.canShip === false && pRed.conclusion.startsWith('不能上：'),
+      `${pRed.verdict.code} | ${JSON.stringify(pRed.tally)} | ${pRed.conclusion}`);
+    ok('判定端到端：全是没查成 → verdict=incomplete（没查完）',
+      pPy.verdict.code === 'incomplete' && pPy.conclusion.startsWith('没查完：'),
+      `${pPy.verdict.code} | ${JSON.stringify(pPy.tally)} | ${pPy.conclusion}`);
+  } finally {
+    try { fs.rmSync(dRed, { recursive: true, force: true }); } catch { /* 临时目录 */ }
+    try { fs.rmSync(dPy, { recursive: true, force: true }); } catch { /* 临时目录 */ }
+  }
+
+  // ⑤ 静态 HTML 是唯一会被截图转出去的那份 —— 判定句、盲区清单、注入形态都得在里面
+  const payload = (hits) => ({
+    target: 'X:/demo', generatedAt: '2026-12-14T00:00:00.000Z',
+    scale: { files: 1, lines: 10 }, tally: { green: 12, red: 0, gray: 0 },
+    ...verdictOf({ green: 12, red: 0, gray: 0 }, hits),
+    coverage: { notChecked: NOT_CHECKED, hits }, results: [],
+  });
+  const hClean = rhV(payload([]));
+  const hHit = rhV(payload([{ kind: 'SQL 拼接', file: 'a.js' }]));
+  ok('静态HTML：带判定句（class="verdict" 且含"不能当通过"）',
+    /class="verdict/.test(hClean) && hClean.includes('不能当通过'), '缺判定句');
+  ok('静态HTML：带 6 类盲区清单（本工具不检查）',
+    shorts.every(s => hClean.includes(s)) && /本工具不检查/.test(hClean),
+    `缺：${shorts.filter(s => !hClean.includes(s)).join('、') || '无'}`);
+  ok('静态HTML：有注入形态时把形态写进去', /SQL 拼接/.test(hHit) && /人工确认/.test(hHit), '命中没写进 HTML');
+  ok('静态HTML：脚注明说"没有通过这一档"', /没有「通过」这一档/.test(hClean));
+
+  // ⑥ 活页面的结论条也不许再上绿底（全绿也还有 6 类没查）
+  const appSrcV = fs.readFileSync(path.join(import.meta.dirname, '..', 'web', 'app.js'), 'utf8');
+  ok('页面：结论条不再有绿底态（dataset.tone 不再出现 ok）',
+    !/dataset\.tone\s*=\s*[^;]*'ok'/.test(appSrcV), 'app.js 仍可能把 tone 设成 ok');
+}
+
 // ---------- 外部检查器：别把 npm 包的错算成你的错 ----------
 // 实测（2026-12-11，真 Taro 项目）：
 //   不传忽略 → 扫 36169 个文件、116925 条诊断，37 条 error **全部**在 node_modules
@@ -2297,7 +2399,7 @@ function srcOfSafe(p) {
     const base = fs.mkdtempSync(path.join(os.tmpdir(), 'wb-cli-nosrc-'));
     const proj = path.join(base, 'dsh-agent');
     // 不用 fs.cpSync：2026-12-14 实测，在**便携版**里跑这一步会静默退出 127
-    // （包路径含中文「工程化体检」，cpSync 递归复制直接死，一行输出都没有，
+    // （包路径含中文「希孚之翼」，cpSync 递归复制直接死，一行输出都没有，
     //  连 catch 都进不去；同样的源换成英文路径就正常，单文件 copyFileSync
     //  在中文路径下也正常）。手写递归复制同样的目录，同一个位置，正常。
     // 自测跑不完比自测少一条严重得多，所以这里不用有问题的 API。

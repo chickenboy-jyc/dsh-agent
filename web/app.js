@@ -219,9 +219,11 @@ function renderConclusion(p) {
   if (p && p.conclusion) {
     c.hidden = false;
     c.textContent = p.conclusion;
-    const hits = (p.coverage && p.coverage.hits) || [];
-    c.dataset.tone = p.tally.red ? 'bad'
-      : (p.tally.gray || hits.length) ? 'warn' : 'ok';
+    // 颜色跟着判定走，不跟着"灯绿不绿"走。以前全绿无 hits 是 'ok'（绿底）——
+    // 可那 6 类盲区当时一次没查，绿底本身就是一句"没事"的暗示。
+    // 现在只有两档：判定为"不能上"是红，其余（没查完 / 不能当通过）一律黄。
+    const vc = p.verdict ? p.verdict.code : (p.tally.red ? 'stop' : 'limited');
+    c.dataset.tone = vc === 'stop' ? 'bad' : 'warn';
   } else {
     c.hidden = true;
   }

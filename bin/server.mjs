@@ -735,7 +735,7 @@ function onListening() {
     pid: process.pid,
     portSource: process.env.PORT ? 'env' : (fallbackUsed ? 'fallback' : 'default'),
   });
-  console.log(`\n  工程化体检 agent 已启动`);
+  console.log(`\n  希孚之翼 已启动`);
   console.log(`  ${url}`);
   // 端口来源要说出来。
   // 现场：环境里有个残留的 PORT=7799，于是启动出来的是 7799，

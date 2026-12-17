@@ -13,7 +13,7 @@ if errorlevel 1 (
 )
 
 echo.
-echo   Starting engineering check agent...
+echo   Starting Xifu Zhiyi ...
 echo   Keep this window open while you use the page.
 echo   Press Ctrl+C or close this window to stop it.
 echo.

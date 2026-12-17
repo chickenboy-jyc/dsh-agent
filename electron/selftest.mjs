@@ -10,7 +10,7 @@
 //
 // ── 怎么跑 ────────────────────────────────────────────────────────
 //
-//   set ELECTRON_RUN_AS_NODE=1 && 工程化体检.exe resources\app\electron\selftest.mjs
+//   set ELECTRON_RUN_AS_NODE=1 && 希孚之翼.exe resources\app\electron\selftest.mjs
 //
 // 用 ELECTRON_RUN_AS_NODE 是为了不开窗口也能验证服务这一层。
 // 注意：从 Electron 宿主（比如某些 IDE）里启动时，环境里可能已经带着
