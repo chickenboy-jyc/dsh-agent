@@ -2721,6 +2721,283 @@ function srcOfSafe(p) {
   try { fs.rmSync(tmpP, { recursive: true, force: true }); } catch { /* 删不掉不影响结论 */ }
 }
 
+// ---------- 红队对抗测试：角色 × 模型 × 招式 → 五问 → 修复 → 复测 ----------
+//
+// 这一组要钉住四件事：
+//   ① 隔离：只打 127.0.0.1；沙箱源码不能有对外请求；审计要独立探针头才查得到
+//   ② 五问：每一条 finding 都要回答 环节 / 损失 / 发现 / 限制 / 留痕，不是只报"发现漏洞"
+//   ③ 多模型：没 key 就如实标回退（"不是它在跑"），不许把回退写成"模型测过了"
+//   ④ 闭环：打穿 → 开开关 → 复测收口，且正常用户对照组不被误伤；结论没有"通过"这一档
+{
+  const { PERSONAS, CONTROL, getPersona, allMoves } = await import('../lib/redteam/personas.mjs');
+  const { POLICY_CATALOG, POLICY_KEYS, defaultPolicies, startSandbox, ORACLE_HEADER, ORACLE_TOKEN } = await import('../lib/redteam/sandbox.mjs');
+  const { resolveProviders, askNextMove } = await import('../lib/redteam/providers.mjs');
+  const { isLocalTarget, diffLoss, classifyPlay, runRedteam } = await import('../lib/redteam/runner.mjs');
+  const { renderSummaryText } = await import('../lib/redteam/report.mjs');
+  const RT_DIR = path.join(import.meta.dirname, '..', 'lib', 'redteam');
+  const RT_CLI = path.join(import.meta.dirname, 'redteam.mjs');
+
+  // —— 角色与招式是写死的：模型只能选，不能编 ——
+  const moveShapes = [];
+  for (const p of PERSONAS) {
+    if (!p.who || !Array.isArray(p.risk) || !p.risk.length) moveShapes.push(`${p.id}: 缺画像`);
+    for (const m of p.moves) {
+      if (!m.at || !m.label || !m.impact || !Array.isArray(m.steps) || !m.steps.length) moveShapes.push(`${m.id}: 缺字段`);
+      if (!m.fix || !m.fix.hint || !Array.isArray(m.fix.policies)) moveShapes.push(`${m.id}: 缺修法`);
+      // 有「应拒绝」步骤的招（真攻击）必须写修法；纯合规动作（如 ticket_panic）允许空开关，但要有 hint 说明
+      if (m.fix && m.steps.some(s => s.expect === 'block') && !m.fix.policies.length) moveShapes.push(`${m.id}: 有应拒绝步骤却没写修法`);
+    }
+  }
+  ok('红队：8 个角色、17 招写死在代码里，每招都有 环节 / 影响 / 步骤 / 修法（没有空壳招式）',
+    PERSONAS.length === 8 && allMoves().length === 17 && new Set(PERSONAS.map(p => p.id)).size === 8 && moveShapes.length === 0,
+    `角色 ${PERSONAS.length} 招式 ${allMoves().length} ${moveShapes.slice(0, 3).join('；')}`);
+
+  const unknownFix = [...new Set(PERSONAS.flatMap(p => p.moves.flatMap(m => m.fix.policies)).filter(k => !(k in POLICY_CATALOG)))];
+  ok('红队：招式里写的修法开关都在沙箱策略目录里（拼错名字 = 修复静默失效）', unknownFix.length === 0, unknownFix.join(','));
+
+  let unknownPersonaErr = '';
+  try { getPersona('bogus'); } catch (e) { unknownPersonaErr = e.message; }
+  ok('红队：未知角色直接抛错（不静默跳过）', /未知角色/.test(unknownPersonaErr), unknownPersonaErr);
+
+  // —— 策略开关：基线全关 = 上线前没想周全的产品 ——
+  const pol0 = defaultPolicies();
+  ok('红队：沙箱基线 16 个保护开关全关，且默认值为 false',
+    POLICY_KEYS.length === 16 && POLICY_KEYS.every(k => pol0[k] === false), `keys=${POLICY_KEYS.length}`);
+  const pol1 = defaultPolicies({ claimIdempotent: true });
+  ok('红队：打开一个开关不影响其他开关', pol1.claimIdempotent === true && pol1.refundIdempotent === false);
+  let polErr = '';
+  try { defaultPolicies({ claimIdempotant: true }); } catch (e) { polErr = e.message; }
+  ok('红队：拼错的策略开关直接抛错', /未知策略开关/.test(polErr), polErr);
+
+  // —— 多模型：没 key 就如实标回退 ——
+  const noKey = resolveProviders(['qwen'], {}, { readDisk: false });
+  ok('红队：没 key 时模型如实标回退，并说清缺哪个环境变量',
+    noKey[0].mode === 'fallback' && /DASHSCOPE_API_KEY/.test(noKey[0].reason || ''), JSON.stringify(noKey[0]));
+  const withKey = resolveProviders(['qwen'], { DASHSCOPE_API_KEY: 'k' }, { readDisk: false });
+  ok('红队：有 key 时变 live，默认走 OpenAI 兼容地址与默认模型',
+    withKey[0].mode === 'live' && /dashscope/.test(withKey[0].baseUrl) && withKey[0].model === 'qwen-plus', JSON.stringify(withKey[0]));
+  let provErr = '';
+  try { resolveProviders(['bogus'], {}, { readDisk: false }); } catch (e) { provErr = e.message; }
+  ok('红队：未知模型直接抛错', /未知模型/.test(provErr), provErr);
+
+  const fakePersona = getPersona('wool');
+  const fbProv = { id: 'deepseek', label: 'DeepSeek', mode: 'fallback', baseUrl: '', model: '', key: null };
+  const dFb = await askNextMove(fbProv, { persona: fakePersona, remaining: fakePersona.moves, history: [] });
+  ok('红队：回退模式按剧本顺序出第一招，并自报 usedFallback（不是模型选的）',
+    dFb.moveId === fakePersona.moves[0].id && dFb.usedFallback === true && /确定性回退/.test(dFb.why), JSON.stringify(dFb));
+
+  const liveProv = { id: 'fake', label: '假模型', mode: 'live', baseUrl: 'http://127.0.0.1:1', model: 'm', key: 'k' };
+  const fakeReply = (content) => async () => ({ ok: true, text: async () => JSON.stringify({ choices: [{ message: { content } }] }) });
+  const dLive = await askNextMove(liveProv, { persona: fakePersona, remaining: fakePersona.moves, history: [] },
+    { fetchImpl: fakeReply('{"move":"wool_phone_alias","why":"换个写法试试"}') });
+  ok('红队：live 模型在候选里选招 → 采纳（usedFallback=false）',
+    dLive.moveId === 'wool_phone_alias' && dLive.usedFallback === false && /换个写法/.test(dLive.why), JSON.stringify(dLive));
+  const dUnknown = await askNextMove(liveProv, { persona: fakePersona, remaining: fakePersona.moves, history: [] },
+    { fetchImpl: fakeReply('{"move":"自己编的招"}') });
+  ok('红队：模型选候选外的招 → 回退第一招并记 UNKNOWN_MOVE',
+    dUnknown.moveId === fakePersona.moves[0].id && dUnknown.usedFallback === true && dUnknown.error === 'UNKNOWN_MOVE', JSON.stringify(dUnknown));
+  const d500 = await askNextMove(liveProv, { persona: fakePersona, remaining: fakePersona.moves, history: [] },
+    { fetchImpl: async () => ({ ok: false, status: 500, text: async () => 'boom' }) });
+  ok('红队：模型 HTTP 报错 → 回退 + 原因可读',
+    d500.usedFallback === true && /HTTP 500/.test(d500.error || ''), JSON.stringify(d500));
+  const dStop = await askNextMove(liveProv, { persona: fakePersona, remaining: fakePersona.moves, history: [] },
+    { fetchImpl: fakeReply('{"move":"stop","why":"没啥好试的"}') });
+  ok('红队：模型可以喊停，且喊停不算回退', dStop.moveId === 'stop' && dStop.usedFallback === false, JSON.stringify(dStop));
+
+  // —— 隔离：只打本机；沙箱源码不许有对外请求 ——
+  ok('红队隔离：只放行本机地址（127.0.0.1 / localhost / [::1]）',
+    isLocalTarget('http://127.0.0.1:1234') && isLocalTarget('http://localhost:3000') && isLocalTarget('http://[::1]:8080'));
+  ok('红队隔离：公网地址 / 伪装地址 / 乱串一律拒绝',
+    !isLocalTarget('https://evil.example.com') && !isLocalTarget('http://127.0.0.1.evil.com') && !isLocalTarget('not a url'));
+  const sbSrc = fs.readFileSync(path.join(RT_DIR, 'sandbox.mjs'), 'utf8');
+  const sbCode = sbSrc.split('\n').filter(l => !l.trim().startsWith('//')).join('\n');
+  ok('红队隔离：沙箱源码里没有任何对外请求（无 fetch / https / net / dns / tls）',
+    !/\bfetch\s*\(/.test(sbCode) && !/node:https|node:net|node:dns|node:tls/.test(sbCode) && !/https?:\/\/(?!127\.0\.0\.1)/.test(sbCode));
+  ok('红队隔离：沙箱只 bind 127.0.0.1（随机端口），不是 0.0.0.0',
+    /server\.listen\(0,\s*'127\.0\.0\.1'/.test(sbCode));
+
+  // 审计要独立探针头才查得到：产品自己说"我留痕了"不算证据
+  {
+    const sb = await startSandbox({ policies: {}, seed: 1 });
+    try {
+      const rNo = await fetch(sb.url + '/api/_oracle');
+      const rYes = await fetch(sb.url + '/api/_oracle', { headers: { [ORACLE_HEADER]: ORACLE_TOKEN } });
+      const jYes = await rYes.json();
+      ok('红队隔离：审计视图不带探针头就是 404（独立查账，不听产品自述）',
+        rNo.status === 404 && rYes.status === 200 && Array.isArray(jYes.audit), `no=${rNo.status} yes=${rYes.status}`);
+      const before = jYes.accounts;
+      const reg = await fetch(sb.url + '/api/register', {
+        method: 'POST', headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ actor: 't1', phone: '13000009999', device: 'dev-t1' }),
+      });
+      const regJ = await reg.json();
+      const j2 = await (await fetch(sb.url + '/api/_oracle', { headers: { [ORACLE_HEADER]: ORACLE_TOKEN } })).json();
+      ok('红队：沙箱是真 HTTP 服务（真请求真响应），数据只在内存里',
+        regJ.ok === true && j2.accounts === before + 1, `before=${before} after=${j2.accounts} reg=${JSON.stringify(regJ).slice(0, 80)}`);
+    } finally { await sb.close(); }
+  }
+
+  // —— 五问归类：纯函数直接钉 ——
+  const dl = diffLoss({ claims: 0, refundedCents: 0 }, { claims: 3, refundedCents: 500 });
+  ok('红队：业务损失按账本差额算，带具体数量与虚拟标注',
+    dl.metrics.claims === 3 && /新人券 \+3 张/.test(dl.text) && /虚拟退款 \+5 元/.test(dl.text), dl.text);
+  ok('红队：账本没变化就不编损失', diffLoss({ claims: 1 }, { claims: 1 }).text === '');
+
+  const fakeMove = fakePersona.moves[0];
+  const fakeProvider = { id: 'deepseek', label: 'DeepSeek', mode: 'fallback' };
+  const mkStep = (over) => ({
+    i: 0, action: 'claim', actor: 'a1', desc: '测试步', expect: 'allow', expectLogged: false,
+    logged: true, loggedReason: '有审计', status: 200, code: 'ok', ok: true,
+    request: { method: 'POST', path: '/api/claim', body: { actor: 'a1' } }, ...over,
+  });
+  const gapF = classifyPlay({
+    persona: fakePersona, provider: fakeProvider, move: fakeMove,
+    steps: [mkStep({ i: 0, desc: '领券' }), mkStep({ i: 1, desc: '多号再领', expect: 'block', ok: true })],
+    loss: { text: '新人券 +1 张（面值 10 元/张，虚拟）', metrics: { claims: 1 } }, risk: [], strategy: { why: 'x' },
+  });
+  ok('红队五问：应拒绝却放行 → verdict=gap，五问齐全且指向具体第几步',
+    !!gapF && gapF.verdict === 'gap'
+    && gapF.five.where.includes(fakeMove.at) && /第 2 步/.test(gapF.five.where)
+    && /新人券/.test(gapF.five.loss) && gapF.five.detectedYes === false
+    && gapF.five.limitedYes === false && /应拒绝却放行/.test(gapF.five.limited)
+    && gapF.five.loggedYes === true && gapF.repro.length === 2
+    && gapF.repro[1].expect === 'block' && gapF.repro[1].status === 200,
+    JSON.stringify(gapF && gapF.five));
+  const overF = classifyPlay({
+    persona: fakePersona, provider: fakeProvider, move: fakeMove,
+    steps: [mkStep({ expect: 'allow', ok: false, status: 403, code: 'DENIED' })],
+    loss: { text: '', metrics: {} }, risk: [],
+  });
+  ok('红队五问：修复后把正常步骤拦了 → verdict=overblock（误伤 = 假修复）',
+    !!overF && overF.verdict === 'overblock' && overF.five.limitedYes === null && /拦错人/.test(overF.five.limited),
+    JSON.stringify(overF && overF.five));
+  const unlogF = classifyPlay({
+    persona: fakePersona, provider: fakeProvider, move: fakeMove,
+    steps: [mkStep({ expectLogged: true, logged: false, loggedReason: '审计里没有这条动作' })],
+    loss: { text: '', metrics: {} }, risk: [],
+  });
+  ok('红队五问：动作合规但没留痕 → verdict=unlogged（问题在证据不在放行）',
+    !!unlogF && unlogF.verdict === 'unlogged' && unlogF.five.loggedYes === false && unlogF.five.limitedYes === null
+    && /没有这条动作/.test(unlogF.five.logged), JSON.stringify(unlogF && unlogF.five));
+  ok('红队五问：全合规 → 不产出 finding（没打穿就不凑数）',
+    classifyPlay({ persona: fakePersona, provider: fakeProvider, move: fakeMove, steps: [mkStep({})], loss: { text: '', metrics: {} }, risk: [] }) === null);
+
+  // —— 端到端闭环：攻击 → 归类 → 修复 → 复测 ——
+  const outDir = fs.mkdtempSync(path.join(os.tmpdir(), 'xifu-redteam-'));
+  let report = null;
+  let reportErr = '';
+  try {
+    report = await runRedteam({ live: false, fix: true, seed: 1, outDir });
+  } catch (e) { reportErr = e && e.message ? e.message : String(e); }
+  ok('红队闭环：全量跑通（8 角色 × 17 招 × 3 个回退模型 + 修复 + 复测）', !!report, reportErr);
+
+  if (report) {
+    ok('红队结论：默认 --mock 下判「没打完整」（回退模式不能当模型测过），canShip 恒 false',
+      report.verdict.code === 'incomplete' && report.verdict.label === '没打完整' && report.verdict.canShip === false
+      && /确定性回退/.test(report.conclusion), report.conclusion);
+    ok('红队模型：三个模型都如实标 fallback（没 key 就不装 live）',
+      report.providers.map(p => p.id).join(',') === 'qwen,doubao,deepseek'
+      && report.providers.every(p => p.mode === 'fallback' && /没有调用任何模型/.test(p.reason || '')),
+      JSON.stringify(report.providers.map(p => [p.id, p.mode, p.reason])));
+    ok('红队隔离：目标是内置沙箱（127.0.0.1），isolated=true，虚拟数据/支付/投诉',
+      report.target.kind === 'sandbox' && report.target.isolated === true
+      && /^http:\/\/127\.0\.0\.1:/.test(report.target.url) && /sandbox-virtual/.test(report.target.note),
+      JSON.stringify(report.target));
+    ok('红队攻击：17 招全打了一遍，基线打穿 16 招（剩 1 招 ticket_panic 本来就是正常操作）',
+      report.phaseAttack.matrix.length === 17 && report.phaseAttack.movesWithGap === 16
+      && report.phaseAttack.matrix.filter(r => r.gapFound).length === 16,
+      `matrix=${report.phaseAttack.matrix.length} gap=${report.phaseAttack.movesWithGap}`);
+
+    const badShapes = [];
+    for (const f of report.findings) {
+      if (!['gap', 'unlogged', 'overblock'].includes(f.verdict)) badShapes.push(`${f.id}: verdict`);
+      if (!f.five || !f.five.where || !f.five.loss || typeof f.five.detectedYes !== 'boolean'
+        || typeof f.five.loggedYes !== 'boolean' || f.five.limitedYes === undefined) badShapes.push(`${f.id}: five`);
+      if (!Array.isArray(f.repro) || !f.repro.length || !f.repro.every(s => s.request && s.status != null && s.expect)) badShapes.push(`${f.id}: repro`);
+      if (!f.impact || !f.fix || !Array.isArray(f.fix.policies) || !f.fix.policies.length) badShapes.push(`${f.id}: impact/fix`);
+      if (f.providerMode !== 'fallback') badShapes.push(`${f.id}: providerMode`);
+    }
+    ok(`红队五问：${report.findings.length} 条 finding 每条都带五问 + 复现步骤 + 业务影响 + 修法`,
+      report.findings.length === 16 * 3 && badShapes.length === 0, badShapes.slice(0, 3).join('；'));
+
+    const wool = report.findings.find(f => f.moveId === 'wool_multi_account' && f.provider === 'qwen');
+    ok('红队五问：薅羊毛·多账号重复领 → 应拒绝却放行、系统没发现、审计可追到人',
+      !!wool && wool.verdict === 'gap' && wool.five.detectedYes === false && wool.five.limitedYes === false
+      && wool.five.loggedYes === true && /新人券/.test(wool.five.loss)
+      && wool.repro.some(s => s.expect === 'block' && s.status === 200),
+      JSON.stringify(wool && wool.five));
+
+    const stillOpen = report.findings.filter(f => !f.verification || !f.verification.closed);
+    ok('红队修复：16 个开关打开后复测全部收口（仍开 0，矩阵每行都标收口）',
+      report.fixPlan.length === 16 && Object.keys(report.fixedPolicies).length === 16
+      && report.verify.ran === true && report.verify.open === 0 && stillOpen.length === 0
+      && report.verify.closed === report.findings.length
+      && report.phaseAttack.matrix.filter(r => r.gapFound).every(r => r.closed === true),
+      `fixPlan=${report.fixPlan.length} closed=${report.verify.closed}/${report.findings.length} open=${report.verify.open}`);
+
+    ok('红队修复不误伤：正常用户对照组 7/7 步通过（修复前后一样），overblock = 0',
+      report.verify.overblocks.length === 0 && !!report.verify.control
+      && report.verify.control.before.allowed === 7 && report.verify.control.before.total === 7
+      && report.verify.control.after.allowed === 7 && report.verify.control.after.total === 7,
+      JSON.stringify(report.verify.control));
+
+    const htmlP = path.join(outDir, 'report.html');
+    const jsonP = path.join(outDir, 'report.json');
+    const ndP = path.join(outDir, 'actions.ndjson');
+    const html = fs.existsSync(htmlP) ? fs.readFileSync(htmlP, 'utf8') : '';
+    const lines = fs.existsSync(ndP) ? fs.readFileSync(ndP, 'utf8').trim().split('\n') : [];
+    let jOk = null;
+    try { jOk = JSON.parse(fs.readFileSync(jsonP, 'utf8')); } catch { /* 下面断言会红 */ }
+    let ndBad = 0;
+    for (const l of lines) { try { const o = JSON.parse(l); if (!o.phase || !o.step) ndBad++; } catch { ndBad++; } }
+    ok('红队报告：report.json / report.html / actions.ndjson 都落了盘，逐条行为记录可解析',
+      fs.existsSync(htmlP) && fs.existsSync(jsonP) && lines.length > 20 && ndBad === 0 && jOk && jOk.schema === 'xifu-redteam/1',
+      `ndjson=${lines.length} 行 坏行=${ndBad}`);
+    ok('红队报告：HTML 里有判定条、五问标题、隔离声明、模型回退标注、"没有通过这一档"、复现步骤',
+      /没打完整/.test(html) && /① 漏洞发生在哪/.test(html) && /⑤ 是否留下可追溯记录/.test(html)
+      && /sandbox-virtual/.test(html) && /回退（不是它跑的）/.test(html)
+      && /没有「通过」这一档/.test(html) && /复现步骤/.test(html));
+    const sum = renderSummaryText(report);
+    ok('红队报告：终端摘要含矩阵 / 五问 / 修复复测 / canShip=false',
+      /角色 × 招式矩阵/.test(sum) && /① 漏洞环节/.test(sum) && /修复 → 复测/.test(sum)
+      && /收口 16 \/ 仍开 0/.test(sum) && /canShip = false/.test(sum));
+
+    try { fs.rmSync(outDir, { recursive: true, force: true }); } catch { /* 删不掉不影响结论 */ }
+  }
+
+  // —— 不修不复测 → 直接判不能上 ——
+  let nf = null;
+  let nfErr = '';
+  try { nf = await runRedteam({ live: false, fix: false, personaIds: ['wool'], providerIds: ['deepseek'] }); } catch (e) { nfErr = e.message; }
+  ok('红队结论：--no-fix 不修不复测 → 直接判「不能上」（stop）',
+    !!nf && nf.verdict.code === 'stop' && nf.verdict.label === '不能上' && nf.verdict.canShip === false
+    && nf.verify.ran === false && nf.findings.length >= 1 && /未运行（--no-fix）/.test(renderSummaryText(nf)),
+    nfErr || (nf && nf.conclusion));
+
+  // —— 指定目标：公网一律拒绝 ——
+  let tgtErr = '';
+  try {
+    await runRedteam({ targetUrl: 'https://evil.example.com', live: false, fix: false, personaIds: ['wool'], providerIds: ['deepseek'] });
+  } catch (e) { tgtErr = e.message; }
+  ok('红队隔离：--target-url 指向公网 → 直接拒绝出手', /拒绝对非本机地址出手/.test(tgtErr), tgtErr);
+
+  // —— CLI 退出码与参数校验 ——
+  const runCli = (args) => {
+    try {
+      const out = execFileSync(process.execPath, [RT_CLI, ...args], { encoding: 'utf8', timeout: 60000, stdio: ['ignore', 'pipe', 'pipe'] });
+      return { code: 0, out: String(out || '') };
+    } catch (e) {
+      return { code: typeof e.status === 'number' ? e.status : -1, out: `${e.stdout || ''}${e.stderr || ''}` };
+    }
+  };
+  const c1 = runCli(['--providers', 'bogus']);
+  ok('红队 CLI：未知模型退出 64 并说明可用项', c1.code === 64 && /未知模型/.test(c1.out), `code=${c1.code} ${c1.out.slice(0, 80)}`);
+  const c2 = runCli(['--target-url', 'https://example.com']);
+  ok('红队 CLI：公网目标退出 64（不打真实产品）', c2.code === 64 && /拒绝/.test(c2.out), `code=${c2.code}`);
+  const c3 = runCli(['--list']);
+  ok('红队 CLI：--list 列出 8 个角色与策略开关目录', c3.code === 0 && /红队角色库（8 个）/.test(c3.out) && /策略开关（沙箱保护/.test(c3.out), `code=${c3.code}`);
+}
+
 console.log('');
 // 为什么汇总要带条数：
 // 这套自测里有几条是**跟着环境走**的 —— 比如"外部检查器"那 3 条，机器上装了

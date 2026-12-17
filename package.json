@@ -33,7 +33,9 @@
     "uicheck": "node bin/uicheck.mjs",
     "replay": "node bin/replay.mjs --latest",
     "stats": "node bin/stats.mjs",
-    "external": "node bin/external.mjs ."
+    "external": "node bin/external.mjs .",
+    "redteam": "node bin/redteam.mjs",
+    "redteam:real": "node bin/redteam.mjs --real"
   },
   "engines": {
     "node": ">=20.11"
