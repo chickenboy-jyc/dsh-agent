@@ -71,7 +71,7 @@ tally  green 12 / red 0 / gray 0
 
 **清单列在下面不叫说了，写进判定句才叫说了。** `canShip` 四档恒为 `false`：这工具从来没资格点头；退出码仍只跟灯板走（0/1/2），那是给 CI 当闸门用的另一件事。
 
-**[下载安装包 / 便携包](https://github.com/chickenboy-jyc/dsh-agent/releases/latest)**（`希孚之翼-Setup-v*.exe` 双击装、带快捷方式和卸载；`*-win32-x64.zip` 解压即用；都不用装 Node）· [浏览器界面](#三十秒它是干什么的) · [命令行](#三十秒它是干什么的)
+**[下载安装包 / 便携包](https://github.com/chickenboy-jyc/dsh-agent/releases/latest)**（`xifu-zhiyi-Setup-v*.exe` 双击装、带快捷方式和卸载；`xifu-zhiyi-v*-win32-x64.zip` 解压即用；都不用装 Node。GitHub 资产名不收中文，本地构建产物叫 `希孚之翼-Setup-v*.exe`，是同一个文件）· [浏览器界面](#三十秒它是干什么的) · [命令行](#三十秒它是干什么的)
 
 ---
 
@@ -372,6 +372,9 @@ node electron/build-installer.mjs                 # 再打双击安装包 dist/�
 ```
 
 **安装包和便携版的区别**（`electron/build-installer.mjs`，手工写 NSIS 脚本，同样零 npm 依赖）：
+
+> 产物在本机叫 `dist/希孚之翼-Setup-v<版本>.exe`；上传 GitHub Release 时资产名只能 ASCII
+> （非 ASCII 会被 GitHub 直接剥掉，`希孚之翼` 变空），所以线上叫 `xifu-zhiyi-Setup-v<版本>.exe`，同一个文件。
 
 | | 便携版 `*-win32-x64.zip` | 安装包 `希孚之翼-Setup-v*.exe` |
 |---|---|---|
