@@ -24,7 +24,7 @@ import path from 'node:path';
 import fs from 'node:fs';
 import { runRedteam, isLocalTarget } from '../lib/redteam/runner.mjs';
 import { renderSummaryText } from '../lib/redteam/report.mjs';
-import { PERSONAS } from '../lib/redteam/personas.mjs';
+import { PERSONAS, moveKind } from '../lib/redteam/personas.mjs';
 import {
   KNOWN, keyTemplate, resolveKeyFilePath, keyFileCandidates, writeKeyFile, resolveProviders,
 } from '../lib/redteam/providers.mjs';
@@ -47,15 +47,22 @@ key：
 }
 
 if (has('--list')) {
-  console.log(`红队角色库（${PERSONAS.length} 个）\n`);
+  console.log(`红队角色库（${PERSONAS.length} 个 · 17 条剧本 = 16 个攻击场景 + 1 项合规留痕验证）\n`);
   for (const p of PERSONAS) {
     console.log(`${p.name}  (${p.id})`);
     console.log(`  ${p.who}`);
     console.log(`  风险维度：${p.risk.join(' / ')}`);
-    for (const m of p.moves) console.log(`  · ${m.id}  [${m.at}] ${m.label}`);
+    for (const m of p.moves) {
+      const k = moveKind(m);
+      const tag = k === 'compliance' ? '合规留痕验证' : k === 'trace' ? '只查留痕' : '有应拒绝步骤';
+      console.log(`  · ${m.id}  [${m.at}] [${tag}] ${m.label}`);
+    }
     console.log('');
   }
-  console.log(`策略开关（沙箱保护，修复时打开）：${Object.keys(POLICY_CATALOG).join(' / ')}`);
+  const fixKeys = Object.keys(POLICY_CATALOG).filter(k => POLICY_CATALOG[k].tier !== 'harden');
+  const hardenKeys = Object.keys(POLICY_CATALOG).filter(k => POLICY_CATALOG[k].tier === 'harden');
+  console.log(`策略开关（沙箱保护，首轮修复打开）${fixKeys.length} 个：${fixKeys.join(' / ')}`);
+  console.log(`策略开关（第六问根因加固，并发/前缀变体打穿后打开）${hardenKeys.length} 个：${hardenKeys.join(' / ')}`);
   process.exit(0);
 }
 

@@ -2729,7 +2729,8 @@ function srcOfSafe(p) {
 //   ③ 多模型：没 key 就如实标回退（"不是它在跑"），不许把回退写成"模型测过了"
 //   ④ 闭环：打穿 → 开开关 → 复测收口，且正常用户对照组不被误伤；结论没有"通过"这一档
 {
-  const { PERSONAS, CONTROL, getPersona, allMoves } = await import('../lib/redteam/personas.mjs');
+  const { PERSONAS, CONTROL, getPersona, allMoves, sceneStats, moveKind, RISK_DIMENSIONS } = await import('../lib/redteam/personas.mjs');
+  const { VARIANTS, RACE_WINDOW_MS } = await import('../lib/redteam/variants.mjs');
   const { POLICY_CATALOG, POLICY_KEYS, defaultPolicies, startSandbox, ORACLE_HEADER, ORACLE_TOKEN } = await import('../lib/redteam/sandbox.mjs');
   const { resolveProviders, askNextMove, readKeyFile, writeKeyFile, keyTemplate, defaultKeyFile, resolveKeyFilePath, keyFileCandidates, cleanKey } = await import('../lib/redteam/providers.mjs');
   const { isLocalTarget, diffLoss, classifyPlay, runRedteam } = await import('../lib/redteam/runner.mjs');
@@ -2759,10 +2760,48 @@ function srcOfSafe(p) {
   try { getPersona('bogus'); } catch (e) { unknownPersonaErr = e.message; }
   ok('红队：未知角色直接抛错（不静默跳过）', /未知角色/.test(unknownPersonaErr), unknownPersonaErr);
 
+  // —— 统计口径：剧本 17 = 16 攻击场景 + 1 合规留痕；招式 ≠ 步骤 ——
+  const sst = sceneStats();
+  ok('红队口径：17 条剧本 = 16 个攻击场景 + 1 项合规留痕验证；block 14 + trace 2',
+    sst.moves === 17 && sst.attack === 16 && sst.compliance === 1 && sst.blockScenes === 14 && sst.traceScenes === 2,
+    JSON.stringify(sst));
+  ok('红队口径：攻击步骤 63 步（应拒绝 24 / 应放行 39 / 要求留痕 7）—— 招式数和步骤数是两个数',
+    sst.steps === 63 && sst.blockSteps === 24 && sst.allowSteps === 39 && sst.loggedSteps === 7, JSON.stringify(sst));
+  const mom = getPersona('confused_mom');
+  const momKinds = mom.moves.map(m => `${m.id}:${moveKind(m)}`);
+  ok('红队口径：慌张宝妈是 2 招攻击 + 1 项合规留痕验证（ticket_panic 标 compliance，不能算成第 3 招攻击）',
+    mom.name === '慌张宝妈' && mom.moves.length === 3
+    && momKinds.filter(s => /:block$/.test(s)).length === 2 && momKinds.includes('ticket_panic:compliance'),
+    momKinds.join(' / '));
+  ok('红队口径：只要求留痕的 2 条是 smear_evidence / insider_screenshot（trace）；其余攻击场景都有应拒绝步骤',
+    moveKind(getPersona('smear').moves.find(m => m.id === 'smear_evidence')) === 'trace'
+    && moveKind(getPersona('insider').moves.find(m => m.id === 'insider_screenshot')) === 'trace'
+    && PERSONAS.flatMap(p => p.moves).filter(m => moveKind(m) === 'trace').length === 2,
+    PERSONAS.flatMap(p => p.moves).filter(m => moveKind(m) === 'trace').map(m => m.id).join(','));
+
+  // —— 覆盖总览：16 个攻击场景按 8 个风险维度归类，不重不漏 ——
+  const dimMoves = RISK_DIMENSIONS.flatMap(d => d.moves);
+  const attackIds = PERSONAS.flatMap(p => p.moves).filter(m => moveKind(m) !== 'compliance').map(m => m.id);
+  const dimCounts = RISK_DIMENSIONS.map(d => d.moves.length).join(',');
+  ok('红队总览：8 个风险维度刚好覆盖 16 个攻击场景，不重不漏（不含合规留痕），计数 3/2/3/2/2/2/1/1',
+    RISK_DIMENSIONS.length === 8 && dimMoves.length === 16 && new Set(dimMoves).size === 16
+    && attackIds.every(id => dimMoves.includes(id)) && dimMoves.every(id => attackIds.includes(id))
+    && dimCounts === '3,2,3,2,2,2,1,1', `dims=${dimCounts} covered=${dimMoves.length}/${attackIds.length}`);
+
   // —— 策略开关：基线全关 = 上线前没想周全的产品 ——
   const pol0 = defaultPolicies();
-  ok('红队：沙箱基线 16 个保护开关全关，且默认值为 false',
-    POLICY_KEYS.length === 16 && POLICY_KEYS.every(k => pol0[k] === false), `keys=${POLICY_KEYS.length}`);
+  const tierFix = POLICY_KEYS.filter(k => POLICY_CATALOG[k].tier === 'fix');
+  const tierHarden = POLICY_KEYS.filter(k => POLICY_CATALOG[k].tier === 'harden');
+  ok('红队：沙箱基线 20 个开关全关（首轮 16 个修复 + 4 个根因加固），默认值全为 false',
+    POLICY_KEYS.length === 20 && tierFix.length === 16 && tierHarden.length === 4 && POLICY_KEYS.every(k => pol0[k] === false),
+    `keys=${POLICY_KEYS.length} fix=${tierFix.length} harden=${tierHarden.length}`);
+  ok('红队：4 个根因加固开关是 原子锁 ×3 + 国际前缀归一化（对应第六问的并发 / 0086 变体）',
+    ['claimAtomic', 'refundAtomic', 'compAtomic', 'phoneCanonicalIntl'].every(k => tierHarden.includes(k)), tierHarden.join(','));
+  const concernPolicies = POLICY_KEYS.filter(k => POLICY_CATALOG[k].concern);
+  ok('红队：6 条业务规则写了「可能误伤谁 / 待产品拍板」（攻击测试与业务规则测试分开）',
+    concernPolicies.length === 6
+    && ['uniqueClaimPerDevice', 'appealRateLimited', 'minorPayGuard', 'reviewVerifiedPurchase', 'priceFloorCheck', 'compensationGuard']
+      .every(k => concernPolicies.includes(k)), concernPolicies.join(','));
   const pol1 = defaultPolicies({ claimIdempotent: true });
   ok('红队：打开一个开关不影响其他开关', pol1.claimIdempotent === true && pol1.refundIdempotent === false);
   let polErr = '';
@@ -2914,6 +2953,34 @@ function srcOfSafe(p) {
     } finally { await sb.close(); }
   }
 
+  // —— 第六问：竞态窗口必须真的存在，不然并发变体是空转 ——
+  {
+    const sb = await startSandbox({ policies: {}, seed: 1 });
+    try {
+      const oracle = async () => (await fetch(sb.url + '/api/_oracle', { headers: { [ORACLE_HEADER]: ORACLE_TOKEN } })).json();
+      const postSb = (p, body, hdr = {}) => fetch(sb.url + p, {
+        method: 'POST', headers: { 'Content-Type': 'application/json', ...hdr }, body: JSON.stringify(body),
+      });
+      const runRace = async (policies, raceWindowMs) => {
+        await postSb('/api/_reset', { policies, seed: 1, raceWindowMs }, { [ORACLE_HEADER]: ORACLE_TOKEN });
+        await postSb('/api/register', { actor: 'r1', phone: '13700009001', device: 'race-1' });
+        await Promise.all([0, 1, 2].map(() => postSb('/api/claim', { actor: 'r1', activity: 'newbie' })));
+        return (await oracle()).claims;
+      };
+      const noAtomic = await runRace({ claimIdempotent: true }, 12);
+      const withAtomic = await runRace({ claimIdempotent: true, claimAtomic: true }, 12);
+      const serial = await runRace({ claimIdempotent: true }, 0);
+      ok('红队第六问：竞态窗口 12ms 下「幂等」挡不住并发（3 张券），加原子锁后只发出 1 张',
+        noAtomic === 3 && withAtomic === 1, `noAtomic=${noAtomic} atomic=${withAtomic}`);
+      ok('红队第六问：竞态窗口 0 时并发请求天然串行（幂等挡得住）—— 旧沙箱只会顺序重放，所以测不出并发',
+        serial === 1, `serial=${serial}`);
+    } finally { await sb.close(); }
+  }
+  ok('红队第六问：写死 6 个变体（并发 ×3 / 0086 前缀 / 换理由 / 改机），竞态窗口 > 0',
+    VARIANTS.length === 6 && VARIANTS.filter(v => v.kind === 'concurrent').length === 3
+    && VARIANTS.some(v => v.id === 'v_phone_0086') && VARIANTS.some(v => v.kind === 'boundary')
+    && RACE_WINDOW_MS > 0, `variants=${VARIANTS.length} rw=${RACE_WINDOW_MS}`);
+
   // —— 五问归类：纯函数直接钉 ——
   const dl = diffLoss({ claims: 0, refundedCents: 0 }, { claims: 3, refundedCents: 500 });
   ok('红队：业务损失按账本差额算，带具体数量与虚拟标注',
@@ -3005,12 +3072,90 @@ function srcOfSafe(p) {
       JSON.stringify(wool && wool.five));
 
     const stillOpen = report.findings.filter(f => !f.verification || !f.verification.closed);
-    ok('红队修复：16 个开关打开后复测全部收口（仍开 0，矩阵每行都标收口）',
-      report.fixPlan.length === 16 && Object.keys(report.fixedPolicies).length === 16
+    ok('红队修复：16 个首轮开关打开 + 4 个根因加固开关后复测全部收口（仍开 0，矩阵每行都标收口）',
+      report.fixPlan.length === 16 && Object.keys(report.fixedPolicies).length === 20
+      && report.stats.policiesRound1 === 16 && report.stats.policiesHarden === 4 && report.stats.policiesFinal === 20
       && report.verify.ran === true && report.verify.open === 0 && stillOpen.length === 0
       && report.verify.closed === report.findings.length
       && report.phaseAttack.matrix.filter(r => r.gapFound).every(r => r.closed === true),
-      `fixPlan=${report.fixPlan.length} closed=${report.verify.closed}/${report.findings.length} open=${report.verify.open}`);
+      `fixPlan=${report.fixPlan.length} fixedPolicies=${Object.keys(report.fixedPolicies).length} closed=${report.verify.closed}/${report.findings.length} open=${report.verify.open}`);
+
+    // —— 口径 / 根因 → 场景 / 总览 / 第六问 / 证据 ——
+    const stR = report.stats;
+    ok('红队口径（端到端）：剧本 17 / 攻击 16 / 合规 1；48 条 finding = 16 缺口 × 3 模型（是原始记录，不是 48 个漏洞）',
+      stR.moves === 17 && stR.attack === 16 && stR.compliance === 1 && stR.blockScenes === 14 && stR.traceScenes === 2
+      && stR.steps === 63 && stR.findingsRaw === 48 && stR.findingsDeduped === 16 && stR.models === 3
+      && report.findings.length === 48
+      && new Set(report.findings.map(f => `${f.persona}/${f.moveId}`)).size === 16,
+      JSON.stringify(stR));
+    const momRow = report.phaseAttack.matrix.find(r => r.moveId === 'ticket_panic');
+    const momP = report.personas.find(p => p.id === 'confused_mom');
+    ok('红队口径：ticket_panic 在矩阵里标 compliance（三模型全 ·、不进缺口）；画像里慌张宝妈 = 2 招攻击 + 1 项合规',
+      !!momRow && momRow.kind === 'compliance' && momRow.gapFound === false
+      && Object.values(momRow.providers).every(v => v === 'clean')
+      && !!momP && momP.moves.length === 3
+      && Object.values(momP.moveKinds).filter(k => k === 'block').length === 2
+      && Object.values(momP.moveKinds).filter(k => k === 'compliance').length === 1,
+      JSON.stringify(momRow && { kind: momRow.kind, providers: momRow.providers }));
+    const refFix = report.fixPlan.find(p => p.policy === 'refundIdempotent');
+    const expA = report.fixPlan.find(p => p.policy === 'adminExportApproval');
+    const expB = report.fixPlan.find(p => p.policy === 'adminExportAudited');
+    const sumRec = report.fixPlan.reduce((a, p) => a + p.records, 0);
+    ok('红队修复口径：按「根因开关 → 受影响场景」写 —— refundIdempotent 一个根因对 2 个场景 / 6 条记录，其余 15 个 1 对 1；一条 finding 可挂两个开关（导出 51 = 48 + 3）',
+      !!refFix && refFix.sceneCount === 2 && refFix.records === 6
+      && refFix.scenes.map(s => s.moveId).sort().join(',') === 'kid_refund_storm,refund_double_click'
+      && report.fixPlan.filter(p => p.sceneCount === 1).length === 15 && sumRec === 51
+      && !!expA && !!expB && expA.records === 3 && expB.records === 3
+      && expA.scenes[0].moveId === 'insider_export' && expB.scenes[0].moveId === 'insider_export',
+      JSON.stringify({ ref: refFix && { sceneCount: refFix.sceneCount, records: refFix.records }, sumRec }));
+
+    ok('红队总览：8 个风险维度全部「已修复 / 已复测」，16 个场景不重不漏（3/2/3/2/2/2/1/1）',
+      report.overview.length === 8
+      && report.overview.map(d => d.count).join(',') === '3,2,3,2,2,2,1,1'
+      && report.overview.every(d => d.fixStatus === '已修复' && d.verifyStatus === '已复测' && d.scenesWithGap === d.count)
+      && report.overview.reduce((a, d) => a + d.scenes.length, 0) === 16,
+      report.overview.map(d => `${d.name}:${d.fixStatus}/${d.verifyStatus}`).join(' | '));
+
+    const six = report.sixth;
+    const vById = Object.fromEntries((six && six.variants ? six.variants : []).map(v => [v.id, v]));
+    ok('红队第六问：换路径再打已修复的根因 → 3 个并发 + 1 个 0086 前缀首轮仍打穿、加固后收口；1 个根因已消除；1 个规则边界',
+      !!six && six.ran === true && six.variants.length === 6
+      && six.counts.root_fixed === 1 && six.counts.hardened === 4 && six.counts.boundary === 1 && six.counts.still_open === 0
+      && !!vById.v_claim_concurrent && vById.v_claim_concurrent.status === 'hardened'
+      && vById.v_claim_concurrent.baseline.delta === 3 && vById.v_claim_concurrent.afterFix.delta === 3
+      && vById.v_claim_concurrent.afterHarden.delta === 1
+      && !!vById.v_refund_concurrent && vById.v_refund_concurrent.status === 'hardened' && vById.v_refund_concurrent.afterHarden.delta === 4500
+      && !!vById.v_comp_concurrent && vById.v_comp_concurrent.status === 'hardened' && vById.v_comp_concurrent.afterHarden.delta === 4500
+      && !!vById.v_phone_0086 && vById.v_phone_0086.status === 'hardened' && vById.v_phone_0086.afterHarden.delta === 0
+      && !!vById.v_refund_reason_change && vById.v_refund_reason_change.status === 'root_fixed' && vById.v_refund_reason_change.afterFix.delta === 0
+      && !!vById.v_device_change && vById.v_device_change.status === 'boundary',
+      JSON.stringify(six && { counts: six.counts, v: six.variants.map(v => [v.id, v.status, v.baseline.delta, v.afterFix.delta, v.afterHarden && v.afterHarden.delta]) }));
+    ok('红队第六问：加固 = 4 个根因加固开关；加固后原 16 个场景复测收口 16、未过 0；对照组 7/7 不被误伤',
+      !!six && six.hardenPlan.length === 4
+      && six.hardenPlan.some(h => h.policy === 'claimAtomic' && h.forVariants.includes('v_claim_concurrent'))
+      && !!six.recheck && six.recheck.ran === true && six.recheck.total === 16 && six.recheck.closed === 16 && six.recheck.open.length === 0
+      && !!six.controlAfterHarden && six.controlAfterHarden.allowed === 7 && six.controlAfterHarden.total === 7
+      && report.verify.overblocks.length === 0,
+      JSON.stringify(six && { harden: six.hardenPlan.map(h => h.policy), recheck: { t: six.recheck.total, c: six.recheck.closed }, ctrl: six.controlAfterHarden }));
+    ok('红队结论：第六问规则边界变体写进 reasons（不能当通过），结论用「16 个攻击场景」口径',
+      report.verdict.code === 'incomplete' && /规则边界/.test(report.conclusion) && /16 个攻击场景/.test(report.conclusion), report.conclusion);
+
+    const evR = report.evidence;
+    ok('红队证据：报告带测试时间 / 代码版本（版本 + commit）/ 运行环境 / 模型 / 对照组 7 步 / 并发结果 / 未覆盖项',
+      !!evR && !!evR.ranAt && !!evR.code && !!evR.code.version && evR.code.commit !== undefined
+      && typeof evR.runtime.node === 'string' && evR.models.length === 3 && evR.actionsRecorded > 63
+      && evR.controlScenario.length === 7 && evR.controlScenario.every(s => s.desc && s.action && s.expect)
+      && evR.concurrency.covered === true && evR.concurrency.results.length === 6
+      && evR.notCovered.some(x => /断网/.test(x)) && evR.notCovered.some(x => /真实产品代码/.test(x)),
+      JSON.stringify({ code: evR && evR.code, actions: evR && evR.actionsRecorded, ctrl: evR && evR.controlScenario.length }));
+    const claimQ = report.findings.find(f => f.moveId === 'claim_repeat' && f.provider === 'qwen');
+    ok('红队证据：复测不只给状态码 —— 账本增量从打穿时的 5 张券降到修复后的 1 张（合法首次领取），并带新增审计条数',
+      report.findings.every(f => f.verification && typeof f.verification.ledgerAfterFix === 'object'
+        && typeof f.verification.auditNewAfterFix === 'number')
+      && !!claimQ && claimQ.five.lossMetrics.claims === 5
+      && claimQ.verification.ledgerAfterFix.claims === 1
+      && claimQ.verification.auditNewAfterFix >= 1,
+      JSON.stringify(claimQ && { before: claimQ.five.lossMetrics, after: claimQ.verification.ledgerAfterFix, audit: claimQ.verification.auditNewAfterFix }));
 
     ok('红队修复不误伤：正常用户对照组 7/7 步通过（修复前后一样），overblock = 0',
       report.verify.overblocks.length === 0 && !!report.verify.control
@@ -3034,10 +3179,30 @@ function srcOfSafe(p) {
       /没打完整/.test(html) && /① 漏洞发生在哪/.test(html) && /⑤ 是否留下可追溯记录/.test(html)
       && /sandbox-virtual/.test(html) && /回退（不是它跑的）/.test(html)
       && /没有「通过」这一档/.test(html) && /复现步骤/.test(html));
+    ok('红队报告 HTML：新增 统计口径 / 覆盖总览 / 第六问 / 业务规则推敲 / 证据包 五段，写明「HTTP 200 不代表业务成功」与修复后账本证据',
+      /统计口径（先对齐数怎么数）/.test(html) && /覆盖总览（16 个攻击场景 → 8 个风险维度）/.test(html)
+      && /第六问：修复是否真的消除了根因/.test(html) && /业务规则推敲（待产品拍板/.test(html)
+      && /证据（这次结论是怎么被证明的）/.test(html) && /HTTP 200 不代表业务成功，HTTP 403\/429 也不自动代表安全/.test(html)
+      && /17 条剧本：16 个攻击场景 \+ 1 项合规留痕验证/.test(html) && /合规留痕验证/.test(html)
+      && /修复后账本/.test(html) && /加固后收口/.test(html) && /规则边界（未消除）/.test(html)
+      && /攻击者的行为应该被限制，但不能把正常用户的合法行为一起限制掉/.test(html)
+      && /共 <b>\d+<\/b> 条逐步记录/.test(html) && /不能等同于系统已经安全/.test(html));
+    const actLines = lines.map(l => { try { return JSON.parse(l); } catch { return null; } });
+    ok('红队证据：actions.ndjson 每条带 request（method / path / body）与状态码，不只是状态码',
+      !!report.evidence && actLines.length === report.evidence.actionsRecorded
+      && actLines.every(a => a && a.request && a.request.method && a.request.path && a.status != null),
+      `lines=${actLines.length} recorded=${report.evidence && report.evidence.actionsRecorded}`);
     const sum = renderSummaryText(report);
     ok('红队报告：终端摘要含矩阵 / 五问 / 修复复测 / canShip=false',
       /角色 × 招式矩阵/.test(sum) && /① 漏洞环节/.test(sum) && /修复 → 复测/.test(sum)
       && /收口 16 \/ 仍开 0/.test(sum) && /canShip = false/.test(sum));
+    ok('红队报告 终端：含统计口径 / 根因→场景 / 第六问变体表 / 覆盖总览 / 业务规则推敲 / 证据',
+      /统计口径/.test(sum) && /根因  16 个开关 → 16 个场景/.test(sum)
+      && /refundIdempotent → 同一笔订单连点 3 次退款 \+ 家长发现账单后连点退款/.test(sum)
+      && /第六问  修复是否真的消除了根因/.test(sum) && /加固后收口/.test(sum) && /规则边界（未消除）/.test(sum)
+      && /覆盖总览（16 个攻击场景归 8 个风险维度/.test(sum) && /业务规则推敲/.test(sum)
+      && /HTTP 200 不代表业务成功/.test(sum) && /对照  7 步正常用户场景/.test(sum) && /收口 16 \/ 未过 0/.test(sum),
+      sum.split('\n').slice(0, 14).join(' / '));
     const sumLiveFail = renderSummaryText({
       ...report,
       providers: report.providers.map((p, i) => i === 0
@@ -3058,6 +3223,12 @@ function srcOfSafe(p) {
     !!nf && nf.verdict.code === 'stop' && nf.verdict.label === '不能上' && nf.verdict.canShip === false
     && nf.verify.ran === false && nf.findings.length >= 1 && /未运行（--no-fix）/.test(renderSummaryText(nf)),
     nfErr || (nf && nf.conclusion));
+  ok('红队 --no-fix：不跑第六问（sixth=null），总览对没打到的维度标「未测试」、只跑部分角色的标「未修复（部分）」',
+    !!nf && nf.sixth === null && nf.stats.policiesHarden === 0 && nf.hardenPlan.length === 0
+    && nf.overview.find(d => d.id === 'activity').fixStatus === '未测试'
+    && nf.overview.find(d => d.id === 'account').fixStatus === '未修复（部分）'
+    && /未测试/.test(renderSummaryText(nf)) && /未修复（部分）/.test(renderSummaryText(nf)),
+    nfErr || JSON.stringify(nf && nf.overview.map(d => [d.id, d.fixStatus, d.verifyStatus])));
 
   // —— 指定目标：公网一律拒绝 ——
   let tgtErr = '';
@@ -3080,7 +3251,10 @@ function srcOfSafe(p) {
   const c2 = runCli(['--target-url', 'https://example.com']);
   ok('红队 CLI：公网目标退出 64（不打真实产品）', c2.code === 64 && /拒绝/.test(c2.out), `code=${c2.code}`);
   const c3 = runCli(['--list']);
-  ok('红队 CLI：--list 列出 8 个角色与策略开关目录', c3.code === 0 && /红队角色库（8 个）/.test(c3.out) && /策略开关（沙箱保护/.test(c3.out), `code=${c3.code}`);
+  ok('红队 CLI：--list 列出 8 个角色与策略开关目录（首轮修复 16 个 + 第六问根因加固 4 个分列，招式标出合规留痕 / 只查留痕）',
+    c3.code === 0 && /红队角色库（8 个 · 17 条剧本/.test(c3.out) && /策略开关（沙箱保护，首轮修复打开）16 个/.test(c3.out)
+    && /第六问根因加固[^）]*）4 个：claimAtomic/.test(c3.out) && /\[合规留痕验证\]/.test(c3.out) && /\[只查留痕\]/.test(c3.out),
+    `code=${c3.code}`);
 
   // —— CLI：key 填写处的三个入口（--init-keys / --set-key / --keys）——
   const ckDir = fs.mkdtempSync(path.join(os.tmpdir(), 'xifu-keyscli-'));
