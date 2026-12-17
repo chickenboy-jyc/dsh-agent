@@ -1,0 +1,204 @@
+#!/usr/bin/env node
+// 打「双击安装」的安装包（NSIS），产物：dist/希孚之翼-Setup-v<版本>.exe
+//
+// 和 build-exe.mjs 的分工：
+//   build-exe.mjs       → 便携版目录 dist/希孚之翼-win32-x64/（拷走就能用，解压即用）
+//   本脚本              → 安装包 dist/希孚之翼-Setup-v<版本>.exe
+//                         双击 → 选目录 → 拷文件 → 桌面/开始菜单快捷方式 → 卸载程序
+//
+// ── 为什么是 NSIS，不是 electron-builder ───────────────────────────
+//
+// 这个仓库是零依赖的（lockfile 那盏灯绿，靠的就是"没有 node_modules"）。
+// electron-builder 会拉几百个 npm 包、还要下 winCodeSign 和 NSIS 运行时。
+// NSIS 是唯一被广泛使用的免费安装器编译器里，**可以当外部工具用**的那个：
+// 单个 makensis.exe + 语言文件 + 图标，不需要 npm，也不需要管理员权限。
+// 本脚本不 add 任何依赖，只调用本机的 makensis.exe（和 build-exe 调 Electron 缓存是一个路数）。
+//
+// ── 安装包做了什么 ─────────────────────────────────────────────────
+//
+//   · 装到 $LOCALAPPDATA\Programs\希孚之翼（当前用户，不要管理员，不弹 UAC 的「管理员」）
+//   · 桌面 + 开始菜单快捷方式
+//   · 在「设置 → 应用」里登记（HKCU\...\Uninstall\XifuZhiyi），带卸载程序
+//   · 结束页可以勾「运行 希孚之翼」
+//   · 安装包里**只带一份 exe**（希孚之翼.exe）。便携版那个 electron.exe 硬链接别名不进包 ——
+//     硬链接无法跨安装包保留，带进去就是两份 180MB。装完要英文别名可以自己
+//     `mklink /H electron.exe 希孚之翼.exe`（docs/跑起来.md 里写了）。
+//
+// 用法：
+//   node electron/build-installer.mjs
+//   MAKENSIS=C:\path\to\makensis.exe node electron/build-installer.mjs
+//
+// 前提：先跑 node electron/build-exe.mjs（要用 dist 目录）；本机有 makensis.exe。
+// 找不到 makensis 时会打印下载地址 —— NSIS 官方的 zip 绿色包解压即用，不用安装。
+
+import fs from 'node:fs';
+import path from 'node:path';
+import os from 'node:os';
+import { execFileSync } from 'node:child_process';
+
+const ROOT = path.join(import.meta.dirname, '..');
+const APP_NAME = '希孚之翼';
+const DIST = path.join(ROOT, 'dist');
+const SRC = path.join(DIST, `${APP_NAME}-win32-x64`);
+const OUT_FILE = path.join(DIST, `${APP_NAME}-Setup-v${JSON.parse(fs.readFileSync(path.join(ROOT, 'package.json'), 'utf8')).version}.exe`);
+const ICON = path.join(ROOT, 'electron', 'app.ico');
+const VER = JSON.parse(fs.readFileSync(path.join(ROOT, 'package.json'), 'utf8')).version;
+
+// ── 0) 找 makensis ────────────────────────────────────────────────
+// 顺序：环境变量 → 本机约定位置 → PATH。找不到就说清怎么装，别让人猜。
+function findMakensis() {
+  const cands = [];
+  if (process.env.MAKENSIS) cands.push(process.env.MAKENSIS);
+  cands.push(path.join(os.homedir(), 'AppData', 'Local', 'xifu-build-tools', 'nsis', 'nsis-3.10', 'makensis.exe'));
+  cands.push(path.join(process.env['ProgramFiles(x86)'] || 'C:\\Program Files (x86)', 'NSIS', 'makensis.exe'));
+  cands.push(path.join(process.env.ProgramFiles || 'C:\\Program Files', 'NSIS', 'makensis.exe'));
+  for (const c of cands) if (c && fs.existsSync(c)) return c;
+  return null;
+}
+const makensis = findMakensis();
+if (!makensis) {
+  console.error(`找不到 makensis.exe。
+NSIS 官方绿色包（解压即用，不用安装）：
+  https://nsis.sourceforge.io/Download  →  NSIS 3.10 zip
+解压到 C:\\Users\\<你>\\AppData\\Local\\xifu-build-tools\\nsis\\nsis-3.10\\
+或者设置环境变量 MAKENSIS 指向 makensis.exe，再跑本脚本。`);
+  process.exit(1);
+}
+console.log(`  makensis  ${makensis}`);
+
+if (!fs.existsSync(path.join(SRC, `${APP_NAME}.exe`))) {
+  console.error(`dist 里没有 ${APP_NAME}.exe —— 先跑 node electron/build-exe.mjs 产出便携目录。`);
+  process.exit(1);
+}
+
+// ── 1) 清掉"跑过自测"留下的 logs ────────────────────────────────
+// 2026-12-17 踩过：打包后跑 electron/selftest.mjs，server 把 logs/.dev-token
+// 和 server.log（里面是绝对路径）写进 resources/app/logs，随后被压进 zip 发出去。
+// 安装包照同一目录走，所以这里先扫一遍，有就删 —— 打包产物必须只有该有的东西。
+for (const junk of ['resources/app/logs', 'debug.log']) {
+  const p = path.join(SRC, junk);
+  if (fs.existsSync(p)) {
+    fs.rmSync(p, { recursive: true, force: true });
+    console.log(`  清理打包残留：${junk}`);
+  }
+}
+
+// ── 2) 写 .nsi 脚本到临时目录 ───────────────────────────────────
+// 不用模板串：NSIS 的变量写作 ${VAR}，在 JS 模板串里会被当成插值吃掉。
+const L = (s) => s;   // 仅为了下面阅读时一眼看出是「行」
+const nsiLines = [
+  'Unicode true',
+  `!define APP_NAME "${APP_NAME}"`,
+  `!define APP_VERSION "${VER}"`,
+  `!define OUT_FILE "${OUT_FILE}"`,
+  `!define SRC_DIR "${SRC}"`,
+  `!define ICON "${ICON}"`,
+
+  'Name "${APP_NAME}"',
+  'Caption "安装 ${APP_NAME}"',
+  'OutFile "${OUT_FILE}"',
+  // 当前用户级安装：不用管理员，不弹 UAC 的「管理员」提示。
+  // 装进 Program Files 才是要管理员的那种做法；这是自用工具，LOCALAPPDATA 足够。
+  'InstallDir "$LOCALAPPDATA\\Programs\\${APP_NAME}"',
+  'InstallDirRegKey HKCU "Software\\XifuZhiyi" "InstallDir"',
+  'RequestExecutionLevel user',
+  'Icon "${ICON}"',
+  'UninstallIcon "${ICON}"',
+  'BrandingText "希孚之翼 v${APP_VERSION}"',
+
+  // 文件属性里的版本信息（右键属性 → 详细信息）
+  'VIProductVersion "${APP_VERSION}.0"',
+  'VIAddVersionKey /LANG=2052 "ProductName" "希孚之翼"',
+  'VIAddVersionKey /LANG=2052 "FileDescription" "希孚之翼 安装程序"',
+  'VIAddVersionKey /LANG=2052 "FileVersion" "${APP_VERSION}"',
+  'VIAddVersionKey /LANG=2052 "ProductVersion" "${APP_VERSION}"',
+  'VIAddVersionKey /LANG=2052 "LegalCopyright" "MIT"',
+
+  // 安装包体积大头是 180MB 的 Electron exe，LZMA 比默认 zlib 小一截。
+  // 顺序有讲究：SetCompressorDictSize 必须在 SetCompressor /SOLID lzma 之后，
+  // 放在前面会报 warning 8026「compressor is not set to LZMA」并被忽略。
+  'SetCompressor /SOLID lzma',
+  'SetCompressorDictSize 64',
+
+  '!include "MUI2.nsh"',
+  '!define MUI_ABORTWARNING',
+  '!define MUI_ICON "${ICON}"',
+  '!define MUI_UNICON "${ICON}"',
+  '!define MUI_WELCOMEPAGE_TITLE "安装 希孚之翼"',
+  // 注意：这里是 JS 字符串，NSIS 的换行写法 $\r$\n 必须写成 $\\r$\\n，
+  // 否则 JS 先吃掉反斜杠，把真实 CR/LF 塞进字符串 → NSIS 报 unterminated string。
+  '!define MUI_WELCOMEPAGE_TEXT "希孚之翼 —— 上线前工程化体检。$\\r$\\n$\\r$\\n给代码做体检：12 盏灯、3 秒、不要 API key、不联网。$\\r$\\n$\\r$\\n装到当前用户目录，不需要管理员权限。"',
+  '!define MUI_FINISHPAGE_TITLE "希孚之翼 装好了"',
+  '!define MUI_FINISHPAGE_TEXT "双击桌面或开始菜单里的「希孚之翼」就能用。$\\r$\\n$\\r$\\n卸载：设置 → 应用 → 希孚之翼 → 卸载。"',
+  '!define MUI_FINISHPAGE_RUN "$INSTDIR\\希孚之翼.exe"',
+  '!define MUI_FINISHPAGE_RUN_TEXT "现在就运行 希孚之翼"',
+
+  '!insertmacro MUI_PAGE_WELCOME',
+  '!insertmacro MUI_PAGE_DIRECTORY',
+  '!insertmacro MUI_PAGE_INSTFILES',
+  '!insertmacro MUI_PAGE_FINISH',
+  '!insertmacro MUI_UNPAGE_CONFIRM',
+  '!insertmacro MUI_UNPAGE_INSTFILES',
+  '!insertmacro MUI_LANGUAGE "SimpChinese"',
+
+  'Section "希孚之翼（主程序）" SecMain',
+  '  SectionIn RO',
+  '  SetShellVarContext current',
+  '  SetOutPath "$INSTDIR"',
+  // /x electron.exe：便携目录里那个英文别名是硬链接，安装包里带两份就是 360MB。
+  // 只装主名一份，省 180MB。
+  '  File /r /x "electron.exe" "${SRC_DIR}\\*.*"',
+
+  // 卸载程序 + 目录登记
+  '  WriteUninstaller "$INSTDIR\\uninstall.exe"',
+  '  WriteRegStr HKCU "Software\\Microsoft\\Windows\\CurrentVersion\\Uninstall\\XifuZhiyi" "DisplayName" "希孚之翼"',
+  '  WriteRegStr HKCU "Software\\Microsoft\\Windows\\CurrentVersion\\Uninstall\\XifuZhiyi" "DisplayVersion" "${APP_VERSION}"',
+  '  WriteRegStr HKCU "Software\\Microsoft\\Windows\\CurrentVersion\\Uninstall\\XifuZhiyi" "Publisher" "希孚之翼"',
+  '  WriteRegStr HKCU "Software\\Microsoft\\Windows\\CurrentVersion\\Uninstall\\XifuZhiyi" "DisplayIcon" "$INSTDIR\\app.ico"',
+  '  WriteRegStr HKCU "Software\\Microsoft\\Windows\\CurrentVersion\\Uninstall\\XifuZhiyi" "InstallLocation" "$INSTDIR"',
+  '  WriteRegStr HKCU "Software\\Microsoft\\Windows\\CurrentVersion\\Uninstall\\XifuZhiyi" "UninstallString" "$\\"$INSTDIR\\uninstall.exe$\\""',
+  '  WriteRegDWORD HKCU "Software\\Microsoft\\Windows\\CurrentVersion\\Uninstall\\XifuZhiyi" "NoModify" 1',
+  '  WriteRegDWORD HKCU "Software\\Microsoft\\Windows\\CurrentVersion\\Uninstall\\XifuZhiyi" "NoRepair" 1',
+  '  WriteRegStr HKCU "Software\\XifuZhiyi" "InstallDir" "$INSTDIR"',
+
+  // 快捷方式：桌面 + 开始菜单（当前用户）
+  '  CreateShortCut "$DESKTOP\\希孚之翼.lnk" "$INSTDIR\\希孚之翼.exe" "" "$INSTDIR\\app.ico" 0',
+  '  CreateDirectory "$SMPROGRAMS\\希孚之翼"',
+  '  CreateShortCut "$SMPROGRAMS\\希孚之翼\\希孚之翼.lnk" "$INSTDIR\\希孚之翼.exe" "" "$INSTDIR\\app.ico" 0',
+  '  CreateShortCut "$SMPROGRAMS\\希孚之翼\\卸载 希孚之翼.lnk" "$INSTDIR\\uninstall.exe" "" "$INSTDIR\\app.ico" 0',
+  'SectionEnd',
+
+  'Section "Uninstall"',
+  '  SetShellVarContext current',
+  '  Delete "$DESKTOP\\希孚之翼.lnk"',
+  '  RMDir /r "$SMPROGRAMS\\希孚之翼"',
+  '  DeleteRegKey HKCU "Software\\Microsoft\\Windows\\CurrentVersion\\Uninstall\\XifuZhiyi"',
+  '  DeleteRegKey HKCU "Software\\XifuZhiyi"',
+  '  RMDir /r "$INSTDIR"',
+  'SectionEnd',
+];
+const nsi = nsiLines.join('\r\n') + '\r\n';
+const tmpDir = fs.mkdtempSync(path.join(os.tmpdir(), 'xifu-nsi-'));
+const nsiFile = path.join(tmpDir, 'installer.nsi');
+// 必须带 UTF-8 BOM：`Unicode true` 的 makensis 3.x 遇到无 BOM 的 UTF-8 会直接
+// 「Bad text encoding」罢工（2026-12-17 首次编译就栽在第 29 行那句中文 Caption 上）。
+// 无 BOM 时 NSIS 按系统 ANSI 代码页(GBK)读，中文全成乱码字节，解析失败。
+fs.writeFileSync(nsiFile, '\uFEFF' + nsi, 'utf8');
+// 调试用：XIFU_NSI_KEEP=<路径> 可以留一份 .nsi 副本（排查 makensis 报错时看它）
+if (process.env.XIFU_NSI_KEEP) fs.copyFileSync(nsiFile, process.env.XIFU_NSI_KEEP);
+
+// ── 3) 编译 ─────────────────────────────────────────────────────
+console.log(`  打包 ${path.basename(OUT_FILE)}（solid LZMA，要几十秒）…`);
+try {
+  execFileSync(makensis, ['/V2', nsiFile], { stdio: 'inherit', timeout: 600000, cwd: ROOT });
+} catch (e) {
+  console.error(`makensis 失败（exit ${e.status}）：见上面的报错行。`);
+  console.error(`.nsi 留在：${nsiFile}`);
+  process.exit(1);
+}
+
+const st = fs.statSync(OUT_FILE);
+console.log(`\n  完成  ${OUT_FILE}`);
+console.log(`  体积  ${(st.size / 1024 / 1024).toFixed(1)} MB`);
+console.log(`  双击  → 选目录 → 装完桌面/开始菜单有快捷方式 → 设置→应用 里能卸载`);
+process.exit(0);

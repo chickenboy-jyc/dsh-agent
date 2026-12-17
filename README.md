@@ -71,7 +71,7 @@ tally  green 12 / red 0 / gray 0
 
 **清单列在下面不叫说了，写进判定句才叫说了。** `canShip` 四档恒为 `false`：这工具从来没资格点头；退出码仍只跟灯板走（0/1/2），那是给 CI 当闸门用的另一件事。
 
-**[下载便携版 exe](https://github.com/chickenboy-jyc/dsh-agent/releases/latest)**（双击就开，不用装 Node）· [浏览器界面](#三十秒它是干什么的) · [命令行](#三十秒它是干什么的)
+**[下载安装包 / 便携包](https://github.com/chickenboy-jyc/dsh-agent/releases/latest)**（`希孚之翼-Setup-v*.exe` 双击装、带快捷方式和卸载；`*-win32-x64.zip` 解压即用；都不用装 Node）· [浏览器界面](#三十秒它是干什么的) · [命令行](#三十秒它是干什么的)
 
 ---
 
@@ -368,7 +368,24 @@ node bin/agent.mjs <路径> --mock                  # 预演：无 key 走完整
 node bin/agent.mjs <路径> --fix-plan-only          # 只生成修复方案（要真 harness，不要体检）
 node bin/agent.mjs <路径> --fix-plan              # 体检 + 生成方案（两轮 harness，可能较慢）
 node electron/build-exe.mjs                       # 打便携版 exe（不用装 Node）
+node electron/build-installer.mjs                 # 再打双击安装包 dist/希孚之翼-Setup-v<版本>.exe（要本机 makensis，见脚本头）
 ```
+
+**安装包和便携版的区别**（`electron/build-installer.mjs`，手工写 NSIS 脚本，同样零 npm 依赖）：
+
+| | 便携版 `*-win32-x64.zip` | 安装包 `希孚之翼-Setup-v*.exe` |
+|---|---|---|
+| 怎么用 | 解压，双击 `希孚之翼.exe` | 双击 → 下一步 → 完成 |
+| 装到哪 | 你解压的目录 | `%LOCALAPPDATA%\Programs\希孚之翼`（当前用户，不要管理员） |
+| 快捷方式 | 无 | 桌面 + 开始菜单 |
+| 卸载 | 删目录 | 设置 → 应用 → 希孚之翼，或 `uninstall.exe /S` |
+| 体积 | 约 260MB 解压后 | 75MB（solid LZMA；包内只带 `希孚之翼.exe` 一份，便携版里那个 `electron.exe` 硬链接别名不进包） |
+| 静默安装 | — | `希孚之翼-Setup-v0.4.0.exe /S`（验证过：装完 21 个条目、`electron.exe` 不在、无 `logs/`；卸载后目录/快捷方式/注册表全清） |
+
+> 2026-12-17 实测：安装包在本机正常目录（如桌面/下载/Temp）双击和 `/S` 都通过；
+> **放在本仓库 `dsh-agent\` 目录里面跑会秒退（exit 2）**——连 5 行的最小 NSIS 测试安装包也一样，
+> 但同一个 exe 拷出去就正常，系统自带 `hostname.exe` 放进去也正常。是这台机器对这个目录的环境限制，
+> 不是包的问题。要试装请先把安装包拷到桌面/下载再双击。
 
 **打完别只看"打包成功"，要拿包里那份自测**（源码改过就会落后）：
 
