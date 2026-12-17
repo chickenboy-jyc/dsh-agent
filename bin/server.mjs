@@ -16,6 +16,10 @@ import { renderReplay, analyze, readTrace } from '../lib/replay.mjs';
 import { resolveDsh, readApiKey } from '../lib/dsh-driver.mjs';
 import { reportEngineFreshness } from '../lib/engine-fresh.mjs';
 import { runCheckup } from '../lib/checkup.mjs';
+import { runRedteam } from '../lib/redteam/runner.mjs';
+import { renderSummaryText } from '../lib/redteam/report.mjs';
+import { runReliability } from '../lib/reliability/runner.mjs';
+import { renderRelSummaryText } from '../lib/reliability/report.mjs';
 import { sameOrigin, within, foldDecision, errCode, NOISE_CODES } from '../lib/boundary.mjs';
 
 const HERE = path.dirname(fileURLToPath(import.meta.url));
@@ -58,6 +62,16 @@ const BUILD_FILES = [
   'lib/replay.mjs',
   'lib/dsh-driver.mjs',
   'tools/index.mjs',
+  // 页面上的 ② ③ 两个测试入口由服务端直接调这两套库跑 ——
+  // 它们改了而指纹不变，就会出现"端口上那个副本看着一样、跑出来的结论却是旧的"。
+  'lib/redteam/runner.mjs',
+  'lib/redteam/report.mjs',
+  'lib/redteam/personas.mjs',
+  'lib/redteam/sandbox.mjs',
+  'lib/reliability/runner.mjs',
+  'lib/reliability/report.mjs',
+  'lib/reliability/chaos.mjs',
+  'lib/reliability/target.mjs',
   'web/app.js',
   'web/index.html',
   'web/style.css',
@@ -443,6 +457,138 @@ async function handleCheckup(req, res) {
   return json(res, 200, payload);
 }
 
+// ─────────────────────── ② 8 个 agent 攻击 / ③ 被动故障 ───────────────────────
+//
+// 这两项和 ① 有一个根本区别，接口形状必须把它体现出来：**它们不接 target**。
+// 红队打的是内置沙箱（虚拟用户 / 虚拟支付 / 虚拟投诉渠道），被动故障跑的是
+// 本机沙箱子进程（真杀掉再重启，账本落在临时目录）。两者都只监听 127.0.0.1。
+// 为什么不能接 target：把「恶意用户能不能钻规则漏洞」打到真实项目上，
+// 就是在给用户的数据造脏；而且这两件事本来就只能在能随手造账号、造退款、
+// 造并发、真杀进程的沙箱里测。接口收了 target 反而会让人以为"它测了我的项目"。
+//
+// 三项是分开跑的：这里各给各的响应，谁也不拼谁的结论（没有 combined / overall 字段）。
+// 同一项同时只允许跑一次 —— 重复点是其次，主要是两项都吃 CPU/子进程，
+// 并发跑来只会互相拖慢然后超时，看起来像"工具卡死了"。
+const RUNNING_TESTS = new Set();
+
+// 固定名字的「最新报告」副本。写失败不影响本次结果（见两个 runner 的落盘部分）。
+// 只按名字白名单取，不接任意路径：?test= 是查询串，谁都能改。
+const LATEST_REPORTS = {
+  redteam: { file: 'redteam-latest.html', name: '② 8 个 agent 攻击' },
+  reliability: { file: 'reliability-latest.html', name: '③ 被动故障' },
+};
+
+function handleReport(req, res, url) {
+  const key = url.searchParams.get('test') || '';
+  const hit = LATEST_REPORTS[key];
+  if (!hit) {
+    return json(res, 400, { error: `test 只能是 ${Object.keys(LATEST_REPORTS).join(' / ')}` });
+  }
+  const file = path.join(RUNS, hit.file);
+  if (!fs.existsSync(file)) {
+    return json(res, 404, { error: `还没有报告：先在页面上跑一次 ${hit.name}` });
+  }
+  res.writeHead(200, { 'content-type': 'text/html; charset=utf-8', 'cache-control': 'no-store', [MARKER]: MARKER_VALUE });
+  if (req.method === 'HEAD') return res.end();
+  return fs.createReadStream(file).pipe(res);
+}
+
+async function handleRedteam(req, res) {
+  req.resume();   // 不读参数，但要把 body 收完，否则 keep-alive 连接复用会卡住
+  if (RUNNING_TESTS.has('redteam')) {
+    return json(res, 409, { error: '② 8 个 agent 攻击 正在跑，等它跑完再点。' });
+  }
+  RUNNING_TESTS.add('redteam');
+  try {
+    const stamp = new Date().toISOString().replace(/[:.]/g, '-').slice(0, 19);
+    const outDir = path.join(RUNS, `redteam-${stamp}`);
+    // live:false —— 没配 key 的模型是确定性回退，报告里会如实写「没打完整」。
+    // 页面不替用户决定「要不要花 key」：想用真模型选招走 CLI（node bin/redteam.mjs --real）。
+    const report = await runRedteam({ live: false, fix: true, seed: 1, outDir });
+
+    const st = report.stats || {};
+    const vf = report.verify || {};
+    const ev = report.evidence || {};
+    // 「打穿场景」按角色 × 招去重（16 个），不是 finding 原始条数（16 × 模型数）——
+    // 口径错一个数，页面上的"已收口"就会看起来像只收了一半。
+    const scenes = (report.overview || []).flatMap((d) => d.scenes || []);
+    const withGap = scenes.filter((s) => s.gapFound === true);
+    const closedScenes = withGap.filter((s) => s.closed === true).length;
+
+    logLine('info', `红队 ${outDir}`, {
+      verdict: report.verdict.code, gap: withGap.length, closed: closedScenes, open: vf.open ?? 0,
+    });
+    return json(res, 200, {
+      ok: true,
+      test: 'redteam',
+      ranAt: report.stamp,
+      verdict: report.verdict,
+      conclusion: report.conclusion,
+      summary: renderSummaryText(report),
+      stats: {
+        personas: report.personas.length,
+        providers: report.providers.length,
+        liveProviders: report.providers.filter((p) => p.mode === 'live').length,
+        moves: st.moves, attack: st.attack, compliance: st.compliance, steps: st.steps,
+        gapScenes: withGap.length,
+        closedScenes,
+        openScenes: withGap.length - closedScenes,
+        overblocks: (vf.overblocks || []).length,
+        findingsRaw: st.findingsRaw,
+        policiesRound1: st.policiesRound1, policiesHarden: st.policiesHarden, policiesFinal: st.policiesFinal,
+        actions: ev.actionsRecorded,
+      },
+      notCovered: ev.notCovered || [],
+      report: { dir: `runs/redteam-${stamp}`, url: '/api/report?test=redteam' },
+    });
+  } catch (e) {
+    logLine('error', `红队没跑起来：${e.message}`, { stack: String(e.stack || '').split('\n').slice(0, 3) });
+    return json(res, 500, { error: `红队没跑起来：${e.message}` });
+  } finally {
+    RUNNING_TESTS.delete('redteam');
+  }
+}
+
+async function handleReliability(req, res) {
+  req.resume();
+  if (RUNNING_TESTS.has('reliability')) {
+    return json(res, 409, { error: '③ 被动故障 正在跑，等它跑完再点。' });
+  }
+  RUNNING_TESTS.add('reliability');
+  try {
+    const stamp = new Date().toISOString().replace(/[:.]/g, '-').slice(0, 19);
+    const outDir = path.join(RUNS, `reliability-${stamp}`);
+    const report = await runReliability({ fix: true, seed: 1, outDir });
+    const st = report.stats || {};
+    const ev = report.evidence || {};
+
+    logLine('info', `被动故障 ${outDir}`, {
+      verdict: report.verdict.code, baselineFailed: st.baselineFailed, fixedPassed: st.fixedPassed, runs: st.runs,
+    });
+    return json(res, 200, {
+      ok: true,
+      test: 'reliability',
+      ranAt: report.stamp,
+      verdict: report.verdict,
+      conclusion: report.conclusion,
+      summary: renderRelSummaryText(report),
+      stats: {
+        scenarios: st.scenarios, fixable: st.fixable, overload: st.overload,
+        baselineFailed: st.baselineFailed, fixedPassed: st.fixedPassed,
+        runs: st.runs, policies: st.policies, businessSwitches: st.businessSwitches,
+        control: st.control, actions: ev.actionsRecorded,
+      },
+      notCovered: report.notCovered || [],
+      report: { dir: `runs/reliability-${stamp}`, url: '/api/report?test=reliability' },
+    });
+  } catch (e) {
+    logLine('error', `被动故障没跑起来：${e.message}`, { stack: String(e.stack || '').split('\n').slice(0, 3) });
+    return json(res, 500, { error: `被动故障没跑起来：${e.message}` });
+  } finally {
+    RUNNING_TESTS.delete('reliability');
+  }
+}
+
 // ─────────────────────────── 目录浏览 ───────────────────────────
 //
 // 手填绝对路径是最反人类的一步。用页面的人几乎一定会填错一次，
@@ -542,7 +688,12 @@ function handleTrace(req, res, url) {
 // 所有会**产生副作用**的接口（扫描、跑链路、烧 token）都必须过这道闸。
 // 不放在各个 handler 里，是因为那样每加一个写接口就要记得加一次，忘一个就漏一个 ——
 // 和"判据要声明 needsScan"是同一个道理：能统一就别分散。
-const WRITE_ROUTES = new Set(['/api/checkup', '/api/run', '/api/run/stream']);
+//
+// ② /api/redteam 和 ③ /api/reliability 也算写接口：它们不烧 token，
+// 但会在 runs/ 下落盘报告、并起子进程/监听端口。别的网页不该能替用户发起。
+const WRITE_ROUTES = new Set([
+  '/api/checkup', '/api/run', '/api/run/stream', '/api/redteam', '/api/reliability',
+]);
 
 const server = http.createServer(async (req, res) => {
   const url = new URL(req.url, `http://${req.headers.host}`);
@@ -590,6 +741,9 @@ const server = http.createServer(async (req, res) => {
       return fs.createReadStream(f).pipe(res);
     }
     if (req.method === 'POST' && url.pathname === '/api/checkup') return await handleCheckup(req, res);
+    if (req.method === 'POST' && url.pathname === '/api/redteam') return await handleRedteam(req, res);
+    if (req.method === 'POST' && url.pathname === '/api/reliability') return await handleReliability(req, res);
+    if ((req.method === 'GET' || req.method === 'HEAD') && url.pathname === '/api/report') return handleReport(req, res, url);
     if (req.method === 'GET' && url.pathname === '/api/replay') return handleReplay(req, res, url);
     if (req.method === 'GET' && url.pathname === '/api/trace') return handleTrace(req, res, url);
     if (req.method === 'POST' && url.pathname === '/api/run/stream') return await handleRunStream(req, res);

@@ -84,6 +84,14 @@ async function runProbe() {
   mark('准备');
 
   try {
+    // 0. 三个测试入口必须都在，而且是三个各自独立的按钮。
+    // 只验 ①（下面那条主流程走 #btnRun）会漏掉「页面又变回只有一个按钮」这种回归。
+    const entries = ['btnRun', 'btnRedteam', 'btnReliability'];
+    log('三个测试入口', entries.filter(id => d.getElementById(id)).join(' ') || '缺失');
+    log('②③ 初始可点', [d.getElementById('btnRedteam'), d.getElementById('btnReliability')].every(b => b && !b.disabled));
+    log('三个入口的名字', entries.map(id => (d.getElementById(id)?.querySelector('.tname')?.textContent || '?')).join(' / '));
+    log('没有综合结论元素', d.querySelectorAll('.combined, #overall, #allVerdict').length === 0);
+
     // 1. 先勾"顺带跑完整链路"。
     //
     // 这一条是整页能跑起来的前提，也是我上一版漏掉、白等 7 分钟的原因：
@@ -286,6 +294,46 @@ async function runProbe() {
       log('状态点 · 12 全灰时', bd({ green: 0, red: 0, gray: 12 }));
       log('状态点 · 此刻页面上的', document.getElementById('f').contentDocument.getElementById('dot').dataset.state);
     }
+
+    // ===== ② ③ 两个测试入口：各自独立跑、各自独立画 =====
+    //
+    // 为什么必须真点一遍：这三块是三个按钮 → 三块面板，最容易坏的恰好是
+    // 「② 的结果画进了 ① 的灯板」和「② 跑完把 ① 的结论盖掉了」——
+    // 这两种坏法静态读代码看不出来，量一下就能发现。
+    const beforeMeta = d.querySelector('#boardMeta').textContent;
+    const beforeLights = d.querySelectorAll('#lights .light').length;
+    const beforeConcl = d.querySelector('#conclusion').textContent;
+
+    mark('跑 ② 8 个 agent 攻击');
+    d.querySelector('#btnRedteam').click();
+    log('② 点了以后按钮 disabled', d.querySelector('#btnRedteam').disabled);
+    await until(() => !d.querySelector('#btnRedteam').disabled, 90000);
+    await wait(300);
+    log('② 判定条', (d.querySelector('#rtConclusion').textContent || '').replace(/\s+/g, ' ').slice(0, 46) || '无');
+    log('② 结论 tone', d.querySelector('#rtConclusion').dataset.tone || '-');
+    log('② 原文长度', d.querySelector('#rtSummary').textContent.length);
+    log('② 面板里的脏文本', /undefined|NaN|\[object Object\]/.test(d.querySelector('#rtPanel').textContent) ? '有' : '无');
+    log('② 报告链接', d.querySelector('#rtLink').getAttribute('href') || '无');
+    log('② 跑完 ① 的灯还在', d.querySelectorAll('#lights .light').length === beforeLights);
+    log('② 跑完 ① 的标题没变', d.querySelector('#boardMeta').textContent === beforeMeta);
+    log('② 跑完 ① 的结论没变', d.querySelector('#conclusion').textContent === beforeConcl);
+
+    mark('跑 ③ 被动故障');
+    d.querySelector('#btnReliability').click();
+    log('③ 点了以后按钮 disabled', d.querySelector('#btnReliability').disabled);
+    await until(() => !d.querySelector('#btnReliability').disabled, 90000);
+    await wait(300);
+    log('③ 判定条', (d.querySelector('#relConclusion').textContent || '').replace(/\s+/g, ' ').slice(0, 46) || '无');
+    log('③ 结论 tone', d.querySelector('#relConclusion').dataset.tone || '-');
+    log('③ 原文长度', d.querySelector('#relSummary').textContent.length);
+    log('③ 面板里的脏文本', /undefined|NaN|\[object Object\]/.test(d.querySelector('#relPanel').textContent) ? '有' : '无');
+    log('③ 报告链接', d.querySelector('#relLink').getAttribute('href') || '无');
+    log('③ 跑完 ② 的结论还在', (d.querySelector('#rtConclusion').textContent || '').length > 10);
+    log('③ 跑完 ① 的灯还在', d.querySelectorAll('#lights .light').length === beforeLights);
+    log('三项各一块面板', ['#board', '#rtPanel', '#relPanel'].filter(s => d.querySelector(s) && !d.querySelector(s).hidden).join(' '));
+    log('还是没有综合结论', d.querySelectorAll('.combined, #overall, #allVerdict').length === 0);
+    log('②③ 跑完后横向溢出', d.documentElement.scrollWidth > d.documentElement.clientWidth + 2);
+    log('window.onerror 记录（②③ 之后）', (w.__errs || []).length);
   } catch (e) {
     log('EXCEPTION', e.message + ' @ ' + (e.stack || '').split('\n')[1]);
   }

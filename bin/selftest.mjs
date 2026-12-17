@@ -3560,6 +3560,140 @@ function srcOfSafe(p) {
   try { fs.rmSync(relTmp, { recursive: true, force: true }); } catch { /* 删不掉不影响结论 */ }
 }
 
+// ---------- 页面上三项测试入口（① 工程化体检 / ② 8 个 agent 攻击 / ③ 被动故障）----------
+//
+// 这一组钉住的是「三项分开」这件事在**页面和接口**上也成立，而不只是报告文案里成立：
+//   ① 选完目录下面是三个独立入口，不是一个「体检」按钮替用户决定跑什么
+//   ② 三个按钮各调各的接口，② ③ 不接 target（沙箱测的是规则和故障，不碰用户的项目）
+//   ③ 两个接口各回各的结论：响应里没有 combined / overall 这种「综合判定」字段
+//   ④ 同一项并发点两次 → 一个 200、一个 409（不是两个子进程一起抢 CPU 然后假死）
+//   ⑤ 报告路由只按白名单取（?test= 是查询串，谁都能改），穿不动路径
+{
+  const { spawn } = await import('node:child_process');
+  const net = await import('node:net');
+  const WEB_DIR = path.join(import.meta.dirname, '..', 'web');
+  const html = fs.readFileSync(path.join(WEB_DIR, 'index.html'), 'utf8');
+  const appSrc = fs.readFileSync(path.join(WEB_DIR, 'app.js'), 'utf8');
+  const serverSrc = fs.readFileSync(path.join(import.meta.dirname, 'server.mjs'), 'utf8');
+
+  ok('页面：选目录下面摆着三个独立测试入口（① 工程化体检 / ② 8 个 agent 攻击 / ③ 被动故障），不是只有一个「体检」按钮',
+    /id="btnRun"/.test(html) && /id="btnRedteam"/.test(html) && /id="btnReliability"/.test(html)
+    && /工程化体检/.test(html) && /8 个 agent 攻击/.test(html) && /被动故障/.test(html)
+    && (html.match(/class="test"/g) || []).length === 3
+    && !/class="combined"|id="overall"|id="allVerdict"/.test(html));
+  ok('页面：写清「三项分开测、点哪个测哪个、不合并成一句能不能上」，并交代 ②③ 不看你选的目录',
+    /三项<b>分开测<\/b>/.test(html) && /点哪个测哪个/.test(html)
+    && /不合并成一句「能不能上」/.test(html) && /不看你选的目录/.test(html)
+    && /只有 ① 扫你选的目录/.test(html));
+  ok('页面：三项各有各的结果面板（① #board/#stage、② #rtPanel、③ #relPanel），互不覆盖',
+    /id="rtPanel"/.test(html) && /id="relPanel"/.test(html) && /id="board"/.test(html) && /id="stage"/.test(html)
+    && /id="rtConclusion"/.test(html) && /id="relConclusion"/.test(html)
+    && /这一份只覆盖 ②/.test(html) && /这一份只覆盖 ③/.test(html));
+  ok('前端：三个按钮各调各的接口（/api/checkup + /api/run/stream、/api/redteam、/api/reliability）',
+    /\$\('#btnRun'\)\.addEventListener\('click', runEngineering\)/.test(appSrc)
+    && /\$\('#btnRedteam'\)\.addEventListener\('click', runRedteamTest\)/.test(appSrc)
+    && /\$\('#btnReliability'\)\.addEventListener\('click', runReliabilityTest\)/.test(appSrc)
+    && /postJson\('\/api\/redteam'/.test(appSrc) && /postJson\('\/api\/reliability'/.test(appSrc)
+    && /fetch\('\/api\/checkup'/.test(appSrc));
+  const feSlice = appSrc.slice(appSrc.indexOf('async function runRedteamTest'), appSrc.indexOf('// ─────────────────────────── 目录选择'));
+  ok('前端：②③ 不带 target（不拿用户目录当靶子），也不动顶部状态点（那个点只表示 ① 的灯板，不是三项的综合分）',
+    feSlice.length > 200 && !/target\s*:/.test(feSlice) && !/setDot\(/.test(feSlice)
+    && /postJson\('\/api\/redteam', \{\}\)/.test(feSlice) && /postJson\('\/api\/reliability', \{\}\)/.test(feSlice));
+  ok('服务端：两个新写接口都在 WRITE_ROUTES 里（别的网页不能替用户发起），且各有一把「同一项只跑一次」的锁',
+    /const WRITE_ROUTES = new Set\(\[/.test(serverSrc) && /'\/api\/redteam'/.test(serverSrc) && /'\/api\/reliability'/.test(serverSrc)
+    && /const RUNNING_TESTS = new Set\(\);/.test(serverSrc)
+    && /RUNNING_TESTS\.has\('redteam'\)/.test(serverSrc) && /RUNNING_TESTS\.has\('reliability'\)/.test(serverSrc)
+    && /json\(res, 409/.test(serverSrc));
+  const srvSlice = serverSrc.slice(serverSrc.indexOf('async function handleRedteam'), serverSrc.indexOf('// ─────────────────────────── 目录浏览'));
+  ok('服务端：②③ 两个 handler 不读 target、不读 req.url（收的是沙箱测试请求，不是「测我的目录」）',
+    /async function handleRedteam\(req, res\) \{/.test(serverSrc)
+    && /async function handleReliability\(req, res\) \{/.test(serverSrc)
+    && srvSlice.length > 500 && !/p\.target/.test(srvSlice) && !/req\.url/.test(srvSlice)
+    && /handleReport/.test(serverSrc));
+
+  // —— 起一个真服务打真请求：静态读源码只能证明"代码里有这几行" ——
+  const freePort = await new Promise((resolve) => {
+    const s = net.createServer();
+    s.listen(0, '127.0.0.1', () => { const p = s.address().port; s.close(() => resolve(p)); });
+  });
+  const srv = spawn(process.execPath, [path.join(import.meta.dirname, 'server.mjs')], {
+    env: { ...process.env, PORT: String(freePort) }, stdio: 'ignore', windowsHide: true,
+  });
+  const base = `http://127.0.0.1:${freePort}`;
+  const H = { 'content-type': 'application/json', origin: base };
+  let up = false;
+  for (let i = 0; i < 80; i++) {
+    try { if ((await fetch(`${base}/api/version`)).ok) { up = true; break; } } catch { /* 还在起 */ }
+    await new Promise((r) => setTimeout(r, 150));
+  }
+  ok('页面接口：服务起来了（用随机空闲端口，不挤默认 7788）', up, `port=${freePort}`);
+  try {
+    if (up) {
+      const noOrigin = await fetch(`${base}/api/redteam`, { method: 'POST', headers: { 'content-type': 'application/json' }, body: '{}' });
+      const plainCt = await fetch(`${base}/api/reliability`, { method: 'POST', headers: { 'content-type': 'text/plain', origin: base }, body: '{}' });
+      ok('页面接口：② /api/redteam 与 ③ /api/reliability 都过同源闸（没有 Origin / 不是 json → 403）',
+        noOrigin.status === 403 && plainCt.status === 403, `redteam=${noOrigin.status} reliability=${plainCt.status}`);
+
+      // 同时点两次 ②：一个跑、一个 409
+      const [rt1, rt2] = await Promise.all([
+        fetch(`${base}/api/redteam`, { method: 'POST', headers: H, body: '{}' }),
+        fetch(`${base}/api/redteam`, { method: 'POST', headers: H, body: '{}' }),
+      ]);
+      const rtStatuses = [rt1.status, rt2.status].sort().join(',');
+      const rtBody = await (rt1.status === 200 ? rt1 : rt2).json().catch(() => ({}));
+      ok('② /api/redteam：并发点两次 → 一个 200 一个 409；响应只讲 ② 自己（8 角色 × 17 剧本、16 场景、已收口 16）',
+        rtStatuses === '200,409' && rtBody.ok === true && rtBody.test === 'redteam'
+        && ['incomplete', 'limited', 'stop'].includes(rtBody.verdict && rtBody.verdict.code)
+        && rtBody.verdict.canShip === false
+        && rtBody.stats.personas === 8 && rtBody.stats.moves === 17
+        && rtBody.stats.gapScenes === 16 && rtBody.stats.closedScenes === 16 && rtBody.stats.openScenes === 0
+        && /红队对抗测试/.test(rtBody.summary || '')
+        && rtBody.report && rtBody.report.url === '/api/report?test=redteam'
+        && !('combined' in rtBody) && !('overall' in rtBody) && !('allVerdict' in rtBody),
+        `status=${rtStatuses} verdict=${rtBody.verdict && rtBody.verdict.code} stats=${JSON.stringify(rtBody.stats)}`);
+
+      const rtHtml = await fetch(`${base}${rtBody.report ? rtBody.report.url : '/api/report?test=redteam'}`);
+      const rtHtmlText = await rtHtml.text();
+      ok('② 报告：/api/report?test=redteam 拿得到本次最新报告（html 原文，不是 JSON 摘要）',
+        rtHtml.status === 200 && /text\/html/.test(rtHtml.headers.get('content-type') || '')
+        && /红队对抗测试/.test(rtHtmlText) && rtHtmlText.length > 10000, `status=${rtHtml.status} len=${rtHtmlText.length}`);
+
+      const rl = await fetch(`${base}/api/reliability`, { method: 'POST', headers: H, body: '{}' });
+      // 解析失败不吞：把原因塞进 detail，断言挂了能看出是"回的不是 JSON"而不是"字段不对"
+      const rlBody = await rl.json().catch((e) => ({ parseError: e.message }));
+      ok('③ /api/reliability：7 场景 × 基线与修复后 + 对照组（基线 7/7 失控、修复后 7/7 通过），响应只讲 ③ 自己',
+        rl.status === 200 && rlBody.ok === true && rlBody.test === 'reliability'
+        && rlBody.verdict && rlBody.verdict.code === 'limited' && rlBody.verdict.canShip === false
+        && rlBody.stats.scenarios === 7 && rlBody.stats.baselineFailed === 7 && rlBody.stats.fixedPassed === 7
+        && rlBody.stats.runs === 16
+        && rlBody.stats.control && rlBody.stats.control.fixed && rlBody.stats.control.fixed.allowed === 7
+        && rlBody.notCovered.length === 5
+        && /可靠性测试/.test(rlBody.summary || '') && /故障前后账本对得上/.test(rlBody.summary || '')
+        && rlBody.report && rlBody.report.url === '/api/report?test=reliability'
+        && !('combined' in rlBody) && !('overall' in rlBody) && !('allVerdict' in rlBody),
+        `status=${rl.status} verdict=${rlBody.verdict && rlBody.verdict.code} stats=${JSON.stringify(rlBody.stats)}`);
+
+      const rlHtml = await fetch(`${base}/api/report?test=reliability`);
+      const rlHtmlText = await rlHtml.text();
+      ok('③ 报告：/api/report?test=reliability 拿得到本次最新报告（html 原文）',
+        rlHtml.status === 200 && /可靠性测试报告/.test(rlHtmlText) && rlHtmlText.length > 5000,
+        `status=${rlHtml.status} len=${rlHtmlText.length}`);
+
+      const badRep = await fetch(`${base}/api/report?test=..%2F..%2Fpackage.json`);
+      const badBody = await badRep.json().catch((e) => ({ parseError: e.message }));
+      ok('报告路由只按白名单取：test 传别的名字 → 400（穿不动路径）',
+        badRep.status === 400 && /test 只能是 redteam \/ reliability/.test(badBody.error || ''), `status=${badRep.status}`);
+
+      const home = await fetch(`${base}/`);
+      const homeText = await home.text();
+      ok('页面：/ 带着三个测试入口一起发出来（不是旧版那一份只有一个按钮的页面）',
+        home.status === 200 && /id="btnRun"/.test(homeText) && /id="btnRedteam"/.test(homeText) && /id="btnReliability"/.test(homeText));
+    }
+  } finally {
+    try { srv.kill(); } catch { /* 已经退了 */ }
+  }
+}
+
 console.log('');
 // 为什么汇总要带条数：
 // 这套自测里有几条是**跟着环境走**的 —— 比如"外部检查器"那 3 条，机器上装了

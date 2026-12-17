@@ -16,7 +16,7 @@
     </div>
     <div class="titles">
       <h1 title="为什么叫希孚之翼：它是一只被造出来的、虚假的飞翼。对抗那些潜在的问题，把软件救下来；真救成了，虚假的它就成了真的飞翼。">希孚之翼</h1>
-      <p>看一眼能不能上</p>
+      <p>三项独立测试：工程化体检 · 8 个 agent 攻击 · 被动故障</p>
     </div>
     <div class="bar-right">
       <span class="dot" id="dot" data-state="idle"></span>
@@ -24,8 +24,7 @@
     </div>
   </header>
 
-  <!-- 输入区：只有一行。这个工具是反复用的，每天点一次，
-       所以第一屏不能是个表单，得是个动作。 -->
+  <!-- 输入区：先选目录，再选下面三个测试里的哪一个。 -->
   <section class="compose">
     <div class="pathbox" id="pathbox">
       <svg class="ico" viewBox="0 0 24 24" fill="none" aria-hidden="true">
@@ -34,12 +33,49 @@
       <input id="target" type="text" placeholder="选一个项目目录，或直接粘贴路径" autocomplete="off" spellcheck="false" aria-label="检查对象">
       <button class="browse" id="btnPick">浏览</button>
     </div>
-    <button class="primary" id="btnRun">
-      <span class="label">体检</span>
+  </section>
+
+  <!-- 三个测试入口：三项是**分开的**测试，点哪个测哪个。
+       曾经只有一个「体检」按钮，把三件不同的事塞进一次点击：
+         ① 代码有没有病（扫你选的目录）
+         ② 恶意用户能不能钻业务规则漏洞（打本机沙箱）
+         ③ 服务器/数据库/支付出问题时业务会不会失控（跑本机沙箱子进程）
+       塞在一起有两个后果：替用户决定了要跑什么；三份互不相干的结论被折叠成一句「能不能上」。
+       所以摆成三个并列的按钮，各自写清楚测什么、在哪跑、要不要 key。 -->
+  <section class="tests" id="tests" aria-label="选一项测试">
+    <button class="test" id="btnRun" type="button">
+      <span class="trow">
+        <span class="tno">①</span>
+        <span class="tname">工程化体检</span>
+        <span class="tmeta" id="stEngineering">12 盏灯 · 几秒 · 不要 key</span>
+      </span>
+      <span class="tdesc">代码有没有病：会不会崩、出事看不看得见、能不能维护。<b>扫上面选的目录</b>。</span>
+    </button>
+    <button class="test" id="btnRedteam" type="button">
+      <span class="trow">
+        <span class="tno">②</span>
+        <span class="tname">8 个 agent 攻击</span>
+        <span class="tmeta" id="stRedteam">本机沙箱 · 虚拟数据 · 几秒</span>
+      </span>
+      <span class="tdesc">恶意用户能不能钻业务规则漏洞：8 个角色 × 17 条剧本，攻击 → 修复 → 再攻击复测 → 第六问。</span>
+    </button>
+    <button class="test" id="btnReliability" type="button">
+      <span class="trow">
+        <span class="tno">③</span>
+        <span class="tname">被动故障</span>
+        <span class="tmeta" id="stReliability">7 个故障场景 · 约 10 秒</span>
+      </span>
+      <span class="tdesc">服务器 / 数据库 / 支付 / 队列 / 磁盘出问题时业务会不会失控、恢复之后账对不对得上。</span>
     </button>
   </section>
 
+  <p class="tests-note">
+    三项<b>分开测</b>：点哪个测哪个，各出各的结果，<b>不合并成一句「能不能上」</b>。
+    ② 和 ③ 在<b>本机沙箱</b>里跑（虚拟数据 / 虚拟支付 / 虚拟投诉渠道，只监听 127.0.0.1），<b>不看你选的目录</b>；只有 ① 扫你选的目录。
+  </p>
+
   <div class="under-compose">
+    <span class="uc-tag">只对 ① 工程化体检生效</span>
     <label class="check">
       <input type="checkbox" id="deep">
       <span>顺带跑完整链路<em>调模型 · 要 key · 几分钟</em></span>
@@ -61,7 +97,7 @@
        五阶段要几分钟还得配 key —— 那不能是第一次打开的人看到的第一个东西。 -->
   <section class="board" id="board">
     <div class="board-head">
-      <h2>体检灯板</h2>
+      <h2>① 工程化体检 · 灯板</h2>
       <div class="board-meta" id="boardMeta">还没跑</div>
       <div class="tally" id="tally" hidden>
         <span class="pill g" id="pillG">通过 0</span>
@@ -146,6 +182,47 @@
         <div class="gaps" id="gaps"></div>
       </div>
     </div>
+  </section>
+
+  <!-- ② 8 个 agent 攻击 的结果。跟 ① 的灯板、③ 的账本分开显示 ——
+       三块互不覆盖、互不引用，这里不写「综合结论」。 -->
+  <section class="result" id="rtPanel" hidden>
+    <div class="board-head">
+      <h2>② 8 个 agent 攻击（对抗测试 · 打本机沙箱）</h2>
+      <div class="board-meta" id="rtMeta">还没跑</div>
+      <div class="tally" id="rtTally" hidden></div>
+    </div>
+    <div class="conclusion" id="rtConclusion" hidden></div>
+    <div class="scope" id="rtScope" hidden>
+      <p class="scope-h">这一项没测什么（没测 ≠ 没问题）</p>
+      <ul id="rtNotes"></ul>
+      <p class="scope-sub">这一份只覆盖 ②；① 工程化体检和 ③ 被动故障是另外两块，各跑各的。</p>
+    </div>
+    <div class="panel-head rep-head">
+      <h2>完整输出（终端那份原文）</h2>
+      <a class="quiet rep-link" id="rtLink" target="_blank" rel="noopener" hidden>打开完整报告</a>
+    </div>
+    <pre class="summary" id="rtSummary"></pre>
+  </section>
+
+  <!-- ③ 被动故障 的结果。同上：独立面板，不参与任何「综合结论」。 -->
+  <section class="result" id="relPanel" hidden>
+    <div class="board-head">
+      <h2>③ 被动故障（可靠性与故障恢复 · 跑本机沙箱子进程）</h2>
+      <div class="board-meta" id="relMeta">还没跑</div>
+      <div class="tally" id="relTally" hidden></div>
+    </div>
+    <div class="conclusion" id="relConclusion" hidden></div>
+    <div class="scope" id="relScope" hidden>
+      <p class="scope-h">这一项没测什么（没测 ≠ 没问题）</p>
+      <ul id="relNotes"></ul>
+      <p class="scope-sub">这一份只覆盖 ③；① 工程化体检和 ② 8 个 agent 攻击是另外两块，各跑各的。</p>
+    </div>
+    <div class="panel-head rep-head">
+      <h2>完整输出（终端那份原文）</h2>
+      <a class="quiet rep-link" id="relLink" target="_blank" rel="noopener" hidden>打开完整报告</a>
+    </div>
+    <pre class="summary" id="relSummary"></pre>
   </section>
 
 </div>

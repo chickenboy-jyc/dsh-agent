@@ -1,11 +1,15 @@
-// 前端逻辑。两块东西：
-//   1) 灯板 —— 首屏主体，3 秒出结果，不要 key
-//   2) 五阶段链路 —— 勾了"顺带跑完整链路"才有，边跑边画
+// 前端逻辑。三块东西，对应页面上的三个测试入口：
+//   ① 工程化体检 —— 灯板（几秒、不要 key）+ 可选五阶段链路（要 key）
+//   ② 8 个 agent 攻击 —— 打本机沙箱，出判定 + 关键数字 + 终端原文
+//   ③ 被动故障 —— 跑本机沙箱子进程，同上
 //
-// 为什么灯板是主体而不是"附加功能"：
-// 这个工具存在的意义是回答"能不能上"。而回答这个问题最快的路径不是
-// 让模型读一遍代码（要 key、几分钟、还可能跑偏），是 12 条固定判据。
-// 链路那部分是"为什么"，灯板是"什么"。先给什么，再给为什么。
+// 三项是分开的测试：各调各的接口、各画各的面板、各下各的结论。
+// 这里**不写**任何「综合判定」—— 把三份互不相干的结论加在一起说一句「能不能上」，
+// 是在替三份证据说谎（灯板全绿不代表规则没漏洞，规则挡住也不代表数据库挂了你不会丢单）。
+//
+// 为什么灯板是 ① 的主体而不是"附加功能"：
+// 它存在的意义是回答"这个项目本身有没有病"最快的路径不是让模型读一遍代码
+// （要 key、几分钟、还可能跑偏），是 12 条固定判据。链路那部分是"为什么"，灯板是"什么"。
 
 const $ = (s) => document.querySelector(s);
 const el = (tag, cls, text) => {
@@ -16,7 +20,7 @@ const el = (tag, cls, text) => {
 };
 
 let mode = 'real';
-let running = false;
+let running = false;    // 只表示 ① 工程化体检在跑（②③ 各自看按钮自己的 disabled）
 let lastBoard = null;   // 最近一次灯板结果，历史回看时用得上
 
 // ─────────────────────────── 目标路径 ───────────────────────────
@@ -27,7 +31,9 @@ try {
   if (last && !$('#target').value) $('#target').value = last;
 } catch { /* 隐私模式下 localStorage 会抛，忽略即可，不影响功能 */ }
 
-$('#target').addEventListener('keydown', (e) => { if (e.key === 'Enter') mainAction(); });
+// 回车 = 跑 ① 工程化体检。它是三项里唯一"不要 key、几秒出结果"的那项，
+// 也是唯一需要上面那个目录的 —— 所以默认动作归它。
+$('#target').addEventListener('keydown', (e) => { if (e.key === 'Enter') runEngineering(); });
 
 // 浏览按钮：Electron 里走系统原生对话框（能选就选，不要人敲路径），
 // 浏览器里退回自己画的目录列表。
@@ -41,9 +47,14 @@ $('#btnPick').addEventListener('click', async () => {
   openPicker($('#target').value.trim() || null);
 });
 
-// ─────────────────────────── 主按钮 ───────────────────────────
-
-$('#btnRun').addEventListener('click', mainAction);
+// ─────────────────────────── 三个测试入口 ───────────────────────────
+//
+// 页面上是三个并列的按钮（① 工程化体检 / ② 8 个 agent 攻击 / ③ 被动故障）。
+// 点哪个只跑哪个：不连带、不排队、不覆盖另两块的结果 ——
+// 每一块的结果只写自己那块面板（#board/#stage、#rtPanel、#relPanel）。
+$('#btnRun').addEventListener('click', runEngineering);
+$('#btnRedteam').addEventListener('click', runRedteamTest);
+$('#btnReliability').addEventListener('click', runReliabilityTest);
 
 // 勾了"顺带跑完整链路"才露出模式/剧本。
 // 一直露着会让人以为"不勾也会调模型"，那是假的 —— 一切会花钱/花时间的开关都得有明确前提。
@@ -73,29 +84,39 @@ function syncScript() {
 }
 syncScript();
 
-async function mainAction() {
+// ① 工程化体检：灯板（几秒、不要 key）+ 勾了"顺带跑完整链路"才跑五阶段。
+// 只有这一项读上面那个目录。
+async function runEngineering() {
   if (running) return;
   const target = $('#target').value.trim();
   if (!target) { toast('先选个目录'); $('#target').focus(); return; }
 
   running = true;
   const btn = $('#btnRun');
-  const label = btn.querySelector('.label');
-  const keep = label.textContent;
+  const meta = $('#stEngineering');
   btn.disabled = true;
-  label.textContent = '检查中…';
+  btn.dataset.state = 'running';
+  meta.textContent = '检查中…';
   setDot('running');
   try { localStorage.setItem(LAST_KEY, target); } catch { /* 同上 */ }
 
   try {
     // 灯板永远先跑 —— 它是这次检查里唯一"不需要 key"的部分。
     // 五阶段挂了（没 key / harness 没装 / 模型不听话），灯板的结果仍然有效。
-    await runBoard(target);
+    const p = await runBoard(target);
+    if (p) {
+      const t = p.tally;
+      meta.textContent = `通过 ${t.green} · 不通过 ${t.red} · 没查成 ${t.gray}`;
+      // 卡片状态跟灯色一致。「没查成过半」只算有保留（warn），不算通过。
+      btn.dataset.state = t.red > 0 ? 'bad' : (t.gray * 2 > (t.green + t.red + t.gray) ? 'warn' : 'ok');
+    } else {
+      meta.textContent = '没跑成';
+      btn.dataset.state = 'bad';
+    }
     if ($('#deep').checked) await runChain(target);
   } finally {
     running = false;
     btn.disabled = false;
-    label.textContent = keep;
   }
 }
 
@@ -143,12 +164,13 @@ async function runBoard(target) {
     $('#board').appendChild(box);
     setDot('bad');
     toast(e.message);
-    return;
+    return null;
   }
 
   lastBoard = p;
   renderBoard(p);
   setDot(boardDot(p.tally));
+  return p;
 }
 
 // 标题旁那个 7px 的点，是整页最显眼的信号 —— 它必须跟灯板的诚实程度一致。
@@ -288,6 +310,174 @@ function buildDetail(r) {
   rule.appendChild(el('p', '', r.rule));
   d.appendChild(rule);
   return d;
+}
+
+// ─────────────────────────── ② ③ 两项独立测试 ───────────────────────────
+//
+// 这两项和 ① 有个根本区别：它们 **不看你选的目录**。
+// 红队和被动故障都在本机沙箱里跑（虚拟用户 / 虚拟支付 / 虚拟投诉渠道，只监听 127.0.0.1）——
+// 「恶意用户能不能钻规则漏洞」「数据库挂了业务会不会失控」这两件事，
+// 只能在能随手造账号、造退款、造并发、真杀进程的地方测，不能拿真实项目当靶子。
+// 所以这两个接口不接 target，页面也不拿目录去"代表"它们。
+//
+// 结果各自写进 #rtPanel / #relPanel：不互相覆盖，也不加任何「综合判定」。
+// 顶部那个 7px 的状态点仍然只表示 ① 的灯板 —— 给它塞进三个结论就是替三份证据撒谎。
+
+async function postJson(url, body) {
+  const r = await fetch(url, {
+    method: 'POST',
+    headers: { 'content-type': 'application/json' },
+    body: JSON.stringify(body || {}),
+  });
+  const p = await r.json().catch(() => ({ error: `HTTP ${r.status}` }));
+  if (!r.ok) throw new Error(p.error || `HTTP ${r.status}`);
+  return p;
+}
+
+// 开跑前先把这一块面板清空。
+// 留着上一次的结论条，等于让旧结论给这一次的失败背书（① 的灯板踩过这个坑）。
+function armTestPanel(panelSel) {
+  const panel = $(panelSel);
+  panel.hidden = false;
+  const ui = {
+    panel,
+    meta: panel.querySelector('.board-meta'),
+    tally: panel.querySelector('.tally'),
+    concl: panel.querySelector('.conclusion'),
+    scope: panel.querySelector('.scope'),
+    notes: panel.querySelector('.scope ul'),
+    sum: panel.querySelector('.summary'),
+    link: panel.querySelector('.rep-link'),
+  };
+  ui.meta.textContent = '跑着…（这一项只看自己这块面板，不影响另外两项的结果）';
+  ui.tally.hidden = true;
+  ui.tally.innerHTML = '';
+  ui.concl.hidden = true;
+  ui.concl.textContent = '';
+  ui.scope.hidden = true;
+  ui.notes.innerHTML = '';
+  ui.sum.textContent = '';
+  ui.link.hidden = true;
+  ui.link.removeAttribute('href');
+  try { panel.scrollIntoView({ behavior: 'smooth', block: 'start' }); } catch { /* 老浏览器没有 smooth */ }
+  return ui;
+}
+
+function fillPanel(ui, { meta, pills, conclusion, tone, notes, summary, linkUrl, linkText }) {
+  ui.meta.textContent = meta;
+  ui.tally.innerHTML = '';
+  for (const [txt, cls] of pills) ui.tally.appendChild(el('span', `pill ${cls}`, txt));
+  ui.tally.hidden = pills.length === 0;
+  ui.concl.hidden = false;
+  ui.concl.textContent = conclusion;
+  ui.concl.dataset.tone = tone;
+  if (notes && notes.length) {
+    ui.scope.hidden = false;
+    ui.notes.innerHTML = '';
+    for (const n of notes) ui.notes.appendChild(el('li', '', String(n)));
+  }
+  ui.sum.textContent = summary || '';
+  if (linkUrl) {
+    ui.link.href = linkUrl;
+    ui.link.textContent = linkText || '打开完整报告';
+    ui.link.hidden = false;
+  } else {
+    ui.link.hidden = true;
+  }
+}
+
+// 这一项跑挂了：面板里必须明说"没跑成"，不能留着"跑着…"。
+function failTestPanel(ui, btn, cardMeta, e) {
+  btn.dataset.state = 'bad';
+  cardMeta.textContent = '没跑成';
+  fillPanel(ui, {
+    meta: '没跑成',
+    pills: [],
+    conclusion: `这一项没跑起来：${e.message}。这一屏不能当作「没有问题」。`,
+    tone: 'bad',
+    notes: null,
+    summary: '',
+    linkUrl: null,
+  });
+  toast(e.message || '出错了');
+}
+
+async function runRedteamTest() {
+  const btn = $('#btnRedteam');
+  if (btn.disabled) return;
+  const cardMeta = $('#stRedteam');
+  btn.disabled = true;
+  btn.dataset.state = 'running';
+  cardMeta.textContent = '正在打…（本机沙箱）';
+  const ui = armTestPanel('#rtPanel');
+  ui.sum.textContent = '跑着…（8 个角色 × 17 条剧本：攻击 → 修复 → 复测 → 第六问，通常几秒）';
+
+  try {
+    const p = await postJson('/api/redteam', {});
+    const s = p.stats || {};
+    const tone = p.verdict.code === 'stop' ? 'bad' : 'warn';
+    btn.dataset.state = tone;
+    cardMeta.textContent = `打穿 ${s.gapScenes} 个场景 · 已收口 ${s.closedScenes} · ${p.verdict.label}`;
+    fillPanel(ui, {
+      meta: `${s.personas} 个角色 × ${s.moves} 条剧本（${s.attack} 个攻击场景 + ${s.compliance} 项合规留痕验证）`
+        + ` · ${s.providers} 个模型（真模型在选招的 ${s.liveProviders} 个） · 本次 ${p.ranAt}`,
+      pills: [
+        [`打穿的场景 ${s.gapScenes}`, 'x'],
+        [`已收口 ${s.closedScenes}`, 'g'],
+        [`未收口 ${s.openScenes}`, s.openScenes ? 'r' : 'x'],
+        [`误伤正常用户 ${s.overblocks}`, s.overblocks ? 'r' : 'x'],
+      ],
+      conclusion: p.conclusion,
+      tone,
+      notes: p.notCovered,
+      summary: p.summary,
+      linkUrl: p.report?.url,
+      linkText: p.report?.dir ? `打开完整报告（${p.report.dir}）` : '打开完整报告',
+    });
+  } catch (e) {
+    failTestPanel(ui, btn, cardMeta, e);
+  } finally {
+    btn.disabled = false;
+  }
+}
+
+async function runReliabilityTest() {
+  const btn = $('#btnReliability');
+  if (btn.disabled) return;
+  const cardMeta = $('#stReliability');
+  btn.disabled = true;
+  btn.dataset.state = 'running';
+  cardMeta.textContent = '正在跑…（会真杀子进程再重启，约 10 秒）';
+  const ui = armTestPanel('#relPanel');
+  ui.sum.textContent = '跑着…（7 个故障场景 × 基线与修复后 + 正常用户对照组，通常十秒内）';
+
+  try {
+    const p = await postJson('/api/reliability', {});
+    const s = p.stats || {};
+    const tone = p.verdict.code === 'stop' ? 'bad' : 'warn';
+    btn.dataset.state = tone;
+    cardMeta.textContent = `基线失控 ${s.baselineFailed}/${s.scenarios} · 修复后通过 ${s.fixedPassed}/${s.scenarios}`;
+    const ctrl = s.control?.fixed ? `${s.control.fixed.allowed}/${s.control.fixed.total}` : '未跑';
+    fillPanel(ui, {
+      meta: `${s.scenarios} 个故障场景（${s.fixable} 个单点 + ${s.overload} 个交叉地带）`
+        + ` · ${s.runs} 次运行 · ${s.policies} 个可靠性开关 · 本次 ${p.ranAt}`,
+      pills: [
+        [`基线失控 ${s.baselineFailed}/${s.scenarios}`, 'r'],
+        [`修复后通过 ${s.fixedPassed}/${s.scenarios}`, 'g'],
+        [`正常用户对照组 ${ctrl}`, 'x'],
+      ],
+      conclusion: p.conclusion,
+      tone,
+      notes: p.notCovered,
+      summary: p.summary,
+      linkUrl: p.report?.url,
+      linkText: p.report?.dir ? `打开完整报告（${p.report.dir}）` : '打开完整报告',
+    });
+  } catch (e) {
+    failTestPanel(ui, btn, cardMeta, e);
+  } finally {
+    btn.disabled = false;
+  }
 }
 
 // ─────────────────────────── 目录选择（浏览器兜底） ───────────────────────────
