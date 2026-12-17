@@ -339,18 +339,28 @@ if (e2e.ok) {
   }
 
   // target 指到子目录、模型给的是"从仓库根算"的相对路径 → 按工作目录兜底，且留痕。
+  //
+  // 这一段必须把 cwd 摆在仓库根上：兜底解析读的是 process.cwd()（模型的参照系就是它）。
+  // 2026-12-17 实测：在解压包里跑包内自测时，cwd 是解压目录 → 兜不到 → 这条假红。
+  // 断言的语义是"cwd=仓库根时能兜中"，所以 cwd 该由测试自己摆，不靠跑的人站对位置。
   {
     const repo = path.join(import.meta.dirname, '..');
     const subDir = path.join(repo, 'fixtures');
-    const f4 = resolveToolPath(impTool,
-      { path: path.join('fixtures', 'known-bugs.mjs'), lines: [1] }, subDir);
+    const prevCwd = process.cwd();
+    let f4, f5;
+    try {
+      process.chdir(repo);
+      f4 = resolveToolPath(impTool,
+        { path: path.join('fixtures', 'known-bugs.mjs'), lines: [1] }, subDir);
+      // 兜底也不许把范围放到 target 之外。
+      f5 = resolveToolPath(impTool,
+        { path: path.join('lib', 'orchestrator.mjs'), lines: [1] }, subDir);
+    } finally {
+      process.chdir(prevCwd);
+    }
     ok('路径注入：target 是子目录 + 模型给仓库根相对路径 → 兜底解析命中真实文件，并写明改了什么',
       f4.ok === true && f4.args.path === path.join(repo, 'fixtures', 'known-bugs.mjs')
         && /工作目录/.test(f4.note || ''), JSON.stringify(f4));
-
-    // 兜底也不许把范围放到 target 之外。
-    const f5 = resolveToolPath(impTool,
-      { path: path.join('lib', 'orchestrator.mjs'), lines: [1] }, subDir);
     ok('路径注入：兜底解析同样受"不许越出目标范围"约束',
       f5.ok === false && /不存在|越出/.test(f5.reason), JSON.stringify(f5));
   }
@@ -1548,9 +1558,11 @@ if (process.platform === 'win32') {
     badFlag.code === 64, `code=${badFlag.code}`);
 
   // ⑨ --html 不带输出路径时要有默认落点，且能写出来
+  //    默认落点是 **cwd**（bin/checkup.mjs 里 path.resolve('checkup-report.html')）。
+  //    原断言按仓库根找 —— 在仓库里跑得过，在解压包里（cwd=包目录）就假红。
   const htmlCwd = makeCase('html-cwd', {});
   const bare = runBoard(grayDir, ['--html']);
-  const defaultHtml = path.join(import.meta.dirname, '..', 'checkup-report.html');
+  const defaultHtml = path.join(process.cwd(), 'checkup-report.html');
   ok('灯板：--html 不带路径 → 用默认文件名，不崩',
     bare.code === 2 && fs.existsSync(defaultHtml),
     `code=${bare.code} exists=${fs.existsSync(defaultHtml)}`);
