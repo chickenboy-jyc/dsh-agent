@@ -31,6 +31,7 @@ import fs from 'node:fs';
 import path from 'node:path';
 import os from 'node:os';
 import { execFileSync } from 'node:child_process';
+import { auditAppDir } from './audit-app.mjs';
 
 const ROOT = path.join(import.meta.dirname, '..');
 const DIST = path.join(ROOT, 'dist');
@@ -199,6 +200,20 @@ for (const k of KEEP_SCRIPTS) {
 }
 
 fs.writeFileSync(path.join(APP, 'package.json'), JSON.stringify(appPkg, null, 2), 'utf8');
+
+// 3.5) 交付前审计：这个目录是要拷给别人用的，里面不许有自己的东西。
+//      key 文件、.env、日志、.bak、本机用户名/家目录路径 —— 有就中止打包，
+//      不是"提醒一下"：黄字在终端里会被刷过去，发出去就是事故。
+{
+  const audit = auditAppDir(APP);
+  if (!audit.ok) {
+    console.error(`\n  打包中止：目录里有不该发出去的东西（${audit.problems.length} 条）`);
+    for (const x of audit.problems) console.error('    · ' + x);
+    console.error('  修掉再打。审计规则在 electron/audit-app.mjs。');
+    process.exit(1);
+  }
+  console.log(`  审计  ${audit.files} 个文件，没有 key / 日志 / 本机路径`);
+}
 
 // 4) exe 改名 + 留一个英文硬链接
 const exeSrc = path.join(OUT, 'electron.exe');

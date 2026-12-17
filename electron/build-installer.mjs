@@ -35,6 +35,7 @@ import fs from 'node:fs';
 import path from 'node:path';
 import os from 'node:os';
 import { execFileSync } from 'node:child_process';
+import { auditAppDir } from './audit-app.mjs';
 
 const ROOT = path.join(import.meta.dirname, '..');
 const APP_NAME = '希孚之翼';
@@ -71,16 +72,31 @@ if (!fs.existsSync(path.join(SRC, `${APP_NAME}.exe`))) {
   process.exit(1);
 }
 
-// ── 1) 清掉"跑过自测"留下的 logs ────────────────────────────────
+// ── 1) 清掉"跑过自测"留下的 logs / runs ──────────────────────────
 // 2026-12-17 踩过：打包后跑 electron/selftest.mjs，server 把 logs/.dev-token
 // 和 server.log（里面是绝对路径）写进 resources/app/logs，随后被压进 zip 发出去。
+// 在包里跑 bin/selftest.mjs 还会留下 runs/（红队/可靠性的 report.json，同样带绝对路径）。
 // 安装包照同一目录走，所以这里先扫一遍，有就删 —— 打包产物必须只有该有的东西。
-for (const junk of ['resources/app/logs', 'debug.log']) {
+for (const junk of ['resources/app/logs', 'resources/app/runs', 'resources/app/out', 'resources/app/dist', 'debug.log']) {
   const p = path.join(SRC, junk);
   if (fs.existsSync(p)) {
     fs.rmSync(p, { recursive: true, force: true });
     console.log(`  清理打包残留：${junk}`);
   }
+}
+
+// ── 1.5) 编译前再审计一次 ─────────────────────────────────────────
+// 清完 logs 之后、进 makensis 之前：只要 resources/app 里还有 key 文件 /
+// 本机绝对路径 / 用户名，就不许往下压包 —— 安装包是拷给别人用的。
+{
+  const audit = auditAppDir(path.join(SRC, 'resources', 'app'));
+  if (!audit.ok) {
+    console.error(`\n  打包中止：resources/app 里有不该发出去的东西（${audit.problems.length} 条）`);
+    for (const x of audit.problems) console.error('    · ' + x);
+    console.error('  修掉再打。审计规则在 electron/audit-app.mjs。');
+    process.exit(1);
+  }
+  console.log(`  审计  ${audit.files} 个文件，没有 key / 日志 / 本机路径`);
 }
 
 // ── 2) 写 .nsi 脚本到临时目录 ───────────────────────────────────

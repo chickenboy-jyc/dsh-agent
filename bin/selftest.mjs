@@ -2732,7 +2732,7 @@ function srcOfSafe(p) {
   const { PERSONAS, CONTROL, getPersona, allMoves, sceneStats, moveKind, RISK_DIMENSIONS } = await import('../lib/redteam/personas.mjs');
   const { VARIANTS, RACE_WINDOW_MS } = await import('../lib/redteam/variants.mjs');
   const { POLICY_CATALOG, POLICY_KEYS, defaultPolicies, startSandbox, ORACLE_HEADER, ORACLE_TOKEN } = await import('../lib/redteam/sandbox.mjs');
-  const { resolveProviders, askNextMove, readKeyFile, writeKeyFile, keyTemplate, defaultKeyFile, resolveKeyFilePath, keyFileCandidates, cleanKey } = await import('../lib/redteam/providers.mjs');
+  const { resolveProviders, askNextMove, callChat, readKeyFile, writeKeyFile, keyTemplate, defaultKeyFile, resolveKeyFilePath, keyFileCandidates, cleanKey, displayKeyFile } = await import('../lib/redteam/providers.mjs');
   const { isLocalTarget, diffLoss, classifyPlay, runRedteam } = await import('../lib/redteam/runner.mjs');
   const { renderSummaryText } = await import('../lib/redteam/report.mjs');
   const RT_DIR = path.join(import.meta.dirname, '..', 'lib', 'redteam');
@@ -2870,9 +2870,10 @@ function srcOfSafe(p) {
       && readKeyFile(kfPath).keys.DEEPSEEK_API_KEY === undefined, `${wBadProv} / ${wBadKey}`);
 
     const fromFile = resolveProviders(['qwen', 'doubao'], {}, { keyFile: kfPath });
-    ok('红队 key：只在 key 文件里填了 → 变 live，并标清 key 来自哪（keyFrom=file:路径）',
-      fromFile[0].mode === 'live' && fromFile[0].keyFrom === `file:${kfPath}`
-      && fromFile[1].mode === 'live' && fromFile[1].keyFrom === `file:${kfPath}`,
+    ok('红队 key：只在 key 文件里填了 → 变 live，并标清 key 来自哪（keyFrom=file:文件名，不写本机绝对路径 —— 报告要发给别人看）',
+      fromFile[0].mode === 'live' && fromFile[0].keyFrom === `file:${path.basename(kfPath)}`
+      && fromFile[1].mode === 'live' && fromFile[1].keyFrom === `file:${path.basename(kfPath)}`
+      && !fromFile[0].keyFrom.includes(kfTmp),
       JSON.stringify(fromFile.map(p => [p.id, p.mode, p.keyFrom])));
     const extraNoBase = resolveProviders(['extra'], {}, { keyFile: kfPath })[0];
     ok('红队 key：其他模型（OpenAI 兼容）光有 key 不够，缺地址/模型照样回退并点名缺什么',
@@ -2888,10 +2889,26 @@ function srcOfSafe(p) {
     // 用一份不存在的 key 文件来测「没填」：kfPath 里已经写了 qwen 的 key，拿它测会变成 live
     const ghostPath = path.join(kfTmp, 'nobody-keys.json');
     const noKeyHint = resolveProviders(['qwen'], {}, { keyFile: ghostPath })[0];
-    ok('红队 key：没填的模型回退时给出「去哪填」的具体路径与变量名',
+    ok('红队 key：没填的模型回退时给出「去哪填」的位置与变量名 —— 只给文件名，不给本机绝对路径',
       noKeyHint.mode === 'fallback' && typeof noKeyHint.hint === 'string'
-      && noKeyHint.hint.includes(ghostPath) && /DASHSCOPE_API_KEY/.test(noKeyHint.hint)
-      && /--set-key qwen/.test(noKeyHint.hint), noKeyHint.hint || '');
+      && noKeyHint.hint.includes(path.basename(ghostPath)) && /DASHSCOPE_API_KEY/.test(noKeyHint.hint)
+      && /--set-key qwen/.test(noKeyHint.hint)
+      && !noKeyHint.hint.includes(kfTmp), noKeyHint.hint || '');
+
+    // 报告是要发给别人看的：绝对路径里带本机用户名，等于把「谁在自己电脑上跑的」一起交出去。
+    ok('红队 key：displayKeyFile 把绝对路径收成短名（仓库根 → redteam-keys.json；家目录 → ~/.xifu/keys.json）',
+      displayKeyFile(path.join(process.cwd(), 'redteam-keys.json')) === 'redteam-keys.json'
+      && displayKeyFile(path.join(os.homedir(), '.xifu', 'keys.json')) === '~/.xifu/keys.json'
+      && displayKeyFile(path.join(os.tmpdir(), 'somebody', 'proj', 'redteam-keys.json')) === 'redteam-keys.json',
+      JSON.stringify([displayKeyFile(path.join(process.cwd(), 'redteam-keys.json')), displayKeyFile(path.join(os.homedir(), '.xifu', 'keys.json'))]));
+
+    // 网关报错有时会把请求头抄回来：写进报告前必须把 key 抹掉，原因留着。
+    { // 假的 key 用拼的，不写成字面量：写成 sk-... 会被打包审计（electron/audit-app.mjs）当成真密钥拦下
+      const FAKE = ['sk', 'super', 'secret', 'ABCDEF123456'].join('-');
+      const echoFetch = async () => ({ ok: false, status: 401, text: async () => `bad key ${FAKE} (Authorization: Bearer ${FAKE})` });
+      const r = await callChat({ baseUrl: 'https://example.invalid', model: 'm', key: FAKE }, [{ role: 'user', content: 'hi' }], { fetchImpl: echoFetch });
+      ok('红队 key：模型的报错若回显了 key，进报告前会被抹成 ***（原因还在，key 没了）',
+        r.ok === false && /HTTP 401/.test(r.error) && !r.error.includes(FAKE) && r.error.includes('***'), r.error); }
   } finally {
     try { fs.rmSync(kfTmp, { recursive: true, force: true }); } catch { /* 删不掉不影响结论 */ }
   }
@@ -3043,6 +3060,39 @@ function srcOfSafe(p) {
       report.providers.map(p => p.id).join(',') === 'qwen,doubao,deepseek'
       && report.providers.every(p => p.mode === 'fallback' && /没有调用任何模型/.test(p.reason || '')),
       JSON.stringify(report.providers.map(p => [p.id, p.mode, p.reason])));
+    // 报告是发给别人看的东西：整份 JSON 里不该出现本机用户目录（C://Users//<你> 这种）。
+    // 2026-12-17 实测漏过两处：providers[].hint 和 keyFrom 里写了 key 文件的绝对路径。
+    { const raw = JSON.stringify(report);
+      const home = os.homedir();
+      const usersPath = path.sep + 'Users' + path.sep;
+      ok('红队报告：整份 JSON 不含本机用户目录（hint / keyFrom 里不许出现绝对路径）',
+        !raw.includes(home) && !raw.includes(usersPath),
+        raw.includes(home) ? '出现了 ' + home : '干净'); }
+    // 打包产物审计（electron/audit-app.mjs）：脏目录必须被抓出来、干净目录必须放行。
+    { const { auditAppDir } = await import('../electron/audit-app.mjs');
+      const dirty = fs.mkdtempSync(path.join(os.tmpdir(), 'xifu-audit-'));
+      const clean = fs.mkdtempSync(path.join(os.tmpdir(), 'xifu-audit-'));
+      try {
+        fs.writeFileSync(path.join(dirty, 'redteam-keys.json'), '{}', 'utf8');
+        fs.writeFileSync(path.join(dirty, '.env'), 'X=1', 'utf8');
+        fs.writeFileSync(path.join(dirty, 'server.log'), 'x', 'utf8');
+        fs.writeFileSync(path.join(dirty, 'notes.txt'), `built in ${os.homedir()}\\app`, 'utf8');
+        fs.mkdirSync(path.join(dirty, 'logs'));
+        const da = auditAppDir(dirty);
+        const why = da.problems.join(' | ');
+        ok('打包审计：脏目录（key / .env / 日志 / logs 目录 / 本机路径）全部被抓到，ok=false',
+          da.ok === false && da.problems.length >= 5
+          && /redteam-keys\.json/.test(why) && /\.env/.test(why) && /server\.log/.test(why)
+          && /logs\//.test(why) && /家目录|用户名/.test(why), why);
+        fs.writeFileSync(path.join(clean, 'app.mjs'), 'console.log("hi");\n', 'utf8');
+        fs.mkdirSync(path.join(clean, 'web'));
+        fs.writeFileSync(path.join(clean, 'web', 'bg.jpg'), 'binary-to-skip', 'utf8');
+        const ca = auditAppDir(clean);
+        ok('打包审计：干净目录放行（ok=true，文件数 2）', ca.ok === true && ca.files === 2, JSON.stringify(ca));
+      } finally {
+        fs.rmSync(dirty, { recursive: true, force: true });
+        fs.rmSync(clean, { recursive: true, force: true });
+      } }
     ok('红队隔离：目标是内置沙箱（127.0.0.1），isolated=true，虚拟数据/支付/投诉',
       report.target.kind === 'sandbox' && report.target.isolated === true
       && /^http:\/\/127\.0\.0\.1:/.test(report.target.url) && /sandbox-virtual/.test(report.target.note),

@@ -86,7 +86,7 @@ node bin/server.mjs --open                                  # 浏览器界面
 node bin/agent.mjs    <你的项目目录>                        # 完整五阶段链路（要 key）
 node bin/redteam.mjs                                        # 红队：8 个难搞用户 × 17 条剧本 → 五问 → 修复 → 复测 → 第六问
 node bin/reliability.mjs                                    # 被动故障（可靠性 · 独立测试）：7 个故障场景 × 基线/修复后 + 对照组
-node bin/selftest.mjs                                       # 503 条断言，验这套东西自己没坏
+node bin/selftest.mjs                                       # 508 条断言，验这套东西自己没坏
 ```
 
 **真实输出**（扫这个仓库自己，3 秒，未改一行）：
@@ -180,7 +180,7 @@ o-guard 只产 low、不占灯，所以灯板是 12 盏不是 13 盏）。它做
 
 | 层 | 数量 | 跑法 | 现状 |
 |---|---|---|---|
-| 逻辑断言 | **503 条** | `node bin/selftest.mjs` | 503 PASS / 0 FAIL |
+| 逻辑断言 | **508 条** | `node bin/selftest.mjs` | 508 PASS / 0 FAIL |
 | ├ **trajectory**（只读 trace，不读返回值） | 6 条 | 同上 | 五阶段都走了 / 目录命中的域一次模型没调 / 校验配对**且顺序对** |
 | ├ **性能回归** | 2 条 | 同上 | 1.9MB（上限内）328ms；2.1MB 被拒**且带理由** |
 | ├ 真实形态断言 | 31 条 | 同上 | 取自真实项目，不是我编的片段 |
@@ -207,7 +207,7 @@ o-guard 只产 low、不占灯，所以灯板是 12 盏不是 13 盏）。它做
 
 同一句 prompt 能拆出 3 到 6 个域。**这不是 bug，是模型输出的固有方差**——它证明了"单次跑通不算数"，也解释了为什么"查哪几类"必须由代码定而不能由模型定。
 
-**这些数字里最该看的是"3 轮自我扫描揪出 4 个真 bug"，不是"503 条全过"。全过只说明零件没坏，不说明装配对了。**
+**这些数字里最该看的是"3 轮自我扫描揪出 4 个真 bug"，不是"508 条全过"。全过只说明零件没坏，不说明装配对了。**
 
 ### 5. 技术含量是什么
 
@@ -373,6 +373,7 @@ node bin/agent.mjs <路径> --fix-plan-only          # 只生成修复方案（�
 node bin/agent.mjs <路径> --fix-plan              # 体检 + 生成方案（两轮 harness，可能较慢）
 node electron/build-exe.mjs                       # 打便携版 exe（不用装 Node）
 node electron/build-installer.mjs                 # 再打双击安装包 dist/希孚之翼-Setup-v<版本>.exe（要本机 makensis，见脚本头）
+node electron/audit-app.mjs dist/希孚之翼-win32-x64/resources/app   # 单独审计打包目录（两个打包脚本里已自动跑）
 ```
 
 **安装包和便携版的区别**（`electron/build-installer.mjs`，手工写 NSIS 脚本，同样零 npm 依赖）：
@@ -405,10 +406,10 @@ ELECTRON_RUN_AS_NODE=1 ./希孚之翼.exe resources/app/electron/selftest.mjs   
 
 | 在哪跑 | 条数 | 为什么不一样 |
 |---|---|---|
-| 仓库里 `node bin/selftest.mjs` | **503** | 本机装了 oxlint；2026-12-17 加了红队 43 条 + key 填写处 16 条 + 大盘口径/总览/第六问/证据 23 条 + 可靠性测试（被动故障 · 独立测试）30 条 + 页面三项测试入口 15 条 + 背景层不挡功能 6 条 + 错误能复制走/首屏撑满 7 条 + 临时服务不踩令牌 1 条 |
-| 线上 v0.4.0 包里 `resources/app/bin/selftest.mjs` | **357** | 那是红队功能之前打的包，也没有 oxlint（少 3 条）；下次重打会变成 500 |
+| 仓库里 `node bin/selftest.mjs` | **508** | 本机装了 oxlint；2026-12-17 加了红队 43 条 + key 填写处 16 条 + 大盘口径/总览/第六问/证据 23 条 + 可靠性测试（被动故障 · 独立测试）30 条 + 页面三项测试入口 15 条 + 背景层不挡功能 6 条 + 错误能复制走/首屏撑满 7 条 + 临时服务不踩令牌 1 条 + key 不留绝对路径/回显抹除/打包审计 5 条 |
+| 线上 v0.4.0 包里 `resources/app/bin/selftest.mjs` | **505** | 包里没有 oxlint（少 3 条"外部检查器"断言） |
 
-> 2026-12-17 重打包后实测：包内 `resources/app/bin/selftest.mjs` 跑出 357 全通过，`electron/selftest.mjs` 打包自检也全过。
+> 2026-12-17 重打包后实测：包内 `resources/app/bin/selftest.mjs` 跑出 505 全通过，`electron/selftest.mjs` 打包自检也全过。
 > 打包自检那次灯板是 通过 10 / 不通过 1 / 没查成 1 —— 红是故意埋的 `type_crash`，灰是解压目录缺必要信息判不了。
 
 少的那 3 条属"外部检查器"一组：装得起来就验它的输出结构，装不起来就验它**说的是"没跑成"而不是"0 条"**——
@@ -463,6 +464,8 @@ harness，换回一份 `fix-plan.json`。每条含 `file/line/evidence/before/af
 - `navigator.clipboard` 用不了就退 `execCommand`，两条都不行就明说「手动选中文字按 Ctrl+C」，不假装成功；
 - 实测：点按钮 toast「已复制这条 · 去粘给 AI 看」，剪贴板读回 181 个字符；真鼠标拖选证据行能拿到 `known-bugs.mjs:172`，卡片没收起。
 
+**「超出背景图」是截图工具的假象，不是页面 bug**（用户原话「你都超出背景图了 你应该做成往下滚」）：交付出去那张 1440×3032 的长图是 CDP `Page.captureScreenshot {captureBeyondViewport:true}` 拍的，它**对 `position:fixed` 的层只画一屏**，所以 `.bg` 在长图里只有上面 1000px 有、下面全是 `#050b16` 黑底，看着像内容超出了背景。真实滚动不会这样：滚动脚本逐屏读 `.bg-img.getBoundingClientRect()`，scrollY=0 / 1000 / 2000 / 2032 四屏**每屏 top=0、bottom=1000（盖满视口）**。现在长图改成**逐屏真滚动 + 视口截图 + 纯 Node 拼接**（`runs/shots-final.mjs`，顺手锁死 `Emulation.setDeviceMetricsOverride 1440×1000`——`--window-size` 给的是外框，headless 里 innerHeight 只有 905，不锁就会自己拼出一条黑边）。以后拍长图别再信 `captureBeyondViewport`。
+
 **踩到一个共享文件的坑**：自测里会 spawn 一个临时服务（随机端口）打真请求，它一启动就把 `logs/.dev-token` 覆盖成自己的 → 常驻服务手里的令牌立刻作废 → `uicheck` 拿去请求 403 → 卡到超时（2026-12-17 真卡了 10 分钟，屏幕上一路 `undefined 步`）。修法：`server.mjs` 的令牌路径可被 `DSH_DEV_TOKEN_FILE` 改，自测 spawn 时给它一份 `%TEMP%/dsh-dev-token-<pid>.txt`；自测里加了一条断言（跑前跑后 `logs/.dev-token` 内容一样）。
 
 ```bash
@@ -476,7 +479,18 @@ node bin/redteam.mjs --personas wool --no-fix   # 只打一遍薅羊毛，判「
 node bin/redteam.mjs --keys                     # 每个模型填没填、key 从哪来、没填去哪填
 node bin/redteam.mjs --init-keys                # 生成仓库根 redteam-keys.json 模板（已有不覆盖）
 node bin/redteam.mjs --set-key qwen sk-xxxx     # 直接把某个模型的 key 写进 key 文件
+echo sk-xxxx | node bin/redteam.mjs --set-key qwen -   # 从标准输入读：key 不进 shell 历史 / 进程列表
 ```
+
+**打包给别人之前，key 相关的三条红线**（2026-12-17 审计出来的，都已堵上）：
+
+| 风险点 | 原来会怎样 | 现在 |
+|---|---|---|
+| 报告里写 key 文件的绝对路径（`providers[].hint` / `keyFrom` / `evidence.models[].keyFrom`） | 报告发给别人 = 顺手交出本机用户名和目录结构 | `displayKeyFile()` 收成短名（`redteam-keys.json` / `~/.xifu/keys.json`）；自测有一条「整份 report JSON 不含 `os.homedir()`」 |
+| 模型网关报错时把请求头回显进 `stats[].errors` | 网关 401 把你刚发的 key 抄回来，进报告 | `callChat` 的错误文本先 `redact(text, key)` 再截断，key 抹成 `***`，失败原因保留 |
+| 打包目录里混进 key 文件 / `.env` / 日志 / `.bak` / 本机路径 | 手滑打进去就是明文泄露，而且没人会发现 | `electron/audit-app.mjs` 逐文件扫，`build-exe.mjs` 与 `build-installer.mjs` 都会跑，**有问题直接中止打包（exit 1）**，不是提醒 |
+
+落盘时 `writeKeyFile` 用 `0o600`（Windows 上 chmod 是尽力而为）。`--keys` 末尾那两行仍按绝对路径打印候选/生效文件——那是给你自己找文件用的终端输出，不写进任何报告。
 
 **key 从哪来**（优先级从高到低，第一个非空且不是占位符的值生效）：环境变量（`DASHSCOPE_API_KEY` / `ARK_API_KEY` / `DEEPSEEK_API_KEY` / `OPENAI_API_KEY`）→ key 文件（仓库根 `redteam-keys.json` → `~/.xifu/keys.json`，`--key-file` 可指定）→ DeepSeek 还认 `~/.dsh/.credentials.yaml`。`redteam-keys.json` 已 gitignore；`--keys` 只报来源（env / file / dsh-credentials），不打印 key。空串和 `填 / sk-xxx / <你的key>` 这类占位符视为没填；**有 key ≠ key 能用**——401 / 欠费 / 超时同样回退，模型行里直接写「回退 N 次（第一条原因）」。
 
@@ -595,7 +609,7 @@ DeepSeek Harness.exe --expose-internals <绝对路径>/resources/app.asar/.../cl
 |---|---|
 | 拿它扫自己 3 轮 | 揪出 4 个真 bug，其中一个影响所有使用者。**但这 4 个，6 条静态规则一条都查不出来**——让问题现形的是独立核对，不是它自己 |
 | 两类假阴性（引擎副本落后 / 有规则但没域认领） | 都已堵住。共同点：**能查到的东西必须有出口，查了不报比不查更糟** |
-| 503 条断言上了 CI | Node 20.11 与 22，Windows。之前"全通过"只在我这台机器上某一天成立 |
+| 508 条断言上了 CI | Node 20.11 与 22，Windows。之前"全通过"只在我这台机器上某一天成立 |
 
 细节（包括那 3 个 bug 各自长什么样、CI 为什么只跑 Windows）在 [`docs/它能测出什么.md`](docs/它能测出什么.md)。
 
@@ -638,6 +652,6 @@ docs/                 长文：红队测试 / 可靠性测试 / 改了什么 / �
 AUDIT.md              对照业界四坐标 + 自我审计（漂移 9 条 / 幻觉 6 条 / 缺什么）
 ```
 
-**三个"验自己"的入口别混用**：`selftest.mjs`（逻辑层 503 条断言）、`uicheck.mjs`（**断言**：真浏览器量渲染结果，判红绿）、`shots.mjs`（**素材**：只截图不判定，失败不构成验收）。
+**三个"验自己"的入口别混用**：`selftest.mjs`（逻辑层 508 条断言）、`uicheck.mjs`（**断言**：真浏览器量渲染结果，判红绿）、`shots.mjs`（**素材**：只截图不判定，失败不构成验收）。
 
 **数字都能重算**：`node bin/stats.mjs` —— README 里每一个 token 与拆域分布的数字都出自它。

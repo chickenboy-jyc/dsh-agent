@@ -45,7 +45,9 @@ if (has('--help') || has('-h')) {
 key：
   --keys                      看每个模型的 key 从哪来、没填的去哪填
   --init-keys                 在仓库根生成 redteam-keys.json 模板（已有不覆盖）
-  --set-key <模型> <key>      把 key 写进 key 文件（模型：qwen / doubao / deepseek / extra）
+  --set-key <模型> <key|->    把 key 写进 key 文件（模型：qwen / doubao / deepseek / extra）
+                              key 写 - 表示从标准输入读（不进 shell 历史）：
+                              echo <key> | node bin/redteam.mjs --set-key qwen -
   --key-file <路径>           不用默认位置，改用指定的 key 文件`);
   process.exit(0);
 }
@@ -119,10 +121,20 @@ if (has('--init-keys')) {
 if (has('--set-key')) {
   const i = args.indexOf('--set-key');
   const prov = args[i + 1];
-  const key = args[i + 2];
+  let key = args[i + 2];
+  // `--set-key qwen -` 从标准输入读：写进命令行参数 = 写进 shell 历史 / 进程列表，
+  // 那台机器上别的程序都能看到（key 就这么被"记住"了）。管道进来就不留痕：
+  //   echo <key> | node bin/redteam.mjs --set-key qwen -
+  if (key === '-') {
+    try { key = fs.readFileSync(0, 'utf8').trim(); } catch { key = ''; }
+    if (!key) {
+      console.error('用 - 表示从标准输入读 key，但什么都没读到。例：echo <key> | node bin/redteam.mjs --set-key qwen -');
+      process.exit(64);
+    }
+  }
   // key 以 -- 开头 = 后面漏了 key，把下一个选项当成了 key（--set-key qwen --key-file x）——必须当用法错误
   if (!prov || !key || prov.startsWith('--') || key.startsWith('--')) {
-    console.error('用法：node bin/redteam.mjs --set-key <qwen|doubao|deepseek|extra> <key>');
+    console.error('用法：node bin/redteam.mjs --set-key <qwen|doubao|deepseek|extra> <key|->');
     process.exit(64);
   }
   try {
@@ -146,7 +158,7 @@ if (has('--keys')) {
         ? `环境变量 ${k.keyEnv}`
         : p.keyFrom === 'dsh-credentials'
           ? '~/.dsh/.credentials.yaml'
-          : `key 文件 ${String(p.keyFrom || '').replace(/^file:/, '')}`;
+          : `key 文件 ${keyFile}`;
       console.log(`  ${p.label}  已填（来自 ${from}）`);
       console.log(`      ${p.model} @ ${p.baseUrl}`);
     } else {
