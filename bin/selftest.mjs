@@ -3175,6 +3175,11 @@ function srcOfSafe(p) {
     ok('红队报告：report.json / report.html / actions.ndjson 都落了盘，逐条行为记录可解析',
       fs.existsSync(htmlP) && fs.existsSync(jsonP) && lines.length > 20 && ndBad === 0 && jOk && jOk.schema === 'xifu-redteam/1',
       `ndjson=${lines.length} 行 坏行=${ndBad}`);
+    // 固定名字的最新报告副本：每次跑完覆盖到 outDir 上一级，省得去一堆时间戳目录里翻
+    const latestP = path.join(path.dirname(outDir), 'redteam-latest.html');
+    ok('红队报告：每次落盘同时写一份固定名字的最新报告（redteam-latest.html，与 report.html 内容一致）',
+      fs.existsSync(latestP) && fs.readFileSync(latestP, 'utf8') === html,
+      `latest=${fs.existsSync(latestP)}`);
     ok('红队报告：HTML 里有判定条、五问标题、隔离声明、模型回退标注、"没有通过这一档"、复现步骤',
       /没打完整/.test(html) && /① 漏洞发生在哪/.test(html) && /⑤ 是否留下可追溯记录/.test(html)
       && /sandbox-virtual/.test(html) && /回退（不是它跑的）/.test(html)
@@ -3213,6 +3218,7 @@ function srcOfSafe(p) {
       /成功 0\/2 次决策 · 回退 2 次（HTTP 401/.test(sumLiveFail), sumLiveFail.split('\n').slice(0, 12).join(' / '));
 
     try { fs.rmSync(outDir, { recursive: true, force: true }); } catch { /* 删不掉不影响结论 */ }
+    try { fs.rmSync(latestP, { force: true }); } catch { /* 删不掉不影响结论 */ }
   }
 
   // —— 不修不复测 → 直接判不能上 ——
@@ -3229,6 +3235,20 @@ function srcOfSafe(p) {
     && nf.overview.find(d => d.id === 'account').fixStatus === '未修复（部分）'
     && /未测试/.test(renderSummaryText(nf)) && /未修复（部分）/.test(renderSummaryText(nf)),
     nfErr || JSON.stringify(nf && nf.overview.map(d => [d.id, d.fixStatus, d.verifyStatus])));
+
+  // —— 局部跑（--personas）：没修过的根因不能当「修复失败」报出来 ——
+  let pf = null;
+  let pfErr = '';
+  try { pf = await runRedteam({ live: false, fix: true, personaIds: ['wool'], providerIds: ['deepseek'] }); } catch (e) { pfErr = e.message; }
+  ok('红队第六问：局部跑（只打羊毛党）→ 没修过的 4 个根因标 out_of_scope、不进 reasons；范围内的 0086 变体仍打穿→加固收口',
+    !!pf && !!pf.sixth && pf.sixth.counts.out_of_scope === 4 && pf.sixth.counts.hardened === 1
+    && pf.sixth.counts.boundary === 1 && pf.sixth.counts.still_open === 0 && pf.sixth.counts.root_fixed === 0
+    && pf.sixth.variants.find(v => v.id === 'v_phone_0086').status === 'hardened'
+    && pf.sixth.variants.find(v => v.id === 'v_claim_concurrent').status === 'out_of_scope'
+    && pf.sixth.variants.find(v => v.id === 'v_refund_reason_change').status === 'out_of_scope'
+    && /不在本次修复范围/.test(renderSummaryText(pf))
+    && !/同一订单/.test(pf.conclusion) && /1 个变体换路径仍可绕过/.test(pf.conclusion),
+    pfErr || (pf && pf.conclusion));
 
   // —— 指定目标：公网一律拒绝 ——
   let tgtErr = '';

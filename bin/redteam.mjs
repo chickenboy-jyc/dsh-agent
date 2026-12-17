@@ -22,6 +22,7 @@
 
 import path from 'node:path';
 import fs from 'node:fs';
+import { spawn } from 'node:child_process';
 import { runRedteam, isLocalTarget } from '../lib/redteam/runner.mjs';
 import { renderSummaryText } from '../lib/redteam/report.mjs';
 import { PERSONAS, moveKind } from '../lib/redteam/personas.mjs';
@@ -36,7 +37,10 @@ const val = (f) => { const i = args.indexOf(f); return i >= 0 ? args[i + 1] : nu
 
 if (has('--help') || has('-h')) {
   console.log(`node bin/redteam.mjs [--list] [--real|--mock] [--personas a,b] [--providers qwen,doubao,deepseek,extra]
-                      [--no-fix] [--max-moves 4] [--seed 1] [--no-write] [--target-url url] [--json]
+                      [--no-fix] [--max-moves 4] [--seed 1] [--no-write] [--out <目录>] [--open] [--target-url url] [--json]
+
+--open：跑完用 Chrome / Edge 直接打开报告（绕过本机 .html 的文件关联 —— 双击打不开时用它，
+        或用 REDTEAM_BROWSER 环境变量指定浏览器路径）
 
 key：
   --keys                      看每个模型的 key 从哪来、没填的去哪填
@@ -44,6 +48,34 @@ key：
   --set-key <模型> <key>      把 key 写进 key 文件（模型：qwen / doubao / deepseek / extra）
   --key-file <路径>           不用默认位置，改用指定的 key 文件`);
   process.exit(0);
+}
+
+// 本机 .html 的默认关联还指着 Internet Explorer（iexplore.exe 在新系统里已经停用）→ 双击本地报告打不开。
+// --open 绕开文件关联，直接找 Chrome / Edge 打开；找不到才退回系统默认。
+function openReport(file) {
+  const win = process.platform === 'win32';
+  const cands = [
+    process.env.REDTEAM_BROWSER,
+    win && 'C:\\Program Files\\Google\\Chrome\\Application\\chrome.exe',
+    win && 'C:\\Program Files (x86)\\Google\\Chrome\\Application\\chrome.exe',
+    win && 'C:\\Program Files (x86)\\Microsoft\\Edge\\Application\\msedge.exe',
+    win && 'C:\\Program Files\\Microsoft\\Edge\\Application\\msedge.exe',
+    !win && '/usr/bin/google-chrome', !win && '/usr/bin/chromium', !win && '/usr/bin/xdg-open',
+  ].filter(Boolean);
+  const exe = cands.find(p => fs.existsSync(p));
+  try {
+    if (exe) {
+      const c = spawn(exe, [file], { detached: true, stdio: 'ignore' });
+      c.unref();
+      return exe;
+    }
+    if (win) {
+      const c = spawn('cmd', ['/c', 'start', '', file], { detached: true, stdio: 'ignore', windowsHide: true });
+      c.unref();
+      return '系统默认';
+    }
+    return null;
+  } catch { return null; }
 }
 
 if (has('--list')) {
@@ -162,9 +194,16 @@ if (has('--json')) {
 } else {
   console.log(renderSummaryText(report));
   if (outDir) {
+    const htmlFile = path.join(outDir, 'report.html');
+    const latestFile = path.join(path.dirname(outDir), 'redteam-latest.html');
     console.log('');
-    console.log(`报告  ${path.join(outDir, 'report.html')}`);
+    console.log(`报告  ${htmlFile}`);
+    console.log(`最新  ${latestFile}（固定名字，每次覆盖 —— 双击打不开时用 --open）`);
     console.log(`      ${path.join(outDir, 'report.json')} · actions.ndjson（逐条行为记录）`);
+    if (has('--open')) {
+      const used = openReport(htmlFile);
+      console.log(used ? `      已用浏览器打开：${used}` : '      没找到 Chrome / Edge，请手动打开上面的报告');
+    }
   }
 }
 
