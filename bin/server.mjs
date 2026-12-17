@@ -253,6 +253,8 @@ function serveStatic(req, res, urlPath) {
     '.js': 'text/javascript; charset=utf-8',
     '.css': 'text/css; charset=utf-8',
     '.svg': 'image/svg+xml',
+    '.png': 'image/png',
+    '.ico': 'image/x-icon',
     '.json': 'application/json; charset=utf-8',
   }[ext] || 'application/octet-stream';
   res.writeHead(200, { 'content-type': mime, 'cache-control': 'no-store', [MARKER]: MARKER_VALUE });

@@ -148,6 +148,9 @@ function createWindow() {
     minHeight: 620,
     backgroundColor: '#ffffff',
     title: '希孚之翼',
+    // 窗口/任务栏图标：打包后 app.ico 在 exe 旁边（build-exe 拷的），开发时在 electron/ 里。
+    // 之前这里没写 icon，任务栏上是 Electron 默认的原子图标 —— 和产品无关。
+    icon: path.join(__dirname, 'app.ico'),
     // 先隐藏，等页面画完再显示。否则会先闪一下白屏再出内容，
     // 在深色模式下白屏特别刺眼。
     show: false,

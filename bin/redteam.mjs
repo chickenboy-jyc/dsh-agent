@@ -9,6 +9,12 @@
 //   node bin/redteam.mjs --no-fix                只打一遍，不修不复测
 //   node bin/redteam.mjs --json                  把 report.json 打到 stdout
 //
+// key：
+//   node bin/redteam.mjs --keys                  看每个模型的 key 从哪来、没填的去哪填
+//   node bin/redteam.mjs --init-keys             在仓库根生成 redteam-keys.json 模板（已有不覆盖）
+//   node bin/redteam.mjs --set-key qwen <key>    直接把某个模型的 key 写进 key 文件
+//   --key-file <路径>                            不用默认位置，改用指定的 key 文件
+//
 // 退出码：0 = 全收口且全 live（仍显示「不能当通过」）· 1 = 有缺口没收口（不能上）· 2 = 没打完整 · 64 = 参数错
 //
 // 边界：只打 127.0.0.1 的沙箱（虚拟数据 / 虚拟支付 / 虚拟投诉渠道）。
@@ -19,7 +25,9 @@ import fs from 'node:fs';
 import { runRedteam, isLocalTarget } from '../lib/redteam/runner.mjs';
 import { renderSummaryText } from '../lib/redteam/report.mjs';
 import { PERSONAS } from '../lib/redteam/personas.mjs';
-import { KNOWN } from '../lib/redteam/providers.mjs';
+import {
+  KNOWN, keyTemplate, resolveKeyFilePath, keyFileCandidates, writeKeyFile, resolveProviders,
+} from '../lib/redteam/providers.mjs';
 import { POLICY_CATALOG } from '../lib/redteam/sandbox.mjs';
 
 const args = process.argv.slice(2);
@@ -28,7 +36,13 @@ const val = (f) => { const i = args.indexOf(f); return i >= 0 ? args[i + 1] : nu
 
 if (has('--help') || has('-h')) {
   console.log(`node bin/redteam.mjs [--list] [--real|--mock] [--personas a,b] [--providers qwen,doubao,deepseek,extra]
-                      [--no-fix] [--max-moves 4] [--seed 1] [--no-write] [--target-url url] [--json]`);
+                      [--no-fix] [--max-moves 4] [--seed 1] [--no-write] [--target-url url] [--json]
+
+key：
+  --keys                      看每个模型的 key 从哪来、没填的去哪填
+  --init-keys                 在仓库根生成 redteam-keys.json 模板（已有不覆盖）
+  --set-key <模型> <key>      把 key 写进 key 文件（模型：qwen / doubao / deepseek / extra）
+  --key-file <路径>           不用默认位置，改用指定的 key 文件`);
   process.exit(0);
 }
 
@@ -42,6 +56,68 @@ if (has('--list')) {
     console.log('');
   }
   console.log(`策略开关（沙箱保护，修复时打开）：${Object.keys(POLICY_CATALOG).join(' / ')}`);
+  process.exit(0);
+}
+
+// ---------- key 填写处：查 / 铺模板 / 写入 ----------
+const keyFileOpt = val('--key-file') || null;
+const keyFile = resolveKeyFilePath(keyFileOpt);
+
+if (has('--init-keys')) {
+  if (fs.existsSync(keyFile)) {
+    console.log(`key 文件已存在，没有覆盖：${keyFile}`);
+  } else {
+    fs.mkdirSync(path.dirname(keyFile), { recursive: true });
+    fs.writeFileSync(keyFile, keyTemplate());
+    console.log(`已生成 key 文件模板：${keyFile}`);
+  }
+  console.log('把 key 填进对应字段（DASHSCOPE_API_KEY / ARK_API_KEY / DEEPSEEK_API_KEY / OPENAI_API_KEY）；');
+  console.log('留空或留着占位符的模型会如实标回退，不会被当成模型测过。');
+  console.log('不想开文件：node bin/redteam.mjs --set-key <qwen|doubao|deepseek|extra> <key>');
+  process.exit(0);
+}
+
+if (has('--set-key')) {
+  const i = args.indexOf('--set-key');
+  const prov = args[i + 1];
+  const key = args[i + 2];
+  // key 以 -- 开头 = 后面漏了 key，把下一个选项当成了 key（--set-key qwen --key-file x）——必须当用法错误
+  if (!prov || !key || prov.startsWith('--') || key.startsWith('--')) {
+    console.error('用法：node bin/redteam.mjs --set-key <qwen|doubao|deepseek|extra> <key>');
+    process.exit(64);
+  }
+  try {
+    const r = writeKeyFile(keyFile, prov, key);
+    console.log(`已写入 ${r.path} → ${r.env}（${(KNOWN[r.providerId] || {}).label || r.providerId}）`);
+    console.log(`已填的字段：${r.keys.join(' / ') || '（无）'}`);
+  } catch (e) {
+    console.error(e && e.message ? e.message : e);
+    process.exit(64);
+  }
+  process.exit(0);
+}
+
+if (has('--keys')) {
+  console.log('模型 key 状态（优先级：环境变量 > key 文件 > DeepSeek 的 ~/.dsh 凭证）\n');
+  const ps = resolveProviders(Object.keys(KNOWN), process.env, keyFileOpt ? { keyFile: keyFileOpt } : {});
+  for (const p of ps) {
+    const k = KNOWN[p.id];
+    if (p.mode === 'live') {
+      const from = p.keyFrom === 'env'
+        ? `环境变量 ${k.keyEnv}`
+        : p.keyFrom === 'dsh-credentials'
+          ? '~/.dsh/.credentials.yaml'
+          : `key 文件 ${String(p.keyFrom || '').replace(/^file:/, '')}`;
+      console.log(`  ${p.label}  已填（来自 ${from}）`);
+      console.log(`      ${p.model} @ ${p.baseUrl}`);
+    } else {
+      console.log(`  ${p.label}  没填 → 回退模式（确定性出招，不是这个模型在跑）`);
+      console.log(`      ${p.hint}`);
+    }
+  }
+  console.log('');
+  console.log(`候选 key 文件  ${keyFileCandidates().join(' / ')}`);
+  console.log(`当前生效      ${keyFile}${fs.existsSync(keyFile) ? '' : '（还不存在，--init-keys 生成模板）'}`);
   process.exit(0);
 }
 

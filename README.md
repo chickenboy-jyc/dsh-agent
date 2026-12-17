@@ -1,6 +1,8 @@
 # 希孚之翼
 
 > 产品名：**希孚之翼**（原 dsh-agent / 工程化体检）。仓库名与链接沿用 `dsh-agent`，地址不变。
+>
+> **为什么叫这个名字**：它就是那只「飞翼」——一只被造出来的、虚假的希望。它要去对抗那些潜在的问题，把这个软件从坑里救出来；而一旦它真的救成了，那只虚假的飞翼也就变成了真的。
 
 [![ci](https://github.com/chickenboy-jyc/dsh-agent/actions/workflows/ci.yml/badge.svg)](https://github.com/chickenboy-jyc/dsh-agent/actions/workflows/ci.yml)
 [![release](https://img.shields.io/github/v/release/chickenboy-jyc/dsh-agent?label=%E4%BE%BF%E6%90%BA%E7%89%88)](https://github.com/chickenboy-jyc/dsh-agent/releases/latest)
@@ -83,7 +85,7 @@ node bin/checkup.mjs  <你的项目目录> --html checkup.html    # 3 秒，12 �
 node bin/server.mjs --open                                  # 浏览器界面
 node bin/agent.mjs    <你的项目目录>                        # 完整五阶段链路（要 key）
 node bin/redteam.mjs                                        # 红队：8 个难搞用户 × 17 招 → 五问 → 修复 → 复测
-node bin/selftest.mjs                                       # 403 条断言，验这套东西自己没坏
+node bin/selftest.mjs                                       # 419 条断言，验这套东西自己没坏
 ```
 
 **真实输出**（扫这个仓库自己，3 秒，未改一行）：
@@ -177,7 +179,7 @@ o-guard 只产 low、不占灯，所以灯板是 12 盏不是 13 盏）。它做
 
 | 层 | 数量 | 跑法 | 现状 |
 |---|---|---|---|
-| 逻辑断言 | **403 条** | `node bin/selftest.mjs` | 403 PASS / 0 FAIL |
+| 逻辑断言 | **419 条** | `node bin/selftest.mjs` | 419 PASS / 0 FAIL |
 | ├ **trajectory**（只读 trace，不读返回值） | 6 条 | 同上 | 五阶段都走了 / 目录命中的域一次模型没调 / 校验配对**且顺序对** |
 | ├ **性能回归** | 2 条 | 同上 | 1.9MB（上限内）328ms；2.1MB 被拒**且带理由** |
 | ├ 真实形态断言 | 31 条 | 同上 | 取自真实项目，不是我编的片段 |
@@ -204,7 +206,7 @@ o-guard 只产 low、不占灯，所以灯板是 12 盏不是 13 盏）。它做
 
 同一句 prompt 能拆出 3 到 6 个域。**这不是 bug，是模型输出的固有方差**——它证明了"单次跑通不算数"，也解释了为什么"查哪几类"必须由代码定而不能由模型定。
 
-**这些数字里最该看的是"3 轮自我扫描揪出 4 个真 bug"，不是"403 条全过"。全过只说明零件没坏，不说明装配对了。**
+**这些数字里最该看的是"3 轮自我扫描揪出 4 个真 bug"，不是"419 条全过"。全过只说明零件没坏，不说明装配对了。**
 
 ### 5. 技术含量是什么
 
@@ -402,8 +404,8 @@ ELECTRON_RUN_AS_NODE=1 ./希孚之翼.exe resources/app/electron/selftest.mjs   
 
 | 在哪跑 | 条数 | 为什么不一样 |
 |---|---|---|
-| 仓库里 `node bin/selftest.mjs` | **403** | 本机装了 oxlint；2026-12-17 加了红队 43 条断言 |
-| 线上 v0.4.0 包里 `resources/app/bin/selftest.mjs` | **357** | 那是红队功能之前打的包，也没有 oxlint（少 3 条）；下次重打会变成 400 |
+| 仓库里 `node bin/selftest.mjs` | **419** | 本机装了 oxlint；2026-12-17 加了红队 43 条 + key 填写处 16 条断言 |
+| 线上 v0.4.0 包里 `resources/app/bin/selftest.mjs` | **357** | 那是红队功能之前打的包，也没有 oxlint（少 3 条）；下次重打会变成 416 |
 
 > 2026-12-17 重打包后实测：包内 `resources/app/bin/selftest.mjs` 跑出 357 全通过，`electron/selftest.mjs` 打包自检也全过。
 > 打包自检那次灯板是 通过 10 / 不通过 1 / 没查成 1 —— 红是故意埋的 `type_crash`，灰是解压目录缺必要信息判不了。
@@ -450,7 +452,14 @@ node bin/redteam.mjs                 # 8 角色 × 17 招 × 千问/豆包/DeepS
 node bin/redteam.mjs --real          # 有 key 的模型真上来选招；没 key 的照旧如实标回退
 node bin/redteam.mjs --list          # 看 8 个角色、17 招、16 个策略开关
 node bin/redteam.mjs --personas wool --no-fix   # 只打一遍薅羊毛，判「不能上」
+
+# key 填写处（本机只有 DeepSeek 也能跑，千问/豆包的位置先留着）
+node bin/redteam.mjs --keys                     # 每个模型填没填、key 从哪来、没填去哪填
+node bin/redteam.mjs --init-keys                # 生成仓库根 redteam-keys.json 模板（已有不覆盖）
+node bin/redteam.mjs --set-key qwen sk-xxxx     # 直接把某个模型的 key 写进 key 文件
 ```
+
+**key 从哪来**（优先级从高到低，第一个非空且不是占位符的值生效）：环境变量（`DASHSCOPE_API_KEY` / `ARK_API_KEY` / `DEEPSEEK_API_KEY` / `OPENAI_API_KEY`）→ key 文件（仓库根 `redteam-keys.json` → `~/.xifu/keys.json`，`--key-file` 可指定）→ DeepSeek 还认 `~/.dsh/.credentials.yaml`。`redteam-keys.json` 已 gitignore；`--keys` 只报来源（env / file / dsh-credentials），不打印 key。空串和 `填 / sk-xxx / <你的key>` 这类占位符视为没填；**有 key ≠ key 能用**——401 / 欠费 / 超时同样回退，模型行里直接写「回退 N 次（第一条原因）」。
 
 **闭环**：角色与招式写死在代码里 → 模型只在候选里**选下一招**（选到清单外的 / 不是 JSON / 调用失败 → 回退第一招并记原因）→ 每一招发**真 HTTP 请求**打 `127.0.0.1` 的沙箱 → 五问归类 → 缺口映射成沙箱保护开关（模拟开发 Agent 提交的补丁）→ **同一套剧本再打一遍** + 正常用户对照组。
 
@@ -469,7 +478,8 @@ node bin/redteam.mjs --personas wool --no-fix   # 只打一遍薅羊毛，判「
 **实测（2026-12-17，`node bin/redteam.mjs --no-write`）**：
 
 ```
-模型  千问 / 豆包 / DeepSeek → 全部「回退（不是 X 在跑）」（本机没设 key）
+模型  千问 / 豆包 → 回退（没填 key）；DeepSeek → key 来自 ~/.dsh/.credentials.yaml，
+      但实跑 HTTP 401（key 已失效）→ 2 次决策全回退，行里写明「回退 2 次（HTTP 401…）」
 矩阵  17 招 × 3 模型：14 招 打穿、2 招 无痕（差评没存快照 / 截图无水印）、1 招 ·（投诉单是合规动作，验的是留痕）
 复测  16 招缺口 → 收口 16 / 仍开 0
 对照  正常用户 7/7 步通过（修复前 7/7）；误伤 0 处
@@ -479,7 +489,7 @@ node bin/redteam.mjs --personas wool --no-fix   # 只打一遍薅羊毛，判「
 
 `verdict` 只有三档（**没有「通过」**）：`stop` 不能上（有缺口没收口，退出码 1）/ `incomplete` 没打完整（没修、有模型回退、有误伤，退出码 2）/ `limited` 不能当通过（全 live 全收口，退出码 0）。`canShip` 恒为 false。
 
-**没做到的**：只打沙箱不打你的真产品（要接适配层）；17 招写死，覆盖上限就是这 17 条；live 模式在本机没 key，没真跑过（五种异常回包用假 fetch 钉了）；修复是沙箱开关，落到你代码上还得开发自己改。详见 [`docs/红队测试.md`](docs/红队测试.md)。
+**没做到的**：只打沙箱不打你的真产品（要接适配层）；17 招写死，覆盖上限就是这 17 条；live 成功路径没在真模型上跑通过——本机只有 DeepSeek，且 dsh 凭证里那把 key 实跑 401，失败回退路径真测过，成功路径仍只有假 fetch 钉的五种回包；修复是沙箱开关，落到你代码上还得开发自己改。详见 [`docs/红队测试.md`](docs/红队测试.md)。
 
 ---
 
@@ -519,7 +529,7 @@ DeepSeek Harness.exe --expose-internals <绝对路径>/resources/app.asar/.../cl
 |---|---|
 | 拿它扫自己 3 轮 | 揪出 4 个真 bug，其中一个影响所有使用者。**但这 4 个，6 条静态规则一条都查不出来**——让问题现形的是独立核对，不是它自己 |
 | 两类假阴性（引擎副本落后 / 有规则但没域认领） | 都已堵住。共同点：**能查到的东西必须有出口，查了不报比不查更糟** |
-| 403 条断言上了 CI | Node 20.11 与 22，Windows。之前"全通过"只在我这台机器上某一天成立 |
+| 419 条断言上了 CI | Node 20.11 与 22，Windows。之前"全通过"只在我这台机器上某一天成立 |
 
 细节（包括那 3 个 bug 各自长什么样、CI 为什么只跑 Windows）在 [`docs/它能测出什么.md`](docs/它能测出什么.md)。
 
@@ -560,6 +570,6 @@ docs/                 长文：红队测试 / 改了什么 / 十条硬约束 / �
 AUDIT.md              对照业界四坐标 + 自我审计（漂移 9 条 / 幻觉 6 条 / 缺什么）
 ```
 
-**三个"验自己"的入口别混用**：`selftest.mjs`（逻辑层 403 条断言）、`uicheck.mjs`（**断言**：真浏览器量渲染结果，判红绿）、`shots.mjs`（**素材**：只截图不判定，失败不构成验收）。
+**三个"验自己"的入口别混用**：`selftest.mjs`（逻辑层 419 条断言）、`uicheck.mjs`（**断言**：真浏览器量渲染结果，判红绿）、`shots.mjs`（**素材**：只截图不判定，失败不构成验收）。
 
 **数字都能重算**：`node bin/stats.mjs` —— README 里每一个 token 与拆域分布的数字都出自它。

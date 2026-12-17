@@ -2731,7 +2731,7 @@ function srcOfSafe(p) {
 {
   const { PERSONAS, CONTROL, getPersona, allMoves } = await import('../lib/redteam/personas.mjs');
   const { POLICY_CATALOG, POLICY_KEYS, defaultPolicies, startSandbox, ORACLE_HEADER, ORACLE_TOKEN } = await import('../lib/redteam/sandbox.mjs');
-  const { resolveProviders, askNextMove } = await import('../lib/redteam/providers.mjs');
+  const { resolveProviders, askNextMove, readKeyFile, writeKeyFile, keyTemplate, defaultKeyFile, resolveKeyFilePath, keyFileCandidates, cleanKey } = await import('../lib/redteam/providers.mjs');
   const { isLocalTarget, diffLoss, classifyPlay, runRedteam } = await import('../lib/redteam/runner.mjs');
   const { renderSummaryText } = await import('../lib/redteam/report.mjs');
   const RT_DIR = path.join(import.meta.dirname, '..', 'lib', 'redteam');
@@ -2779,6 +2779,83 @@ function srcOfSafe(p) {
   let provErr = '';
   try { resolveProviders(['bogus'], {}, { readDisk: false }); } catch (e) { provErr = e.message; }
   ok('红队：未知模型直接抛错', /未知模型/.test(provErr), provErr);
+
+  // —— key 填写处：本机只有 DeepSeek，千问/豆包的 key 先留位置 ——
+  // 钉住三件事：占位符不算 key；env > key 文件；没填的去哪填要说得出路径。
+  const kfTmp = fs.mkdtempSync(path.join(os.tmpdir(), 'xifu-keys-'));
+  const kfPath = path.join(kfTmp, 'redteam-keys.json');
+  try {
+    const tpl = JSON.parse(keyTemplate());
+    ok('红队 key：模板给 4 个模型都留了位置（字段名就是环境变量名），值都是空串',
+      tpl.DASHSCOPE_API_KEY === '' && tpl.ARK_API_KEY === '' && tpl.DEEPSEEK_API_KEY === '' && tpl.OPENAI_API_KEY === ''
+      && /不要提交/.test(tpl._说明 || ''), JSON.stringify(Object.keys(tpl)));
+    ok('红队 key：默认路径在仓库根 redteam-keys.json，第二个候选是 ~/.xifu/keys.json',
+      path.basename(defaultKeyFile()) === 'redteam-keys.json'
+      && keyFileCandidates().length === 2 && /\.xifu/.test(keyFileCandidates()[1])
+      && resolveKeyFilePath(null, kfTmp) === path.join(kfTmp, 'redteam-keys.json'),
+      keyFileCandidates().join(' / '));
+
+    const kfEmpty = readKeyFile(kfPath);
+    ok('红队 key：文件不存在时不报错，只是 exists=false、没有 key',
+      kfEmpty.exists === false && Object.keys(kfEmpty.keys).length === 0 && !kfEmpty.error, JSON.stringify(kfEmpty));
+
+    fs.writeFileSync(kfPath, JSON.stringify({
+      DASHSCOPE_API_KEY: '填', ARK_API_KEY: 'sk-xxx', DEEPSEEK_API_KEY: '<你的key>', OPENAI_API_KEY: 'your-key',
+    }));
+    const kfPh = readKeyFile(kfPath);
+    ok('红队 key：空串和「填 / sk-xxx / <你的key> / your-key」这类占位符都不算 key（否则会拿假 key 去调接口）',
+      Object.keys(kfPh.keys).length === 0 && kfPh.exists === true
+      && cleanKey('  ') === null && cleanKey('sk-real-abc123') === 'sk-real-abc123',
+      JSON.stringify(kfPh.keys));
+
+    fs.writeFileSync(kfPath, '{ 坏 json');
+    const kfBad = readKeyFile(kfPath);
+    ok('红队 key：写坏的 JSON 不抛错，带回可读 error，照常回退',
+      !!kfBad.error && /不是合法 JSON/.test(kfBad.error) && Object.keys(kfBad.keys).length === 0, kfBad.error || '');
+
+    fs.rmSync(kfPath, { force: true });
+    const w1 = writeKeyFile(kfPath, 'qwen', 'sk-qwen-0001');
+    const w2 = writeKeyFile(kfPath, 'doubao', 'sk-doubao-0002');
+    const w3 = writeKeyFile(kfPath, 'OPENAI_API_KEY', 'sk-extra-0003');
+    const kfW = readKeyFile(kfPath);
+    ok('红队 key：--set-key 只写一个字段、其他保留；模型 id（qwen）和环境变量名（OPENAI_API_KEY）都认',
+      w1.env === 'DASHSCOPE_API_KEY' && w2.env === 'ARK_API_KEY' && w3.env === 'OPENAI_API_KEY'
+      && kfW.keys.DASHSCOPE_API_KEY === 'sk-qwen-0001' && kfW.keys.ARK_API_KEY === 'sk-doubao-0002'
+      && kfW.keys.OPENAI_API_KEY === 'sk-extra-0003' && fs.existsSync(kfPath),
+      JSON.stringify(kfW.keys));
+    let wBadProv = ''; let wBadKey = '';
+    try { writeKeyFile(kfPath, 'bogus', 'sk-1'); } catch (e) { wBadProv = e.message; }
+    try { writeKeyFile(kfPath, 'deepseek', '填'); } catch (e) { wBadKey = e.message; }
+    ok('红队 key：写未知模型、写占位符 key 都直接抛错，不改文件',
+      /未知模型或环境变量/.test(wBadProv) && /占位符/.test(wBadKey)
+      && readKeyFile(kfPath).keys.DEEPSEEK_API_KEY === undefined, `${wBadProv} / ${wBadKey}`);
+
+    const fromFile = resolveProviders(['qwen', 'doubao'], {}, { keyFile: kfPath });
+    ok('红队 key：只在 key 文件里填了 → 变 live，并标清 key 来自哪（keyFrom=file:路径）',
+      fromFile[0].mode === 'live' && fromFile[0].keyFrom === `file:${kfPath}`
+      && fromFile[1].mode === 'live' && fromFile[1].keyFrom === `file:${kfPath}`,
+      JSON.stringify(fromFile.map(p => [p.id, p.mode, p.keyFrom])));
+    const extraNoBase = resolveProviders(['extra'], {}, { keyFile: kfPath })[0];
+    ok('红队 key：其他模型（OpenAI 兼容）光有 key 不够，缺地址/模型照样回退并点名缺什么',
+      extraNoBase.mode === 'fallback' && /OPENAI_BASE_URL/.test(extraNoBase.reason || '')
+      && /OPENAI_MODEL/.test(extraNoBase.reason || '') && /设置环境变量/.test(extraNoBase.hint || ''),
+      JSON.stringify([extraNoBase.reason, extraNoBase.hint]));
+    const envWins = resolveProviders(['qwen'], { DASHSCOPE_API_KEY: 'sk-from-env' }, { keyFile: kfPath });
+    ok('红队 key：环境变量优先于 key 文件（env > file）',
+      envWins[0].mode === 'live' && envWins[0].keyFrom === 'env' && envWins[0].key === 'sk-from-env', JSON.stringify([envWins[0].keyFrom, envWins[0].key]));
+    const noDisk = resolveProviders(['qwen'], {}, { readDisk: false, keyFile: kfPath });
+    ok('红队 key：readDisk=false 完全不碰磁盘（自测不受本机 key 文件影响）',
+      noDisk[0].mode === 'fallback' && noDisk[0].keyFrom === null, JSON.stringify(noDisk[0]));
+    // 用一份不存在的 key 文件来测「没填」：kfPath 里已经写了 qwen 的 key，拿它测会变成 live
+    const ghostPath = path.join(kfTmp, 'nobody-keys.json');
+    const noKeyHint = resolveProviders(['qwen'], {}, { keyFile: ghostPath })[0];
+    ok('红队 key：没填的模型回退时给出「去哪填」的具体路径与变量名',
+      noKeyHint.mode === 'fallback' && typeof noKeyHint.hint === 'string'
+      && noKeyHint.hint.includes(ghostPath) && /DASHSCOPE_API_KEY/.test(noKeyHint.hint)
+      && /--set-key qwen/.test(noKeyHint.hint), noKeyHint.hint || '');
+  } finally {
+    try { fs.rmSync(kfTmp, { recursive: true, force: true }); } catch { /* 删不掉不影响结论 */ }
+  }
 
   const fakePersona = getPersona('wool');
   const fbProv = { id: 'deepseek', label: 'DeepSeek', mode: 'fallback', baseUrl: '', model: '', key: null };
@@ -2961,6 +3038,14 @@ function srcOfSafe(p) {
     ok('红队报告：终端摘要含矩阵 / 五问 / 修复复测 / canShip=false',
       /角色 × 招式矩阵/.test(sum) && /① 漏洞环节/.test(sum) && /修复 → 复测/.test(sum)
       && /收口 16 \/ 仍开 0/.test(sum) && /canShip = false/.test(sum));
+    const sumLiveFail = renderSummaryText({
+      ...report,
+      providers: report.providers.map((p, i) => i === 0
+        ? { ...p, mode: 'live', model: 'm', calls: { total: 2, ok: 0, fallback: 2, errors: ['HTTP 401：invalid key'] } }
+        : p),
+    });
+    ok('红队报告：live 模型调用失败时写明回退次数与第一条原因（有 key ≠ key 能用，不能只写 0/2）',
+      /成功 0\/2 次决策 · 回退 2 次（HTTP 401/.test(sumLiveFail), sumLiveFail.split('\n').slice(0, 12).join(' / '));
 
     try { fs.rmSync(outDir, { recursive: true, force: true }); } catch { /* 删不掉不影响结论 */ }
   }
@@ -2996,6 +3081,33 @@ function srcOfSafe(p) {
   ok('红队 CLI：公网目标退出 64（不打真实产品）', c2.code === 64 && /拒绝/.test(c2.out), `code=${c2.code}`);
   const c3 = runCli(['--list']);
   ok('红队 CLI：--list 列出 8 个角色与策略开关目录', c3.code === 0 && /红队角色库（8 个）/.test(c3.out) && /策略开关（沙箱保护/.test(c3.out), `code=${c3.code}`);
+
+  // —— CLI：key 填写处的三个入口（--init-keys / --set-key / --keys）——
+  const ckDir = fs.mkdtempSync(path.join(os.tmpdir(), 'xifu-keyscli-'));
+  try {
+    const kfCli = path.join(ckDir, 'redteam-keys.json');
+    const k1 = runCli(['--init-keys', '--key-file', kfCli]);
+    const created = fs.existsSync(kfCli) ? fs.readFileSync(kfCli, 'utf8') : '';
+    const k2 = runCli(['--init-keys', '--key-file', kfCli]);
+    ok('红队 CLI：--init-keys 生成模板，已有文件不覆盖',
+      k1.code === 0 && /已生成 key 文件模板/.test(k1.out) && /DASHSCOPE_API_KEY/.test(created) && /ARK_API_KEY/.test(created)
+      && k2.code === 0 && /已存在/.test(k2.out), `code=${k1.code}/${k2.code}`);
+    const k3 = runCli(['--set-key', 'doubao', 'sk-doubao-cli-1', '--key-file', kfCli]);
+    const k4 = runCli(['--keys', '--key-file', kfCli]);
+    const kfAfter = readKeyFile(kfCli).keys.ARK_API_KEY === 'sk-doubao-cli-1';
+    ok('红队 CLI：--set-key 写入 key 文件；--keys 打出每个模型填没填、来自哪、没填去哪填',
+      k3.code === 0 && /已写入/.test(k3.out) && /ARK_API_KEY/.test(k3.out) && kfAfter
+      && k4.code === 0 && /豆包[\s\S]{0,24}已填（来自 key 文件/.test(k4.out) && k4.out.includes(kfCli)
+      && /候选 key 文件/.test(k4.out) && /当前生效/.test(k4.out),
+      `code=${k3.code}/${k4.code} out=${k4.out.slice(0, 160)}`);
+    const k5 = runCli(['--set-key', 'bogus', 'sk-1', '--key-file', kfCli]);
+    const k6 = runCli(['--set-key', 'qwen', '--key-file', kfCli]);
+    ok('红队 CLI：--set-key 未知模型 / 缺 key 都退出 64',
+      k5.code === 64 && /未知模型或环境变量/.test(k5.out) && k6.code === 64 && /用法/.test(k6.out),
+      `code=${k5.code}/${k6.code}`);
+  } finally {
+    try { fs.rmSync(ckDir, { recursive: true, force: true }); } catch { /* 删不掉不影响结论 */ }
+  }
 }
 
 console.log('');

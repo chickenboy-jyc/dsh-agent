@@ -28,6 +28,9 @@ Thumbs.db
 *.credentials.yaml
 .env
 .env.*
+# 红队选招模型的 key（仓库根 redteam-keys.json）。模板由 node bin/redteam.mjs --init-keys 生成。
+# 这个文件里写的是真 key，只能留在本机；--set-key 写的就是它。
+redteam-keys.json
 
 # 灯板落盘（体检报告，不入库）
 checkup.html

@@ -1,13 +1,13 @@
 // 读 PNG 像素做统计。零依赖（zlib 是 Node 自带的）。
 //
 // 为什么不用看图：这个环境里我看不到图。而"图标画对了没有"是可以量出来的：
-// 圆角切掉了多少、绿色占多少、白色（对勾）占多少、中心是什么颜色。
+// 圆角切掉了多少、是不是满幅画面（不是一条边框）、颜色是不是有内容。
 // 编不过就用数字，不猜。
 
 import fs from 'node:fs';
 import zlib from 'node:zlib';
 
-export function decodePng(buf) {
+function decodePng(buf) {
   if (buf.readUInt32BE(0) !== 0x89504e47) throw new Error('不是 PNG');
   let off = 8;
   let w = 0, h = 0, depth = 0, color = 0;
@@ -58,15 +58,15 @@ const file = process.argv[2];
 if (!file) { console.log('用法: node check-icon.mjs <png>'); process.exit(1); }
 
 const { w, h, channels, data } = decodePng(fs.readFileSync(file));
-let opaque = 0, trans = 0, green = 0, white = 0, other = 0;
+let opaque = 0, trans = 0, colorful = 0;
+const hues = new Set();
 for (let i = 0; i < data.length; i += channels) {
   const a = channels === 4 ? data[i + 3] : 255;
   if (a < 20) { trans++; continue; }
   opaque++;
   const [r, g, b] = [data[i], data[i + 1], data[i + 2]];
-  if (r > 200 && g > 200 && b > 200) white++;
-  else if (g > r && g > b) green++;
-  else other++;
+  if (Math.max(r, g, b) - Math.min(r, g, b) > 40) colorful++;
+  hues.add(`${r >> 5},${g >> 5},${b >> 5}`);
 }
 const total = opaque + trans;
 const at = (x, y) => {
@@ -77,23 +77,19 @@ const pct = (n, d) => (n / d * 100).toFixed(1) + '%';
 
 console.log(`尺寸      ${w}×${h}  ${channels} 通道`);
 console.log(`不透明    ${pct(opaque, total)}   透明 ${pct(trans, total)}（圆角切掉的）`);
-console.log(`绿        ${pct(green, opaque)}   白 ${pct(white, opaque)}   其它 ${pct(other, opaque)}`);
+console.log(`彩色像素  ${pct(colorful, opaque)}   粗色阶 ${hues.size} 种`);
 console.log(`中心      rgba(${at(w >> 1, h >> 1).join(',')})`);
-console.log(`四角      ${at(2, 2)[3] < 20 ? '透明（圆角正常）' : '不透明（圆角没切掉）'}`);
-// 取样点要落在线段上，不能随便取中心 —— 中心正好是两段线之间的空隙，取到的是底色。
-// 线段从 (0.30w, 0.52h) 到 (0.45w, 0.66h)，中点 ≈ (0.375w, 0.59h)。
-const onStroke = at(Math.round(w * 0.375), Math.round(h * 0.59));
-console.log(`对勾处    rgba(${onStroke.join(',')})  ← 应该是白`);
+console.log(`四角      ${at(1, 1)[3] < 20 ? '透明（圆角正常）' : '不透明（圆角没切掉）'}`);
 
-// 结论：这几条不过就是画错了，别靠眼睛
-//
-// 透明占比的合理区间是**按几何算出来的**，不是拍的：
-// 边距 18（两侧共 36）、圆角 54 的圆角方块，面积 ≈ (256-36)² - (4-π)·54² ≈ 45897，
-// 占 256² 的 70% —— 所以透明应该在 30% 左右。第一版把上限定成 20%，
-// 于是画得完全正常的图被判"比例不合理"。判据写窄了会误伤，这一条记在这。
-const ok = trans > total * 0.2 && trans < total * 0.4
-  && green > opaque * 0.7 && white > opaque * 0.03 && white < opaque * 0.25
-  && onStroke[0] > 200 && onStroke[1] > 200 && onStroke[2] > 200;
+// 结论：这几条不过就是画错了，别靠眼睛。
+// 透明占比按几何算：满幅圆角方块 r=0.22S 时切掉 ≈(1-π/4)·r²·4/S² ≈ 4.2%，
+// 给 2%–9% 的区间；有留白（旧版那种 pad=18 的圆角方块）会到 30% 左右 ——
+// 旧版那条 20%–40% 的区间是给留白版写的，满幅版要另算，不能拿旧尺子量新图。
+const opaquePct = opaque / total;
+const ok = trans / total > 0.02 && trans / total < 0.09
+  && hues.size > 12
+  && at(1, 1)[3] < 20 && at(w - 2, 1)[3] < 20 && at(1, h - 2)[3] < 20 && at(w - 2, h - 2)[3] < 20
+  && opaquePct > 0.9;
 console.log('');
-console.log(ok ? '看起来对：圆角切了、绿色为主、对勾是白的' : '不对：哪一项不满足看上面几行');
+console.log(ok ? '看起来对：满幅画面、圆角切了、颜色有内容' : '不对：哪一项不满足看上面几行');
 process.exit(ok ? 0 : 1);
