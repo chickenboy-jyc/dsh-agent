@@ -3688,10 +3688,52 @@ function srcOfSafe(p) {
       const homeText = await home.text();
       ok('页面：/ 带着三个测试入口一起发出来（不是旧版那一份只有一个按钮的页面）',
         home.status === 200 && /id="btnRun"/.test(homeText) && /id="btnRedteam"/.test(homeText) && /id="btnReliability"/.test(homeText));
+
+      const bgRes = await fetch(`${base}/bg.jpg`);
+      const bgBytes = (await bgRes.arrayBuffer()).byteLength;
+      ok('页面：底图 /bg.jpg 真能以 image/jpeg 取到（不声明类型就发成 octet-stream，图干脆不显示）',
+        bgRes.status === 200 && /image\/jpeg/.test(bgRes.headers.get('content-type') || '') && bgBytes > 20000,
+        `status=${bgRes.status} ct=${bgRes.headers.get('content-type')} bytes=${bgBytes}`);
     }
   } finally {
     try { srv.kill(); } catch { /* 已经退了 */ }
   }
+}
+
+// ---------- 背景层不挡功能（底图做氛围，不做信息层）----------
+//
+// 用户对这一版 UI 的硬要求只有一句「不能挡住功能」。所以把它拆成能验的几件事：
+//   ① 背景层不吃点击（pointer-events:none）、不参与滚动（position:fixed）、盖在内容下面
+//   ② 内容层在它上面（.shell z-index 1 > .bg z-index 0）
+//   ③ 底图只出现在 .bg-img 里，而且被模糊过（模糊是手段不是装饰：细节不跟文字抢注意力）
+//   ④ 底图本身压过体积（模拟"别把 2MB 原图塞进安装包"）
+//   ⑤ /bg.jpg 真能以 image/jpeg 取到（在上面的真服务段里打真请求）
+{
+  const WEB_DIR = path.join(import.meta.dirname, '..', 'web');
+  const css = fs.readFileSync(path.join(WEB_DIR, 'style.css'), 'utf8');
+  const html = fs.readFileSync(path.join(WEB_DIR, 'index.html'), 'utf8');
+  const rule = (sel) => {
+    const i = css.indexOf(`${sel} {`);
+    return i < 0 ? '' : css.slice(i, css.indexOf('}', i));
+  };
+  const bgRule = rule('.bg');
+  const imgRule = rule('.bg-img');
+  const shellRule = rule('.shell');
+  ok('背景层：不吃点击（pointer-events:none）、固定不动（position:fixed）、压在内容下面（z-index:0），且对读屏隐藏',
+    /pointer-events:\s*none/.test(bgRule) && /position:\s*fixed/.test(bgRule) && /z-index:\s*0/.test(bgRule)
+    && /<div class="bg" aria-hidden="true">/.test(html));
+  ok('内容层：.shell 在背景层之上（position:relative + z-index:1），字不是直接躺在底图上',
+    /position:\s*relative/.test(shellRule) && /z-index:\s*1/.test(shellRule));
+  ok('底图：只在 .bg-img 里出现、且经过模糊（body 上没有直接铺图）',
+    /url\(\/bg\.jpg\)/.test(imgRule) && /filter:\s*blur\(/.test(imgRule)
+    && !/url\(\/bg\.jpg\)/.test(rule('body')));
+  const bgPath = path.join(WEB_DIR, 'bg.jpg');
+  const bgSize = fs.statSync(bgPath).size;
+  const bgMagic = fs.readFileSync(bgPath).subarray(0, 3).toString('hex');
+  ok('底图文件：在仓库里、是 JPEG、压过体积（原始 PNG 1672×941 压成 1600 宽，不进安装包当大件）',
+    bgMagic === 'ffd8ff' && bgSize > 20000 && bgSize < 800000, `${bgSize} 字节，magic=${bgMagic}`);
+  ok('服务端：静态类型表里有 .jpg → image/jpeg（少了它底图会以 octet-stream 发出去）',
+    /'\.jpg':\s*'image\/jpeg'/.test(fs.readFileSync(path.join(import.meta.dirname, 'server.mjs'), 'utf8')));
 }
 
 console.log('');

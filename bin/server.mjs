@@ -268,6 +268,9 @@ function serveStatic(req, res, urlPath) {
     '.css': 'text/css; charset=utf-8',
     '.svg': 'image/svg+xml',
     '.png': 'image/png',
+    '.jpg': 'image/jpeg',     // 页面底图 web/bg.jpg；不给 type 的话是 octet-stream，
+    '.jpeg': 'image/jpeg',    // 图能出但要靠浏览器嗅探，不值得省这两行
+    '.webp': 'image/webp',
     '.ico': 'image/x-icon',
     '.json': 'application/json; charset=utf-8',
   }[ext] || 'application/octet-stream';

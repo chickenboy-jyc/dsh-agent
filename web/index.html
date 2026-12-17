@@ -8,11 +8,19 @@
 <link rel="stylesheet" href="/style.css">
 </head>
 <body>
+
+<!-- 背景层：底图 + 遮罩。只做氛围，不接任何点击（pointer-events:none），
+     所有文字都在这层之上的玻璃卡片里 —— 图再好看也不许把字压灰。 -->
+<div class="bg" aria-hidden="true">
+  <div class="bg-img"></div>
+  <div class="bg-scrim"></div>
+</div>
+
 <div class="shell">
 
   <header class="bar">
     <div class="mark">
-      <img src="/icon.png" alt="希孚之翼" width="34" height="34">
+      <img src="/icon.png" alt="希孚之翼" width="38" height="38">
     </div>
     <div class="titles">
       <h1 title="为什么叫希孚之翼：它是一只被造出来的、虚假的飞翼。对抗那些潜在的问题，把软件救下来；真救成了，虚假的它就成了真的飞翼。">希孚之翼</h1>
@@ -47,24 +55,24 @@
       <span class="trow">
         <span class="tno">①</span>
         <span class="tname">工程化体检</span>
-        <span class="tmeta" id="stEngineering">12 盏灯 · 几秒 · 不要 key</span>
       </span>
+      <span class="tmeta" id="stEngineering">12 盏灯 · 几秒 · 不要 key</span>
       <span class="tdesc">代码有没有病：会不会崩、出事看不看得见、能不能维护。<b>扫上面选的目录</b>。</span>
     </button>
     <button class="test" id="btnRedteam" type="button">
       <span class="trow">
         <span class="tno">②</span>
         <span class="tname">8 个 agent 攻击</span>
-        <span class="tmeta" id="stRedteam">本机沙箱 · 虚拟数据 · 几秒</span>
       </span>
+      <span class="tmeta" id="stRedteam">本机沙箱 · 虚拟数据 · 几秒</span>
       <span class="tdesc">恶意用户能不能钻业务规则漏洞：8 个角色 × 17 条剧本，攻击 → 修复 → 再攻击复测 → 第六问。</span>
     </button>
     <button class="test" id="btnReliability" type="button">
       <span class="trow">
         <span class="tno">③</span>
         <span class="tname">被动故障</span>
-        <span class="tmeta" id="stReliability">7 个故障场景 · 约 10 秒</span>
       </span>
+      <span class="tmeta" id="stReliability">7 个故障场景 · 约 10 秒</span>
       <span class="tdesc">服务器 / 数据库 / 支付 / 队列 / 磁盘出问题时业务会不会失控、恢复之后账对不对得上。</span>
     </button>
   </section>

@@ -40,7 +40,8 @@ const NEED = [
   'tools/index.mjs',
   'engine/lib/engine.mjs', 'engine/lib/external.mjs',
   'engine/rules/silent-catch.mjs',
-  'web/index.html', 'web/style.css', 'web/app.js',
+  // 页面底图也算"打包里必须有"：少了它页面照样能开，只是背景静默消失 —— 那种坏最难发现。
+  'web/index.html', 'web/style.css', 'web/app.js', 'web/bg.jpg',
   'fixtures/mock-script.json',
   'electron/main.cjs', 'electron/preload.cjs',
   'package.json',

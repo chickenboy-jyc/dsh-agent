@@ -1,113 +1,129 @@
-/* 苹果风的简单版：白底、圆角、轻阴影、系统字体。
-   不做花哨动效——这个工具是拿来看清东西的，不是拿来炫的。
+/* 视觉：天空作战群的深蓝底 + 暖金高光，玻璃面板，信息仍然是第一位的。
+   ── 这一版为什么这么排 ─────────────────────────────────────────────
+   上一版是纯白底的"纸"，干净但平。这次的底图是深蓝天空（左上暖金光、右上深蓝），
+   于是整页按那张图的方向走：深蓝玻璃 + 金色主色 + 一层很淡的暗色遮罩。
 
-   ── 这一版为什么重排 ────────────────────────────────────────────
-   上一版是"仪表盘"：表单、链路、判定、归因、缺口全堆在一屏。
-   问题不是不好看，是**第一次打开的人不知道先看哪**：
-   五个面板都是空的，每个都需要先跑一次才说话，而跑一次要 key 还要几分钟。
+   底图只做**氛围层**，不做信息层：
+     · 固定不滚（position: fixed）—— 滚动时页面在玻璃上滑，背景不动，不会晃
+     · 轻微模糊 + 四周压暗（blur + scrim）—— 图里的细节不跟文字抢注意力
+     · 所有文字都在半透明玻璃卡片上 —— 背景图隔着一层卡片，不会让字发灰
+   这几条是为了"好看但不挡功能"：灯的颜色、判据原文、终端原文还是第一眼能读。
 
-   这一版按"最快能出结果的东西放最上面"排：
-     一行输入 → 12 盏灯（3 秒，不要 key）→ 想看细节再展开五阶段。
-   主色换成绿，与灯板的语义（通过=绿）一致，不会出现
-   "按钮是蓝的、灯是绿的"这种两套颜色语言。 */
+   颜色语义没变：通过=绿、不通过=红、没查成/有保留=橙。换皮不换语义。 */
 
 :root {
-  --bg: #ffffff;
-  --surface: #fbfbfd;
-  --surface-2: #f5f5f7;
-  --ink: #1d1d1f;
-  --ink-2: #6e6e73;
-  --ink-3: #86868b;
-  --line: #e6e6eb;
-  --line-2: #f0f0f3;
+  --bg0: #050b16;
+  --bg1: #0a1526;
 
-  /* 灯的三态。绿用 iOS 绿，文字用更深的绿保证对比度 ——
-     同一个绿既当圆点又当文字，小字号下会糊。 */
-  --green: #34c759;
-  --green-ink: #1a7f37;
-  --green-bg: #eef9f1;
-  --red: #ff3b30;
-  --red-ink: #c62828;
-  --red-bg: #fdf0ef;
-  --gray: #c7c7cc;
-  --gray-ink: #86868b;
-  --gray-bg: #f5f5f7;
+  --surface: rgba(13, 24, 44, .78);
+  --surface-2: rgba(255, 255, 255, .055);
+  --panel: linear-gradient(180deg, rgba(18, 32, 56, .90), rgba(8, 16, 30, .94));
+  --panel-2: rgba(7, 14, 27, .90);
 
-  --accent: #1a7f37;
-  --accent-hover: #146c2e;
-  --blue: #0071e3;
-  --blue-soft: #e8f1fd;
-  --orange: #ff9500;
-  --orange-soft: #fff4e5;
-  --purple: #5e5ce6;
-  --purple-soft: #eeedfc;
+  --ink: #eef4ff;
+  --ink-2: #c3d0e3;
+  --ink-3: #a8b8cd;
+  --line: rgba(255, 255, 255, .10);
+  --line-2: rgba(255, 255, 255, .06);
 
-  --radius: 16px;
-  --radius-sm: 12px;
-  --shadow: 0 1px 2px rgba(0, 0, 0, .04), 0 8px 24px -10px rgba(0, 0, 0, .12);
+  /* 灯的三态。深底上要提亮度，不然小圆点会糊进背景里。 */
+  --green: #34d17a;
+  --green-ink: #62e39d;
+  --green-bg: rgba(52, 209, 122, .14);
+  --red: #ff5a52;
+  --red-ink: #ff8d86;
+  --red-bg: rgba(255, 90, 82, .14);
+  --orange: #ffa53d;
+  --orange-ink: #ffc266;
+  --orange-soft: rgba(255, 165, 61, .16);
+  --gray: #5b6b84;
+  --gray-ink: #b3c1d4;
+  --gray-bg: rgba(255, 255, 255, .06);
+
+  --accent: #f4c273;          /* 暖金：来自底图左上的高光 */
+  --accent-2: #ffdca6;
+  --accent-ink: #241a08;
+  --blue: #6fa8ff;
+  --blue-soft: rgba(111, 168, 255, .16);
+  --purple: #a892ff;
+  --purple-soft: rgba(168, 146, 255, .18);
+
+  --radius: 18px;
+  --radius-sm: 13px;
+  --shadow: 0 22px 50px -30px rgba(0, 0, 0, .95), 0 2px 10px rgba(0, 0, 0, .35);
+  --glow: inset 0 1px 0 rgba(255, 255, 255, .07);
   --mono: ui-monospace, SFMono-Regular, "SF Mono", Menlo, Consolas, monospace;
-}
-
-@media (prefers-color-scheme: dark) {
-  :root {
-    --bg: #000;
-    --surface: #141416;
-    --surface-2: #1c1c1e;
-    --ink: #f5f5f7;
-    --ink-2: #a1a1a6;
-    --ink-3: #8e8e93;
-    --line: #2c2c2e;
-    --line-2: #242426;
-    --green-ink: #30d158;
-    --green-bg: #12291a;
-    --red-ink: #ff6b61;
-    --red-bg: #2c1513;
-    --gray-ink: #98989d;
-    --gray-bg: #1c1c1e;
-    --accent: #2ea04a;
-    --accent-hover: #34b455;
-    --blue: #0a84ff;
-    --blue-soft: #0a2a4a;
-    --orange: #ff9f0a;
-    --orange-soft: #3a2a10;
-    --purple-soft: #24234a;
-    --shadow: 0 1px 2px rgba(0, 0, 0, .4), 0 8px 24px -10px rgba(0, 0, 0, .5);
-  }
 }
 
 * { box-sizing: border-box; }
 
+html { background: var(--bg0); }
+
 body {
   margin: 0;
-  background: var(--bg);
+  min-height: 100vh;
+  background: var(--bg0);
   color: var(--ink);
-  font: 14px/1.55 -apple-system, BlinkMacSystemFont, "Segoe UI", "PingFang SC", "Hiragino Sans GB", "Microsoft YaHei", sans-serif;
+  font: 14px/1.6 -apple-system, BlinkMacSystemFont, "Segoe UI", "PingFang SC", "Hiragino Sans GB", "Microsoft YaHei", sans-serif;
   -webkit-font-smoothing: antialiased;
   text-rendering: optimizeLegibility;
 }
 
-.shell { max-width: 1080px; margin: 0 auto; padding: 26px 24px 90px; }
+::selection { background: rgba(244, 194, 115, .3); color: #fff; }
+
+/* ─────────── 背景层 ───────────
+   独立的两层 div（不是 body::before）：z-index 为 0，页面内容在 1 以上。
+   用负 z-index 挂在 body 上会和 body 的背景色抢层次，踩过一次，写死成两层。 */
+.bg { position: fixed; inset: 0; z-index: 0; overflow: hidden; pointer-events: none; background: #060d1a; }
+.bg-img {
+  position: absolute; inset: 0;
+  background: url(/bg.jpg) center / cover no-repeat;
+  /* 轻微模糊：留得住"翼"的轮廓和光，细节不抢字。
+     不靠负 inset / scale 去补边缘 —— 那会让这个元素的盒子比视口大，
+     页面自检会把它算成"横向溢出"。模糊在边缘会自然淡进 .bg 的底色，正好当暗角。 */
+  filter: blur(2px) saturate(1.08);
+}
+.bg-scrim {
+  position: absolute; inset: 0;
+  background:
+    /* 标题背后先压一层暗晕：副标题是直接压在图上（没有卡片）的那一处，最容易发灰 */
+    radial-gradient(720px 320px at 8% 0%, rgba(4, 10, 22, .58), transparent 74%),
+    /* 左上暖光（底图那一侧的高光）、右上冷光（深蓝那一侧） */
+    radial-gradient(900px 520px at 10% 4%, rgba(255, 196, 128, .15), transparent 62%),
+    radial-gradient(1100px 620px at 90% -6%, rgba(110, 168, 255, .13), transparent 60%),
+    /* 从上到下慢慢压暗：内容是玻璃卡片，卡片自己不透明，所以这里只要压到"图能看见、字不发灰" */
+    linear-gradient(180deg, rgba(4, 10, 22, .28) 0%, rgba(4, 10, 22, .42) 26%, rgba(4, 10, 22, .52) 52%, rgba(4, 10, 22, .62) 100%);
+}
+
+.shell { max-width: 1080px; margin: 0 auto; padding: 30px 24px 100px; position: relative; z-index: 1; }
 
 /* ─────────── 顶栏 ─────────── */
-.bar { display: flex; align-items: center; gap: 12px; margin-bottom: 26px; }
-/* 图标：现在是裁掉外框的母版图（electron/icon-master.png → web/icon.png，见 electron/make-icon.mjs）。
-   原来是绿底 + 白色对勾的 svg，换成图片后底色/内边距都不要了 —— 图自己带圆角。 */
+.bar { display: flex; align-items: center; gap: 13px; margin-bottom: 24px; }
 .mark {
-  width: 34px; height: 34px; border-radius: 10px; flex: none;
+  width: 38px; height: 38px; border-radius: 12px; flex: none;
   overflow: hidden;
+  box-shadow: 0 0 0 1px rgba(255, 255, 255, .14), 0 10px 26px -10px rgba(255, 196, 128, .55);
 }
-.mark img { width: 34px; height: 34px; display: block; border-radius: 8px; }
+.mark img { width: 38px; height: 38px; display: block; border-radius: 11px; }
 .titles { flex: 1; min-width: 0; }
-.bar h1 { margin: 0; font-size: 16.5px; font-weight: 600; letter-spacing: -.01em; }
-.bar p { margin: 0; font-size: 12px; color: var(--ink-3); }
+.bar h1 {
+  margin: 0; font-size: 19px; font-weight: 650; letter-spacing: .01em;
+  background: linear-gradient(94deg, #ffffff 0%, #ffe3b8 42%, #a9c8ff 100%);
+  -webkit-background-clip: text; background-clip: text; color: transparent;
+  /* 这里不能用 text-shadow：渐变字是"背景裁到字上"，而阴影在 Blink 里画在背景之后，
+     结果整行字被阴影盖暗（实测字亮度 0.07，看着像灰字），实测对比度只有 1.6:1。
+     要阴影得用 drop-shadow 过滤器 —— 它作用在合成后的结果上。 */
+  filter: drop-shadow(0 2px 10px rgba(0, 0, 0, .55));
+}
+.bar p { margin: 1px 0 0; font-size: 12px; color: var(--ink-2); text-shadow: 0 1px 12px rgba(0, 0, 0, .65); }
 .bar-right { display: flex; align-items: center; gap: 12px; }
 
-.dot { width: 7px; height: 7px; border-radius: 50%; background: var(--gray); transition: background .2s; flex: none; }
-.dot[data-state="running"] { background: var(--orange); animation: pulse 1.3s infinite; }
-.dot[data-state="ok"] { background: var(--green); }
-.dot[data-state="bad"] { background: var(--red); }
+.dot { width: 8px; height: 8px; border-radius: 50%; background: var(--gray); transition: background .2s, box-shadow .2s; flex: none; }
+.dot[data-state="running"] { background: var(--orange); box-shadow: 0 0 0 3px rgba(255, 165, 61, .18); animation: pulse 1.3s infinite; }
+.dot[data-state="ok"] { background: var(--green); box-shadow: 0 0 0 3px rgba(52, 209, 122, .18); }
+.dot[data-state="bad"] { background: var(--red); box-shadow: 0 0 0 3px rgba(255, 90, 82, .18); }
 /* 大部分判据没查成时的状态。必须跟 ok 长得不一样 ——
-   这个点只有 7px，靠颜色区分；用"空心"再叠一层，色盲也能看出不是一个东西。 */
+   这个点只有 8px，靠颜色区分；用"空心"再叠一层，色盲也能看出不是一个东西。 */
 .dot[data-state="unknown"] {
   background: transparent;
   box-shadow: inset 0 0 0 1.5px var(--orange);
@@ -118,197 +134,278 @@ body {
 .compose { display: flex; gap: 10px; align-items: stretch; }
 
 .pathbox {
-  flex: 1; min-width: 0; display: flex; align-items: center; gap: 9px;
-  background: var(--surface-2); border: 1.5px solid transparent;
-  border-radius: var(--radius); padding: 0 8px 0 14px; height: 52px;
-  transition: border-color .15s, background .15s;
+  flex: 1; min-width: 0; display: flex; align-items: center; gap: 10px;
+  background: rgba(8, 15, 29, .86);
+  border: 1px solid var(--line);
+  border-radius: var(--radius); padding: 0 8px 0 15px; height: 54px;
+  box-shadow: var(--glow), 0 16px 40px -30px rgba(0, 0, 0, .9);
+  transition: border-color .15s, background .15s, box-shadow .15s;
 }
-.pathbox:focus-within { border-color: var(--accent); background: var(--bg); }
+.pathbox:focus-within {
+  border-color: rgba(244, 194, 115, .7);
+  background: rgba(9, 17, 32, .93);
+  box-shadow: 0 0 0 3px rgba(244, 194, 115, .12), var(--glow);
+}
 .pathbox .ico { width: 17px; height: 17px; color: var(--ink-3); flex: none; }
 .pathbox input {
   flex: 1; min-width: 0; border: 0; outline: 0; background: transparent;
   font: inherit; font-size: 14px; color: var(--ink); padding: 0;
 }
-.pathbox input::placeholder { color: var(--ink-3); }
+.pathbox input::placeholder { color: #93a3ba; }
 .browse {
-  flex: none; border: 1px solid var(--line); background: var(--bg);
-  color: var(--ink-2); font-size: 12.5px; padding: 6px 12px; border-radius: 9px;
+  flex: none; border: 1px solid var(--line); background: rgba(255, 255, 255, .05);
+  color: var(--ink-2); font-size: 12.5px; padding: 7px 13px; border-radius: 10px;
 }
-.browse:hover { border-color: var(--ink-3); color: var(--ink); }
+.browse:hover { border-color: rgba(244, 194, 115, .55); color: var(--accent-2); background: rgba(244, 194, 115, .10); }
 
-button { font: inherit; cursor: pointer; border-radius: 10px; border: 1px solid transparent; transition: background .15s, border-color .15s, opacity .15s, box-shadow .15s; }
+button { font: inherit; cursor: pointer; border-radius: 10px; border: 1px solid transparent; transition: background .15s, border-color .15s, opacity .15s, box-shadow .15s, transform .15s, color .15s; }
+button:focus-visible, a:focus-visible, .entry:focus-visible { outline: 2px solid rgba(244, 194, 115, .75); outline-offset: 2px; }
 
+/* 旧版那个绿色主按钮已拆成三张测试卡（见下面 .tests）。
+   保留样式是为了别的地方（或旧 HTML）引用时不至于变成裸按钮。 */
 .primary {
-  flex: none; min-width: 104px; height: 52px; border-radius: var(--radius);
-  background: var(--accent); color: #fff; font-weight: 550; font-size: 14.5px;
+  flex: none; min-width: 104px; height: 54px; border-radius: var(--radius);
+  background: linear-gradient(135deg, var(--accent-2), var(--accent));
+  color: var(--accent-ink); font-weight: 650; font-size: 14.5px;
   display: grid; place-items: center;
 }
-.primary:hover { background: var(--accent-hover); }
+.primary:hover { filter: brightness(1.06); }
 .primary:disabled { opacity: .45; cursor: default; }
 .primary .label { display: flex; align-items: center; gap: 7px; }
 
 .quiet {
-  background: transparent; border-color: var(--line); color: var(--ink-2);
-  padding: 6px 13px; font-size: 12.5px;
+  background: rgba(255, 255, 255, .06); border-color: var(--line); color: var(--ink-2);
+  padding: 7px 14px; font-size: 12.5px;
 }
-.quiet:hover { background: var(--surface-2); color: var(--ink); }
+.quiet:hover { background: rgba(255, 255, 255, .11); color: var(--ink); border-color: rgba(255, 255, 255, .18); }
 
-.under-compose { display: flex; align-items: center; gap: 16px; margin: 12px 2px 0; flex-wrap: wrap; }
+.under-compose { display: flex; align-items: center; gap: 14px; margin: 14px 2px 0; flex-wrap: wrap; }
 .check { display: flex; align-items: center; gap: 8px; font-size: 12.5px; color: var(--ink-2); cursor: pointer; user-select: none; }
 .check input { accent-color: var(--accent); width: 15px; height: 15px; cursor: pointer; }
-.check em { font-style: normal; color: var(--ink-3); margin-left: 7px; font-size: 11.5px; }
+.check em { font-style: normal; color: #b0bed1; margin-left: 7px; font-size: 11.5px; }
 
 .mode-group { display: flex; align-items: center; gap: 9px; }
-.seg { display: inline-flex; background: var(--surface-2); border-radius: 9px; padding: 2px; }
-.seg button { background: transparent; color: var(--ink-2); padding: 4px 12px; font-size: 12px; border-radius: 7px; }
-.seg button.on { background: var(--bg); color: var(--ink); font-weight: 500; box-shadow: 0 1px 2px rgba(0, 0, 0, .09); }
+.seg { display: inline-flex; background: rgba(255, 255, 255, .06); border-radius: 10px; padding: 2px; border: 1px solid var(--line-2); }
+.seg button { background: transparent; color: var(--ink-2); padding: 4px 13px; font-size: 12px; border-radius: 8px; }
+.seg button.on { background: rgba(244, 194, 115, .18); color: var(--accent-2); font-weight: 550; box-shadow: inset 0 0 0 1px rgba(244, 194, 115, .3); }
 select {
-  font: inherit; font-size: 12px; padding: 5px 9px; border-radius: 8px;
-  background: var(--surface-2); color: var(--ink); border: 1px solid transparent; outline: none;
+  font: inherit; font-size: 12px; padding: 6px 10px; border-radius: 9px;
+  background: rgba(255, 255, 255, .06); color: var(--ink); border: 1px solid var(--line-2); outline: none;
 }
-select:focus { border-color: var(--accent); }
+select:focus { border-color: rgba(244, 194, 115, .7); }
+select option { background: #0d1729; color: var(--ink); }
 
 /* ─────────── 三个测试入口 ───────────
    三项是分开的测试：① 工程化体检（扫你选的目录）② 8 个 agent 攻击（打本机沙箱）
-   ③ 被动故障（跑本机沙箱子进程）。三个并列的按钮，点哪个测哪个 ——
-   不做一个「开始」按钮替用户决定，也不把三份结论合成一句「能不能上」。 */
-.tests { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 10px; margin-top: 14px; }
+   ③ 被动故障（跑本机沙箱子进程）。三张并列的卡，点哪个测哪个 ——
+   不做一个「开始」按钮替用户决定，也不把三份结论合成一句「能不能上」。
+
+   每张卡用自己的强调色（绿 / 橙 / 蓝），左上角一抹同色高光跟底图的暖光呼应。
+   强调色只用在装饰和状态上，不改变通过=绿、不通过=红那套语义。 */
+.tests { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 12px; margin-top: 14px; }
 @media (max-width: 860px) { .tests { grid-template-columns: 1fr; } }
 
 .test {
-  display: flex; flex-direction: column; gap: 6px; align-items: stretch;
-  text-align: left; background: var(--bg); color: inherit;
-  border: 1px solid var(--line); border-radius: var(--radius);
-  padding: 13px 15px; box-shadow: var(--shadow);
+  --c: #7fb2ff;
+  position: relative; overflow: hidden;
+  display: flex; flex-direction: column; gap: 7px; align-items: stretch;
+  text-align: left; color: var(--ink);
+  padding: 16px 17px 17px; border-radius: var(--radius);
+  background: linear-gradient(180deg, rgba(21, 37, 63, .90), rgba(9, 17, 32, .94));
+  border: 1px solid var(--line);
+  box-shadow: var(--shadow), var(--glow);
 }
-.test:hover { border-color: var(--accent); box-shadow: 0 2px 14px -4px rgba(0, 0, 0, .16); }
-.test:disabled { opacity: .55; cursor: default; }
-.test .trow { display: flex; align-items: baseline; gap: 8px; }
-.test .tno { font-size: 11.5px; font-weight: 600; color: var(--ink-3); flex: none; }
-.test .tname { font-size: 14px; font-weight: 600; flex: 1; min-width: 0; }
-.test .tmeta { font-size: 11px; color: var(--ink-3); font-variant-numeric: tabular-nums; text-align: right; }
-.test .tdesc { font-size: 11.5px; color: var(--ink-2); line-height: 1.65; }
+.test::before {
+  content: ""; position: absolute; inset: -45% 45% 55% -35%;
+  background: radial-gradient(closest-side, color-mix(in srgb, var(--c) 38%, transparent), transparent 72%);
+  opacity: .55; pointer-events: none; transition: opacity .22s;
+}
+.test:hover {
+  transform: translateY(-2px);
+  border-color: color-mix(in srgb, var(--c) 48%, transparent);
+  box-shadow: 0 28px 56px -30px rgba(0, 0, 0, 1), 0 0 0 1px color-mix(in srgb, var(--c) 22%, transparent), var(--glow);
+}
+.test:hover::before { opacity: .95; }
+.test:disabled { opacity: .62; cursor: default; transform: none; }
+#btnRun { --c: #5fe3a1; }
+#btnRedteam { --c: #ff9a6a; }
+#btnReliability { --c: #7fb2ff; }
+
+.test .trow { display: flex; align-items: center; gap: 9px; }
+.test .tno {
+  width: 24px; height: 24px; border-radius: 9px; flex: none;
+  display: grid; place-items: center;
+  font-size: 12.5px; font-weight: 700; color: #07101e;
+  background: linear-gradient(142deg, color-mix(in srgb, var(--c) 88%, #ffffff), var(--c));
+  box-shadow: 0 6px 16px -8px var(--c);
+}
+.test .tname { font-size: 15px; font-weight: 650; letter-spacing: .01em; flex: 1; min-width: 0; }
+.test .tmeta {
+  font-size: 11.5px; color: var(--ink-3); font-variant-numeric: tabular-nums;
+  padding-left: 33px; line-height: 1.5;
+}
+.test .tdesc { font-size: 12px; color: var(--ink-2); line-height: 1.7; }
 .test .tdesc b { color: var(--ink); font-weight: 600; }
 /* 卡片自己那一项的状态：跟灯板的颜色语言一致（跑着=橙、好=绿、差=红、有保留=橙） */
-.test[data-state="running"] { border-color: var(--orange); }
-.test[data-state="running"] .tmeta { color: #b26a00; }
+.test[data-state="running"] { border-color: rgba(255, 165, 61, .6); }
+.test[data-state="running"] .tmeta { color: var(--orange-ink); }
 .test[data-state="ok"] .tmeta { color: var(--green-ink); }
-.test[data-state="warn"] .tmeta { color: #b26a00; }
+.test[data-state="warn"] .tmeta { color: var(--orange-ink); }
 .test[data-state="bad"] .tmeta { color: var(--red-ink); font-weight: 600; }
+.test[data-state="bad"] { border-color: rgba(255, 90, 82, .45); }
 
-.tests-note { margin: 10px 2px 0; font-size: 11.5px; color: var(--ink-3); line-height: 1.7; }
-.tests-note b { color: var(--ink-2); font-weight: 600; }
-.uc-tag { font-size: 11px; color: var(--ink-3); }
+.tests-note { margin: 12px 2px 0; font-size: 12px; color: #9fb0c8; line-height: 1.75; text-shadow: 0 1px 12px rgba(0, 0, 0, .6); }
+.tests-note b { color: var(--ink); font-weight: 600; }
+.uc-tag {
+  font-size: 11px; color: var(--ink-2);
+  padding: 2px 9px; border-radius: 999px;
+  background: rgba(255, 255, 255, .06); border: 1px solid var(--line-2);
+}
 
 /* ─────────── 灯板 ─────────── */
-.board { margin-top: 34px; }
-.board-head { display: flex; align-items: baseline; gap: 12px; margin-bottom: 14px; flex-wrap: wrap; }
-.board-head h2 { margin: 0; font-size: 13px; font-weight: 600; color: var(--ink); letter-spacing: .01em; }
-.board-meta { font-size: 11.5px; color: var(--ink-3); flex: 1; font-variant-numeric: tabular-nums; }
-.tally { display: flex; gap: 6px; }
-.pill { font-size: 11.5px; font-weight: 550; padding: 3px 9px; border-radius: 7px; font-variant-numeric: tabular-nums; }
-.pill.g { background: var(--green-bg); color: var(--green-ink); }
-.pill.r { background: var(--red-bg); color: var(--red-ink); }
-.pill.x { background: var(--gray-bg); color: var(--gray-ink); }
+.board { margin-top: 34px; --sec: #5fe3a1; }
+.result { --sec: #7fb2ff; }
+#rtPanel { --sec: #ff9a6a; }
+
+.board-head { display: flex; align-items: center; gap: 12px; margin-bottom: 14px; flex-wrap: wrap; }
+.board-head h2 {
+  margin: 0; font-size: 14px; font-weight: 650; color: var(--ink); letter-spacing: .01em;
+  display: flex; align-items: center; gap: 9px;
+  text-shadow: 0 1px 14px rgba(0, 0, 0, .6);
+}
+.board-head h2::before {
+  content: ""; width: 8px; height: 8px; border-radius: 50%; flex: none;
+  background: var(--sec); box-shadow: 0 0 14px var(--sec);
+}
+.board-meta { font-size: 11.5px; color: #e0e9f8; flex: 1; font-variant-numeric: tabular-nums; text-shadow: 0 1px 12px rgba(0, 0, 0, .7); }
+.tally { display: flex; gap: 6px; flex-wrap: wrap; }
+/* pill 用「不透明深底 + 一层薄色」而不是纯半透明。
+   这三颗是计数，读错一个数就等于读错结论。实测：纯 12~14% 半透明压在
+   上半屏那块亮底图上，「不通过 3」只有 3.6:1、「没查成 0」只有 2.5:1。
+   所以底先铺一层不透明深蓝，色只做点缀 —— 换背景图也不会再掉下去。 */
+.pill {
+  font-size: 11.5px; font-weight: 600; padding: 4px 10px; border-radius: 8px; font-variant-numeric: tabular-nums;
+  box-shadow: var(--glow);
+  background-color: #0f1b30;
+  background-image: linear-gradient(var(--tint, transparent), var(--tint, transparent));
+}
+.pill.g { --tint: rgba(52, 209, 122, .16); color: #86f2b8; }
+.pill.r { --tint: rgba(255, 90, 82, .20); color: #ffb0aa; }
+.pill.x { --tint: rgba(255, 255, 255, .07); color: #c3cfdf; }
 
 /* 空态：12 个灰点排开，说明"这里以后会有 12 盏灯"。
-   不是装饰 —— 空态如果什么都不显示，人不知道点完会得到什么。 */
-.board-idle { padding: 26px 0 4px; text-align: center; }
-.idle-lights { display: flex; justify-content: center; gap: 9px; margin-bottom: 16px; }
-.idle-lights i { width: 9px; height: 9px; border-radius: 50%; background: var(--line); }
+   不是装饰 —— 空态如果什么都不显示，人不知道点完会得到什么。
+   给它一层薄薄的面板：空态文字是直接对着底图的，没有卡片托着就会发灰（实测 4.2:1，差一口气）。 */
+.board-idle {
+  padding: 30px 22px 20px; text-align: center;
+  background: rgba(6, 12, 24, .42);
+  border: 1px solid var(--line-2); border-radius: var(--radius);
+}
+.idle-lights { display: flex; justify-content: center; gap: 10px; margin-bottom: 16px; }
+.idle-lights i { width: 9px; height: 9px; border-radius: 50%; background: rgba(255, 255, 255, .16); box-shadow: 0 0 10px rgba(95, 227, 161, .18); }
 .board-idle p { margin: 0 0 4px; font-size: 13px; color: var(--ink-2); }
 .board-idle .sub { font-size: 12px; color: var(--ink-3); }
 
-.lights { display: grid; grid-template-columns: repeat(auto-fill, minmax(232px, 1fr)); gap: 9px; }
+.lights { display: grid; grid-template-columns: repeat(auto-fill, minmax(232px, 1fr)); gap: 10px; }
 @media (max-width: 560px) { .lights { grid-template-columns: 1fr; } }
 
 .light {
-  display: grid; grid-template-columns: auto 1fr auto; align-items: center; gap: 10px;
-  padding: 13px 14px; border: 1px solid var(--line); border-radius: var(--radius-sm);
-  background: var(--bg); text-align: left; color: inherit;
+  display: grid; grid-template-columns: auto 1fr auto; align-items: center; gap: 11px;
+  padding: 14px 15px; border: 1px solid var(--line); border-radius: var(--radius-sm);
+  background: linear-gradient(180deg, rgba(20, 35, 60, .88), rgba(8, 16, 30, .93));
+  text-align: left; color: inherit; box-shadow: var(--glow), 0 14px 34px -28px rgba(0, 0, 0, .95);
   animation: rise .22s ease-out both;
 }
-.light:hover { border-color: var(--ink-3); box-shadow: 0 2px 12px -4px rgba(0, 0, 0, .12); }
+.light:hover { border-color: rgba(255, 255, 255, .2); box-shadow: var(--glow), 0 18px 38px -26px rgba(0, 0, 0, 1); }
 @keyframes rise { from { opacity: 0; transform: translateY(4px); } }
 
 .light .led { width: 9px; height: 9px; border-radius: 50%; flex: none; }
-.light[data-state="green"] .led { background: var(--green); box-shadow: 0 0 0 3px var(--green-bg); }
-.light[data-state="red"] .led { background: var(--red); box-shadow: 0 0 0 3px var(--red-bg); }
+.light[data-state="green"] .led { background: var(--green); box-shadow: 0 0 0 3px var(--green-bg), 0 0 12px rgba(52, 209, 122, .55); }
+.light[data-state="red"] .led { background: var(--red); box-shadow: 0 0 0 3px var(--red-bg), 0 0 12px rgba(255, 90, 82, .55); }
 .light[data-state="gray"] .led { background: var(--gray); box-shadow: 0 0 0 3px var(--gray-bg); }
-.light[data-state="red"] { border-color: color-mix(in srgb, var(--red) 34%, var(--line)); }
+.light[data-state="red"] { border-color: rgba(255, 90, 82, .4); }
 
 .light .lname { font-size: 13.5px; font-weight: 500; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .light .lval { font-size: 11.5px; color: var(--ink-3); font-variant-numeric: tabular-nums; white-space: nowrap; }
 .light[data-state="green"] .lval { color: var(--green-ink); }
-.light[data-state="red"] .lval { color: var(--red-ink); font-weight: 550; }
+.light[data-state="red"] .lval { color: var(--red-ink); font-weight: 600; }
 
 /* 展开的灯占满一整行。不用弹层：弹层会盖住其他灯，
    而"这一盏红、旁边那两盏绿"这个对比本身就是信息。 */
 .light.open { grid-column: 1 / -1; align-items: start; }
 .light .detail { grid-column: 2 / -1; margin-top: 2px; }
-.light .why { margin: 0 0 8px; font-size: 12.5px; color: var(--ink-2); line-height: 1.6; word-break: break-word; }
+.light .why { margin: 0 0 8px; font-size: 12.5px; color: var(--ink-2); line-height: 1.65; word-break: break-word; }
 .light .evs { display: flex; flex-direction: column; gap: 4px; margin-bottom: 9px; }
 .light .ev {
   font-family: var(--mono); font-size: 11px; color: var(--ink-2);
-  background: var(--surface-2); padding: 5px 9px; border-radius: 7px;
-  word-break: break-all; line-height: 1.5;
+  background: rgba(5, 11, 22, .84); padding: 5px 9px; border-radius: 7px;
+  word-break: break-all; line-height: 1.5; border: 1px solid var(--line-2);
 }
 .light .rule { border-top: 1px solid var(--line-2); padding-top: 9px; }
 .light .rule-tag {
   display: inline-block; font-size: 10.5px; font-weight: 600; letter-spacing: .02em;
   color: var(--ink-3); margin-bottom: 5px;
 }
-.light .rule-tag.empirical { color: var(--orange); }
-.light .rule p { margin: 0; font-size: 12px; color: var(--ink-2); line-height: 1.65; white-space: pre-wrap; }
+.light .rule-tag.empirical { color: var(--orange-ink); }
+.light .rule p { margin: 0; font-size: 12px; color: var(--ink-2); line-height: 1.7; white-space: pre-wrap; }
 
 .board-foot {
   display: flex; gap: 8px; flex-wrap: wrap;
   margin-top: 16px; padding-top: 13px; border-top: 1px solid var(--line-2);
   font-size: 11.5px; color: var(--ink-3); line-height: 1.6;
 }
-.board-foot .sep { color: var(--line); }
+.board-foot .sep { color: rgba(255, 255, 255, .18); }
 
 /* ─────────── 结论条 ───────────
    一句话说清"这次到底看了什么"。放在灯板上方，紧跟 board-head。
    颜色语义跟灯一致（红=不通过、橙=有保留、绿=真的没事），
    这样"结论"和"灯"不会出现两套颜色语言。 */
 .conclusion {
-  margin: 14px 0 0; padding: 11px 14px; border-radius: 10px;
-  background: var(--surface-2); color: var(--ink);
-  font-size: 13.5px; line-height: 1.55;
-  border-left: 3px solid var(--gray);
+  margin: 14px 0 0; padding: 12px 15px; border-radius: 12px;
+  /* 同 pill：不透明深底 + 一层薄色。结论条是最容易被读的一句话，不能看底图脸色。 */
+  background-color: rgba(9, 17, 31, .88);
+  background-image: linear-gradient(rgba(255, 255, 255, .04), rgba(255, 255, 255, .04));
+  color: var(--ink);
+  font-size: 13.5px; line-height: 1.6;
+  border: 1px solid var(--line); border-left: 3px solid var(--gray);
+  box-shadow: var(--glow);
 }
-.conclusion[data-tone="bad"] { background: var(--red-bg); border-left-color: var(--red); color: var(--red-ink); }
-.conclusion[data-tone="warn"] { background: #fff8e6; border-left-color: var(--orange); }
-.conclusion[data-tone="ok"] { background: var(--green-bg); border-left-color: var(--green); }
+.conclusion[data-tone="bad"] { background-image: linear-gradient(rgba(255, 90, 82, .20), rgba(255, 90, 82, .11)); border-color: rgba(255, 90, 82, .3); border-left-color: var(--red); color: #ffe2df; }
+.conclusion[data-tone="warn"] { background-image: linear-gradient(rgba(255, 165, 61, .18), rgba(255, 165, 61, .10)); border-color: rgba(255, 165, 61, .28); border-left-color: var(--orange); color: #ffe9cf; }
+.conclusion[data-tone="ok"] { background-image: linear-gradient(rgba(52, 209, 122, .18), rgba(52, 209, 122, .10)); border-color: rgba(52, 209, 122, .28); border-left-color: var(--green); color: #d9faea; }
 
 /* ─────────── 能力边界 ───────────
    不折叠、不默认收起。理由很直接：折叠起来等于没写，
    而"没写"正是这一块要修的那个毛病。字号比正文小一档，
    让人一眼看出这是附注而不是结论，但它必须在屏上。 */
-.scope { margin-top: 16px; padding-top: 13px; border-top: 1px solid var(--line-2); }
-.scope-h { margin: 0 0 6px; font-size: 11.5px; color: var(--ink-2); font-weight: 600; }
+.scope { margin-top: 16px; padding-top: 14px; border-top: 1px solid var(--line-2); }
+.scope-h { margin: 0 0 6px; font-size: 12px; color: var(--ink-2); font-weight: 600; }
 .scope ul { margin: 0; padding-left: 18px; }
-.scope li { font-size: 11.5px; color: var(--ink-3); line-height: 1.75; }
-.scope-hits {
-  margin-top: 10px; padding: 9px 12px; border-radius: 8px;
-  background: #fff8e6; color: #8a5a00;
-  font-size: 11.5px; line-height: 1.7;
-}
-
+.scope li { font-size: 12px; color: var(--ink-3); line-height: 1.8; }
 .scope-sub { margin: 8px 0 0; font-size: 11.5px; color: var(--ink-3); line-height: 1.7; }
+.scope-hits {
+  margin-top: 10px; padding: 10px 13px; border-radius: 10px;
+  background: rgba(255, 165, 61, .11); color: #ffd79a;
+  border: 1px solid rgba(255, 165, 61, .22);
+  font-size: 11.5px; line-height: 1.75;
+}
 
 /* ─────────── ② ③ 的结果面板 ───────────
    跟 ① 的灯板分开摆，互不覆盖。三段用同一套头/结论/范围/原文的版式，
    因为它们只是被同一种诚实要求约束：先给判定，再给限定，最后给原文。 */
 .result { margin-top: 34px; animation: rise .25s ease-out both; }
-.rep-head { margin-top: 16px; padding: 0 0 8px; border-bottom: 1px solid var(--line-2); }
+.rep-head { margin-top: 18px; padding: 0 0 10px; border-bottom: 1px solid var(--line-2); }
+.rep-head h2 { font-size: 12.5px; font-weight: 600; color: var(--ink-2); letter-spacing: .02em; }
 .rep-link { text-decoration: none; display: inline-block; }
+.rep-link:hover { border-color: rgba(244, 194, 115, .55); color: var(--accent-2); }
 .summary {
-  margin: 10px 0 0; padding: 14px 16px; background: var(--surface-2);
-  border-radius: var(--radius-sm); font-family: var(--mono); font-size: 11px;
-  line-height: 1.65; color: var(--ink-2); white-space: pre;
+  margin: 12px 0 0; padding: 16px 18px;
+  background: rgba(5, 11, 22, .87);
+  border: 1px solid var(--line);
+  border-radius: var(--radius-sm); font-family: var(--mono); font-size: 11.5px;
+  line-height: 1.7; color: #c6d3e6; white-space: pre;
   overflow: auto; max-height: 460px;
+  box-shadow: inset 0 1px 0 rgba(255, 255, 255, .04), 0 18px 44px -34px rgba(0, 0, 0, 1);
 }
 
 /* ─────────── 五阶段 ─────────── */
@@ -320,20 +417,26 @@ select:focus { border-color: var(--accent); }
 @media (max-width: 900px) { .stage { grid-template-columns: 1fr; } }
 .stage .col { display: flex; flex-direction: column; gap: 16px; min-width: 0; }
 
-.card { background: var(--bg); border: 1px solid var(--line); border-radius: var(--radius); box-shadow: var(--shadow); }
+.card {
+  background: var(--panel);
+  border: 1px solid var(--line);
+  border-radius: var(--radius);
+  box-shadow: var(--shadow), var(--glow);
+}
 .panel { overflow: hidden; display: flex; flex-direction: column; }
 .panel-head {
   display: flex; align-items: center; justify-content: space-between; gap: 10px;
-  padding: 12px 16px; border-bottom: 1px solid var(--line-2);
+  padding: 13px 17px; border-bottom: 1px solid var(--line-2);
 }
-.panel-head h2 { margin: 0; font-size: 12.5px; font-weight: 600; letter-spacing: .01em; }
+.panel-head h2 { margin: 0; font-size: 12.5px; font-weight: 650; letter-spacing: .02em; color: var(--ink); }
 .counter { font-size: 11px; color: var(--ink-3); font-variant-numeric: tabular-nums; }
 .dim { color: var(--ink-3); }
-.hint { margin: 0; padding: 10px 16px 0; font-size: 11.5px; color: var(--ink-3); }
+.hint { margin: 0; padding: 11px 17px 0; font-size: 11.5px; color: var(--ink-3); }
 
 .legend {
-  display: flex; gap: 14px; padding: 8px 16px; border-bottom: 1px solid var(--line-2);
+  display: flex; gap: 14px; padding: 9px 17px; border-bottom: 1px solid var(--line-2);
   font-size: 11px; color: var(--ink-3);
+  background: rgba(255, 255, 255, .02);
 }
 .legend span { display: flex; align-items: center; gap: 5px; }
 .legend i { width: 7px; height: 7px; border-radius: 2px; display: block; }
@@ -342,23 +445,23 @@ select:focus { border-color: var(--accent); }
 .k-tool { background: var(--green); }
 .k-err { background: var(--red); }
 
-.trace { flex: 1; overflow-y: auto; padding: 6px 0 14px; min-height: 300px; max-height: calc(100vh - 220px); scroll-behavior: smooth; }
+.trace { flex: 1; overflow-y: auto; padding: 8px 0 14px; min-height: 300px; max-height: calc(100vh - 240px); scroll-behavior: smooth; }
 .empty { padding: 70px 24px; text-align: center; }
 .empty p { margin: 0 0 6px; font-size: 13px; }
 .empty .dim { font-size: 12.5px; }
 
 .step {
   display: grid; grid-template-columns: 32px 1fr; gap: 10px;
-  padding: 7px 16px; font-size: 12.5px;
+  padding: 8px 17px; font-size: 12.5px;
   animation: fadein .18s ease-out;
 }
 @keyframes fadein { from { opacity: 0; transform: translateY(-3px); } }
-.step .n { font-family: var(--mono); font-size: 10.5px; color: var(--ink-3); text-align: right; padding-top: 2px; font-variant-numeric: tabular-nums; }
+.step .n { font-family: var(--mono); font-size: 10.5px; color: #7d8ea8; text-align: right; padding-top: 2px; font-variant-numeric: tabular-nums; }
 .step .body { min-width: 0; }
 .step .row { display: flex; align-items: baseline; gap: 8px; flex-wrap: wrap; }
-.step .tag { font-size: 10px; font-weight: 600; letter-spacing: .02em; padding: 1.5px 7px; border-radius: 5px; flex: none; }
-.t-plan { background: var(--purple-soft); color: var(--purple); }
-.t-guard { background: var(--blue-soft); color: var(--blue); }
+.step .tag { font-size: 10px; font-weight: 650; letter-spacing: .02em; padding: 2px 7px; border-radius: 6px; flex: none; }
+.t-plan { background: var(--purple-soft); color: #c9bbff; }
+.t-guard { background: var(--blue-soft); color: #a3c8ff; }
 .t-tool { background: var(--green-bg); color: var(--green-ink); }
 .t-err { background: var(--red-bg); color: var(--red-ink); }
 .t-llm { background: var(--surface-2); color: var(--ink-2); }
@@ -366,19 +469,20 @@ select:focus { border-color: var(--accent); }
 .step .text { color: var(--ink); word-break: break-word; }
 .step .meta { font-size: 11px; color: var(--ink-3); font-family: var(--mono); }
 .step .code {
-  font-family: var(--mono); font-size: 11px; color: var(--ink-2);
-  background: var(--surface-2); padding: 4px 8px; border-radius: 6px;
-  margin-top: 4px; overflow-x: auto; white-space: nowrap;
+  font-family: var(--mono); font-size: 11px; color: #b6c4d8;
+  background: rgba(5, 11, 22, .72); padding: 5px 9px; border-radius: 7px;
+  border: 1px solid var(--line-2);
+  margin-top: 5px; overflow-x: auto; white-space: nowrap;
 }
-.step.fail { background: var(--red-bg); border-radius: 8px; margin: 0 8px; }
+.step.fail { background: rgba(255, 90, 82, .12); border-radius: 9px; margin: 0 8px; }
 .step.fail .text { color: var(--red-ink); }
-.step.guard-ok { opacity: .6; }
+.step.guard-ok { opacity: .62; }
 
-.verdict { padding: 16px; }
-.verdict .big { font-size: 19px; font-weight: 600; letter-spacing: -.01em; margin: 0 0 14px; display: flex; align-items: center; gap: 9px; }
-.badge { font-size: 11px; font-weight: 600; padding: 3px 9px; border-radius: 6px; }
+.verdict { padding: 16px 17px; }
+.verdict .big { font-size: 19px; font-weight: 650; letter-spacing: -.01em; margin: 0 0 14px; display: flex; align-items: center; gap: 9px; }
+.badge { font-size: 11.5px; font-weight: 650; padding: 4px 10px; border-radius: 8px; }
 .b-ok { background: var(--green-bg); color: var(--green-ink); }
-.b-warn { background: var(--orange-soft); color: #b26a00; }
+.b-warn { background: var(--orange-soft); color: var(--orange-ink); }
 .b-bad { background: var(--red-bg); color: var(--red-ink); }
 
 .concl { display: flex; flex-direction: column; gap: 10px; }
@@ -387,73 +491,88 @@ select:focus { border-color: var(--accent); }
 /* overflow-wrap:anywhere 是兜底，不是排版偏好。
    结论正文里会出现 文件:行号 这类没有空格的串，默认换行规则找不到断点，
    于是整句顶出卡片（实测溢出 613px，页面自检会报出来）。 */
-.concl .txt { font-size: 12.5px; line-height: 1.6; word-break: break-word; overflow-wrap: anywhere; }
+.concl .txt { font-size: 12.5px; line-height: 1.65; word-break: break-word; overflow-wrap: anywhere; }
 
-.usage { border-top: 1px solid var(--line-2); padding: 10px 16px; display: flex; gap: 18px; font-size: 11.5px; color: var(--ink-3); font-variant-numeric: tabular-nums; flex-wrap: wrap; }
+.usage { border-top: 1px solid var(--line-2); padding: 11px 17px; display: flex; gap: 18px; font-size: 11.5px; color: var(--ink-3); font-variant-numeric: tabular-nums; flex-wrap: wrap; }
 .usage b { color: var(--ink); font-weight: 600; }
 
-.causes { padding: 10px 16px 16px; display: flex; flex-direction: column; gap: 10px; }
-.cause { border: 1px solid var(--line-2); border-radius: var(--radius-sm); padding: 11px 13px; }
+.causes { padding: 10px 17px 16px; display: flex; flex-direction: column; gap: 10px; }
+.cause { border: 1px solid var(--line-2); border-radius: var(--radius-sm); padding: 12px 14px; background: rgba(255, 255, 255, .03); }
 .cause .head { display: flex; align-items: center; justify-content: space-between; gap: 8px; }
 .cause .name { font-size: 12.5px; font-weight: 600; }
 .cause .num { font-size: 11px; font-family: var(--mono); color: var(--ink-3); background: var(--surface-2); padding: 1px 7px; border-radius: 5px; }
-.cause .fix { font-size: 11.5px; color: var(--ink-2); margin-top: 6px; padding-left: 9px; border-left: 2px solid var(--line); line-height: 1.6; }
+.cause .fix { font-size: 11.5px; color: var(--ink-2); margin-top: 6px; padding-left: 9px; border-left: 2px solid rgba(244, 194, 115, .5); line-height: 1.65; }
 .cause .ev { font-family: var(--mono); font-size: 10.5px; color: var(--ink-3); margin-top: 6px; word-break: break-all; }
 .c-none { padding: 20px 16px; text-align: center; color: var(--ink-3); font-size: 12.5px; }
 
-.gaps { padding: 12px 16px 16px; display: flex; flex-direction: column; gap: 8px; }
-.gap { font-size: 12px; color: var(--ink-2); padding-left: 16px; position: relative; line-height: 1.6; }
+.gaps { padding: 12px 17px 16px; display: flex; flex-direction: column; gap: 8px; }
+.gap { font-size: 12px; color: var(--ink-2); padding-left: 16px; position: relative; line-height: 1.65; }
 .gap::before { content: "!"; position: absolute; left: 0; top: 0; font-weight: 700; color: var(--orange); font-size: 11px; }
 
 /* ─────────── 目录选择 ─────────── */
 .modal { position: fixed; inset: 0; z-index: 60; display: grid; place-items: center; padding: 24px; }
-.modal-mask { position: absolute; inset: 0; background: rgba(0, 0, 0, .3); backdrop-filter: blur(2px); }
+.modal-mask { position: absolute; inset: 0; background: rgba(3, 8, 18, .6); backdrop-filter: blur(6px); }
 .modal-body {
   position: relative; width: min(560px, 100%); max-height: min(72vh, 620px);
   display: flex; flex-direction: column; overflow: hidden;
+  background: linear-gradient(180deg, rgba(18, 33, 58, .96), rgba(8, 16, 30, .97));
+  backdrop-filter: blur(18px);
 }
 .crumbs {
-  padding: 9px 16px; border-bottom: 1px solid var(--line-2);
+  padding: 10px 16px; border-bottom: 1px solid var(--line-2);
   font-family: var(--mono); font-size: 11px; color: var(--ink-3);
   word-break: break-all; line-height: 1.5;
 }
 .listing { flex: 1; overflow-y: auto; padding: 6px 0; }
 .entry {
   display: flex; align-items: center; gap: 9px; width: 100%;
-  padding: 8px 16px; background: transparent; border: 0; border-radius: 0;
+  padding: 9px 16px; background: transparent; border: 0; border-radius: 0;
   font-size: 13px; color: var(--ink); text-align: left;
 }
-.entry:hover { background: var(--surface-2); }
+.entry:hover { background: rgba(255, 255, 255, .06); }
 .entry .eico { width: 15px; height: 15px; color: var(--ink-3); flex: none; }
 .entry.up .eico { color: var(--ink-2); }
 .entry.file { color: var(--ink-3); cursor: default; }
 .entry.file:hover { background: transparent; }
 .entry .ename { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .entry .etag { font-size: 10.5px; color: var(--green-ink); background: var(--green-bg); padding: 1px 6px; border-radius: 5px; }
-.modal-foot { padding: 11px 16px; border-top: 1px solid var(--line-2); display: flex; justify-content: flex-end; gap: 8px; }
+.modal-foot { padding: 12px 16px; border-top: 1px solid var(--line-2); display: flex; justify-content: flex-end; gap: 8px; }
 
 /* ─────────── 抽屉 ─────────── */
 .drawer { position: fixed; inset: 0; z-index: 50; }
-.drawer-mask { position: absolute; inset: 0; background: rgba(0, 0, 0, .28); }
+.drawer-mask { position: absolute; inset: 0; background: rgba(3, 8, 18, .55); backdrop-filter: blur(4px); }
 .drawer-body {
   position: absolute; right: 0; top: 0; bottom: 0; width: min(480px, 92vw);
   border-radius: 0; border-right: 0; border-top: 0; border-bottom: 0;
-  display: flex; flex-direction: column; box-shadow: -8px 0 32px rgba(0, 0, 0, .14);
+  display: flex; flex-direction: column;
+  background: linear-gradient(180deg, rgba(16, 30, 54, .97), rgba(7, 14, 27, .98));
+  box-shadow: -12px 0 40px rgba(0, 0, 0, .5);
 }
 .runs { overflow-y: auto; padding: 8px 0; }
-.run-item { padding: 11px 16px; border-bottom: 1px solid var(--line-2); cursor: pointer; }
-.run-item:hover { background: var(--surface-2); }
+.run-item { padding: 12px 16px; border-bottom: 1px solid var(--line-2); cursor: pointer; }
+.run-item:hover { background: rgba(255, 255, 255, .05); }
 .run-item .top { display: flex; justify-content: space-between; gap: 8px; align-items: baseline; }
 .run-item .id { font-family: var(--mono); font-size: 11px; color: var(--ink-2); }
-.run-item .st { font-size: 10.5px; padding: 1px 6px; border-radius: 4px; }
+.run-item .st { font-size: 10.5px; padding: 2px 7px; border-radius: 5px; }
 .run-item .obj { font-size: 11.5px; color: var(--ink-3); margin-top: 4px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 
 .toast {
-  position: fixed; left: 50%; bottom: 28px; transform: translateX(-50%);
-  background: var(--ink); color: var(--bg); padding: 9px 18px; border-radius: 10px;
+  position: fixed; left: 50%; bottom: 30px; transform: translateX(-50%);
+  background: rgba(18, 30, 52, .96); color: var(--ink);
+  border: 1px solid var(--line);
+  padding: 10px 20px; border-radius: 12px;
   font-size: 12.5px; z-index: 100; opacity: 0; transition: opacity .2s; pointer-events: none;
   max-width: min(560px, 90vw); text-align: center;
+  box-shadow: 0 20px 44px -16px rgba(0, 0, 0, .95);
+  backdrop-filter: blur(10px);
 }
 .toast.show { opacity: 1; }
+
+/* 滚动条：深底上默认的浅色滑块太刺眼，换成细的 */
+* { scrollbar-width: thin; scrollbar-color: rgba(255, 255, 255, .2) transparent; }
+::-webkit-scrollbar { width: 10px; height: 10px; }
+::-webkit-scrollbar-track { background: transparent; }
+::-webkit-scrollbar-thumb { background: rgba(255, 255, 255, .14); border-radius: 999px; border: 3px solid transparent; background-clip: content-box; }
+::-webkit-scrollbar-thumb:hover { background: rgba(255, 255, 255, .26); background-clip: content-box; border: 3px solid transparent; }
 
 [hidden] { display: none !important; }
