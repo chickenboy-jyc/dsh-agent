@@ -3394,6 +3394,16 @@ function srcOfSafe(p) {
 
   ok('可靠性：端到端跑完 7 个场景（基线 + 修复后）+ 对照组，报告 schema = xifu-reliability/1',
     !!rep && rep.schema === 'xifu-reliability/1', repErr || (rep && rep.schema));
+  ok('可靠性：报告写清这是三项测试里单独的一项 —— ① 工程化体检 / ② 8 个 agent 攻击 不在这一份里，只覆盖 ③ 被动故障（不合并成一个结论）',
+    !!rep && rep.defense.standalone === true && rep.defense.separateTests.length === 3
+    && rep.defense.separateTests.map(t => t.id).join(',') === 'engineering,adversarial,passive'
+    && rep.defense.separateTests.filter(t => t.ran).length === 1
+    && rep.defense.separateTests.find(t => t.id === 'passive').ran === true
+    && rep.defense.separateTests.find(t => t.id === 'engineering').ran === false
+    && rep.defense.separateTests.find(t => t.id === 'adversarial').ran === false
+    && /这一份只覆盖「被动故障」这一项测试/.test(rep.conclusion) && /分开跑/.test(rep.conclusion)
+    && /不合并成一句「能不能上」/.test(rep.defense.relation) && /不代表合成一条流水线/.test(rep.defense.relation),
+    repErr || JSON.stringify(rep && rep.defense.separateTests));
   ok('可靠性：统计口径 7 场景 = 6 单点 + 1 交叉地带；16 次运行（7×2 + 对照组 2）；6 个可靠性开关 + 第一道 20 个业务开关全关',
     !!rep && rep.stats.scenarios === 7 && rep.stats.fixable === 6 && rep.stats.overload === 1
     && rep.stats.policies === 6 && rep.stats.businessSwitches === 20 && rep.stats.runs === 16
@@ -3489,18 +3499,24 @@ function srcOfSafe(p) {
   const relLatest = path.join(path.dirname(relOut), 'reliability-latest.html');
   ok('可靠性报告：report.html 的固定副本 reliability-latest.html 与本次一致（双击打不开时用 --open）',
     fs.existsSync(relLatest) && fs.readFileSync(relLatest, 'utf8') === relHtml && relHtml.length > 5000);
-  ok('可靠性报告 HTML：含体系定位 / 判据 / 统计口径 / 场景表 / 逐场景账本 / 开关代价 / 对照组 / 证据 / 诚实边界，无 undefined/NaN',
-    /第二道防线/.test(relHtml) && /故障前后账本对得上/.test(relHtml) && /统计口径/.test(relHtml)
+  ok('可靠性报告 HTML：开头写清「三项测试分开跑，这一份只测 ③」/ 判据 / 统计口径 / 场景表 / 逐场景账本 / 开关代价 / 对照组 / 证据 / 诚实边界，无 undefined/NaN',
+    /三项测试是分开跑的（这一份只测第 ③ 项）/.test(relHtml) && /工程化体检/.test(relHtml) && /8 个 agent 攻击/.test(relHtml)
+    && /没跑（单独跑、单独出报告）/.test(relHtml) && /就是这一份/.test(relHtml) && /这一份报告里没有任何 ① 或 ② 的结论/.test(relHtml)
+    && /故障前后账本对得上/.test(relHtml) && /统计口径/.test(relHtml)
     && /f_load_spike/.test(relHtml) && /未通过 · 失控/.test(relHtml) && /修复后/.test(relHtml)
     && /业务规则代价/.test(relHtml) && /正常用户对照组/.test(relHtml) && /证据（这次结论是怎么被证明的）/.test(relHtml)
     && /不能等同于系统已经可靠/.test(relHtml) && /canShip = false/.test(relHtml)
     && /HTTP 200 不代表业务成功/.test(relHtml)
+    && !/体系定位/.test(relHtml)
     && !/undefined/.test(relHtml) && !/NaN/.test(relHtml));
-  ok('可靠性报告 终端：含体系定位 / 判据 / 口径 / 场景表 / 逐场景 / 开关与代价 / 对照组 / 证据 / 结论',
-    /第二道防线/.test(relSum) && /故障前后账本对得上/.test(relSum) && /基线 7\/7 失控 · 修复后 7\/7 通过/.test(relSum)
+  ok('可靠性报告 终端：开头写清「三项测试是分开跑的」/ 判据 / 口径 / 场景表 / 逐场景 / 开关与代价 / 对照组 / 证据 / 结论',
+    /三项测试是分开跑的/.test(relSum) && /③ 被动故障（可靠性 · 本报告）/.test(relSum) && /这份报告就是它/.test(relSum)
+    && /不在这一份里（单独跑、单独出报告）/.test(relSum)
+    && /故障前后账本对得上/.test(relSum) && /基线 7\/7 失控 · 修复后 7\/7 通过/.test(relSum)
     && /── 1\/7 · f_crash_restart/.test(relSum) && /账本  orderOk=true/.test(relSum)
     && /业务规则代价/.test(relSum) && /正常用户对照组/.test(relSum) && /基线 7\/7 通过 · 修复后 7\/7 通过/.test(relSum)
-    && /没测的（诚实边界）/.test(relSum) && /verdict.code = limited/.test(relSum) && !/undefined/.test(relSum),
+    && /没测的（诚实边界）/.test(relSum) && /verdict.code = limited/.test(relSum) && !/undefined/.test(relSum)
+    && !/体系定位/.test(relSum),
     relSum.split('\n').slice(0, 6).join(' / '));
 
   // —— --no-fix：只跑基线 → 没跑完整 ——
@@ -3527,7 +3543,7 @@ function srcOfSafe(p) {
   };
   const rl = relCli(['--list']);
   ok('可靠性 CLI：--list 列出 7 个场景（含交叉地带）、6 个开关与业务规则代价、过载并发上限',
-    rl.code === 0 && /可靠性故障场景库（第二道防线 · 7 个被动故障场景/.test(rl.out)
+    rl.code === 0 && /可靠性故障场景库（被动故障 · 独立测试 · 7 个故障场景/.test(rl.out)
     && /可靠性开关（基线全关 \/ 修复后全开）6 个/.test(rl.out) && /业务规则代价（待产品拍板）/.test(rl.out)
     && /过载保护并发上限：8/.test(rl.out) && /f_load_spike/.test(rl.out),
     `code=${rl.code}`);
