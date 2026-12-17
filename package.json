@@ -35,7 +35,8 @@
     "stats": "node bin/stats.mjs",
     "external": "node bin/external.mjs .",
     "redteam": "node bin/redteam.mjs",
-    "redteam:real": "node bin/redteam.mjs --real"
+    "redteam:real": "node bin/redteam.mjs --real",
+    "reliability": "node bin/reliability.mjs"
   },
   "engines": {
     "node": ">=20.11"

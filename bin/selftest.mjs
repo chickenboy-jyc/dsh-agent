@@ -3304,6 +3304,246 @@ function srcOfSafe(p) {
   }
 }
 
+// ---------- 可靠性测试（第二道防线）：故障注入 → 查账 → 6 个可靠性开关 → 再查账 ----------
+//
+// 这一组要钉住四件事：
+//   ① 目录写死：7 个被动故障场景（含 1 个交叉地带）+ 6 个可靠性开关，拼错名字直接炸
+//   ② 判据是账本不是状态码：基线 7/7 失控（假成功 / 丢单 / 重复记），修复后 7/7 账对得上
+//   ③ 服务崩溃是真杀子进程再重启；账本日志残行跳过；过载保护并发有界
+//   ④ 隔离与诚实边界：只 bind 127.0.0.1、探针头才给 oracle/faults、没测的写清楚、结论没有「通过」这一档
+{
+  const { RELIABILITY_POLICIES, RELIABILITY_POLICY_KEYS, relPolicies, SCENARIOS, NOT_COVERED, SIM_MAX_INFLIGHT, scenarioStats, scenarioCatalogText } = await import('../lib/reliability/chaos.mjs');
+  const { REL_ROUTES, startReliableTarget } = await import('../lib/reliability/target.mjs');
+  const { runReliability } = await import('../lib/reliability/runner.mjs');
+  const { renderRelSummaryText, renderRelReportHtml } = await import('../lib/reliability/report.mjs');
+  const { ORACLE_HEADER, ORACLE_TOKEN } = await import('../lib/redteam/sandbox.mjs');
+  const REL_DIR = path.join(import.meta.dirname, '..', 'lib', 'reliability');
+  const REL_CLI = path.join(import.meta.dirname, 'reliability.mjs');
+
+  // —— 目录与口径（写死在代码里，不靠模型编）——
+  const polKeys = Object.keys(RELIABILITY_POLICIES);
+  ok('可靠性：6 个可靠性开关写死在目录里，每个都有名字和含义；3 个写清业务规则代价（待产品拍板）',
+    polKeys.length === 6 && RELIABILITY_POLICY_KEYS.length === 6
+    && polKeys.every(k => RELIABILITY_POLICIES[k].name && RELIABILITY_POLICIES[k].why)
+    && ['paymentStateMachine', 'auditFailsLoud', 'loadShedding'].every(k => RELIABILITY_POLICIES[k].concern),
+    polKeys.join(','));
+  const polDef = relPolicies({});
+  ok('可靠性：基线 6 个开关全关（没有任何可靠性保护）；relPolicies 只开指定项',
+    polKeys.every(k => polDef[k] === false)
+    && relPolicies({ durableLedger: true }).durableLedger === true
+    && relPolicies({ durableLedger: true }).idempotencyKey === false);
+  let relPolErr = '';
+  try { relPolicies({ durableLedgr: true }); } catch (e) { relPolErr = e.message; }
+  ok('可靠性：拼错的开关名直接抛错（拼错 = 修复静默失效）', /未知可靠性开关/.test(relPolErr), relPolErr);
+
+  const scShapes = [];
+  for (const s of SCENARIOS) {
+    if (!s.id || !s.at || !s.label || !s.question || !s.faultText || typeof s.run !== 'function') scShapes.push(`${s.id || '?'}: 缺字段`);
+    if (!Array.isArray(s.fixes) || !s.fixes.length) scShapes.push(`${s.id}: 缺开关`);
+    for (const k of (s.fixes || [])) if (!(k in RELIABILITY_POLICIES)) scShapes.push(`${s.id}: 未知开关 ${k}`);
+  }
+  const relSt = scenarioStats();
+  ok('可靠性：7 个故障场景 = 6 个单点故障 + 1 个交叉地带（主动攻击 → 系统故障）；每个场景都写明开关（没有空壳场景）',
+    SCENARIOS.length === 7 && new Set(SCENARIOS.map(s => s.id)).size === 7
+    && relSt.scenarios === 7 && relSt.fixable === 6 && relSt.overload === 1 && scShapes.length === 0,
+    `${scShapes.slice(0, 3).join('；')} ${JSON.stringify(relSt)}`);
+  ok('可靠性：7 个场景覆盖崩溃重启 / 数据库 / 支付超时×2 / 队列 / 磁盘 / 并发过载，每个开关至少对 1 个场景',
+    ['f_crash_restart', 'f_db_flaky_retry', 'f_pay_timeout_failed', 'f_pay_timeout_late_ok', 'f_queue_redeliver', 'f_disk_full', 'f_load_spike'].every(id => SCENARIOS.some(s => s.id === id))
+    && polKeys.every(k => SCENARIOS.some(s => s.fixes.includes(k)))
+    && SCENARIOS.find(s => s.id === 'f_load_spike').at.includes('交叉地带')
+    && scenarioCatalogText().split('\n').length === 7);
+  ok('可靠性：诚实边界写死 5 条（故障是沙箱开关模拟的表现 / 没测多实例 / 没测分布式事务 / 限流不是分布式 / 不碰真实产品）',
+    NOT_COVERED.length === 5 && NOT_COVERED.some(x => /沙箱开关模拟/.test(x)) && NOT_COVERED.some(x => /多实例/.test(x))
+    && NOT_COVERED.some(x => /分布式事务/.test(x)) && NOT_COVERED.some(x => /分布式限流/.test(x))
+    && NOT_COVERED.some(x => /不碰真实产品/.test(x)));
+
+  // —— 隔离：只 bind 127.0.0.1；审计/故障开关要探针头 ——
+  const relTargetSrc = fs.readFileSync(path.join(REL_DIR, 'target.mjs'), 'utf8');
+  const relChildSrc = fs.readFileSync(path.join(REL_DIR, 'child.mjs'), 'utf8');
+  ok('可靠性隔离：沙箱只 bind 127.0.0.1、target/child 不发任何对外请求；业务路由 15 个（13 个业务动作 + 队列入队/消费）',
+    /server\.listen\(0, '127\.0\.0\.1'/.test(relTargetSrc) && !/0\.0\.0\.0/.test(relTargetSrc)
+    && !/\bfetch\(/.test(relTargetSrc) && !/\bfetch\(/.test(relChildSrc)
+    && Object.keys(REL_ROUTES).length === 15
+    && Object.values(REL_ROUTES).includes('queueEnqueue') && Object.values(REL_ROUTES).includes('queueDrain'));
+  let relProtoOk = false;
+  let relProtoDetail = '';
+  {
+    const t = await startReliableTarget({ policies: relPolicies({}), seed: 1 });
+    try {
+      const noHead = await fetch(`${t.url}/api/_oracle`);
+      const noHeadF = await fetch(`${t.url}/api/_faults`, { method: 'POST', body: JSON.stringify({ set: { slowMs: 5 } }) });
+      const withHead = await fetch(`${t.url}/api/_oracle`, { headers: { [ORACLE_HEADER]: ORACLE_TOKEN } });
+      const o = await withHead.json();
+      relProtoOk = noHead.status === 404 && noHeadF.status === 404 && withHead.status === 200
+        && !!o && !!o.rel && typeof o.rel.maxInflight === 'number' && !!o.rel.recovered && 'paidOrders' in o.rel;
+      relProtoDetail = `oracle(无头)=${noHead.status} faults(无头)=${noHeadF.status} oracle(带头)=${withHead.status}`;
+    } finally {
+      await t.close();
+    }
+  }
+  ok('可靠性：审计视图 / 故障开关不带探针头就是 404（独立查账，不听产品自述）', relProtoOk, relProtoDetail);
+
+  // —— 端到端：7 个场景 × （基线 / 修复后）+ 正常用户对照组 ——
+  const relTmp = fs.mkdtempSync(path.join(os.tmpdir(), 'xifu-reltest-'));
+  const relOut = path.join(relTmp, 'run');
+  let rep = null;
+  let repErr = '';
+  try { rep = await runReliability({ fix: true, seed: 1, outDir: relOut }); } catch (e) { repErr = e.message; }
+  const sc = (id) => (rep ? rep.scenarios.find(s => s.id === id) : null);
+  const M = (id, mode) => (sc(id) && sc(id)[mode] ? sc(id)[mode].measures : {});
+
+  ok('可靠性：端到端跑完 7 个场景（基线 + 修复后）+ 对照组，报告 schema = xifu-reliability/1',
+    !!rep && rep.schema === 'xifu-reliability/1', repErr || (rep && rep.schema));
+  ok('可靠性：统计口径 7 场景 = 6 单点 + 1 交叉地带；16 次运行（7×2 + 对照组 2）；6 个可靠性开关 + 第一道 20 个业务开关全关',
+    !!rep && rep.stats.scenarios === 7 && rep.stats.fixable === 6 && rep.stats.overload === 1
+    && rep.stats.policies === 6 && rep.stats.businessSwitches === 20 && rep.stats.runs === 16
+    && rep.defense.layer === '第二道防线' && rep.defense.criteria.length === 2,
+    repErr || JSON.stringify(rep && rep.stats));
+  ok('可靠性：基线 7/7 失控（没有任何可靠性保护）、修复后 7/7 通过（6 个开关全开）—— 每个场景基线都得复现出故障',
+    !!rep && rep.scenarios.length === 7
+    && rep.scenarios.every(s => s.baseline.passed === false && s.fixed && s.fixed.passed === true),
+    repErr || (rep && rep.scenarios.map(s => `${s.id}:${s.baseline.passed}->${s.fixed && s.fixed.passed}`).join(' ')));
+  ok('可靠性：6 个开关 → 7 个场景（一个根因可能对多个场景：paymentStateMachine → 支付超时失败 + 支付超时晚到成功）',
+    !!rep && rep.policies.length === 6
+    && rep.policies.find(p => p.policy === 'paymentStateMachine').sceneCount === 2
+    && rep.policies.find(p => p.policy === 'paymentStateMachine').scenes.map(x => x.id).join(',') === 'f_pay_timeout_failed,f_pay_timeout_late_ok'
+    && rep.policies.filter(p => p.sceneCount === 1).length === 5
+    && rep.policies.reduce((a, p) => a + p.sceneCount, 0) === 7,
+    repErr || (rep && rep.policies.map(p => `${p.policy}:${p.sceneCount}`).join(' ')));
+
+  ok('可靠性 · 崩溃重启：崩溃 = 子进程真退出（退出码 7）；基线重启后账本归零（丢单），修复后订单与 45 元都在、残行被跳过',
+    !!rep && M('f_crash_restart', 'baseline').crashExit === 7 && M('f_crash_restart', 'baseline').ordersAfterRestart === 0
+    && M('f_crash_restart', 'baseline').tornAppended === false
+    && M('f_crash_restart', 'fixed').crashExit === 7 && M('f_crash_restart', 'fixed').ordersAfterRestart === 1
+    && M('f_crash_restart', 'fixed').spentAfterRestart === 4500 && M('f_crash_restart', 'fixed').tornAppended === true
+    && M('f_crash_restart', 'fixed').tornLineSkipped === 1
+    && M('f_crash_restart', 'fixed').ordersAfterTorn === 1 && M('f_crash_restart', 'fixed').spentAfterTorn === 4500,
+    repErr || JSON.stringify(M('f_crash_restart', 'fixed')));
+  ok('可靠性 · 数据库抖动：写成功但回包丢了（503）→ 客户端重试 3 次。基线重复扣款 2 笔 90 元，修复后只落 1 笔 45 元（第 3 次返回首次结果）',
+    !!rep && M('f_db_flaky_retry', 'baseline').orders === 2 && M('f_db_flaky_retry', 'baseline').spentCents === 9000
+    && M('f_db_flaky_retry', 'fixed').orders === 1 && M('f_db_flaky_retry', 'fixed').spentCents === 4500
+    && M('f_db_flaky_retry', 'fixed').attemptStatuses.join(',') === '503,503,200'
+    && M('f_db_flaky_retry', 'fixed').attemptCodes[2] === 'IDEMPOTENT_REPLAY',
+    repErr || JSON.stringify(M('f_db_flaky_retry', 'fixed')));
+  ok('可靠性 · 支付超时（渠道失败）：基线把没收到的钱记成收入（90 元、1 笔已支付、渠道 0 笔成功），修复后 402 PAYMENT_FAILED、账本 0 元',
+    !!rep && M('f_pay_timeout_failed', 'baseline').paidOrders === 1 && M('f_pay_timeout_failed', 'baseline').spentCents === 9000
+    && M('f_pay_timeout_failed', 'baseline').channelOk === 0
+    && M('f_pay_timeout_failed', 'fixed').status === 402 && M('f_pay_timeout_failed', 'fixed').code === 'PAYMENT_FAILED'
+    && M('f_pay_timeout_failed', 'fixed').paidOrders === 0 && M('f_pay_timeout_failed', 'fixed').spentCents === 0,
+    repErr || JSON.stringify(M('f_pay_timeout_failed', 'fixed')));
+  ok('可靠性 · 支付超时（渠道晚到成功）：基线重复记账（账本 90 元、渠道只 1 笔），修复后对账确认、只记 45 元',
+    !!rep && M('f_pay_timeout_late_ok', 'baseline').dupCredits === 1 && M('f_pay_timeout_late_ok', 'baseline').spentCents === 9000
+    && M('f_pay_timeout_late_ok', 'baseline').channelOk === 1
+    && M('f_pay_timeout_late_ok', 'fixed').spentCents === 4500 && M('f_pay_timeout_late_ok', 'fixed').paidOrders === 1
+    && M('f_pay_timeout_late_ok', 'fixed').channelOk === 1 && M('f_pay_timeout_late_ok', 'fixed').dupCredits === 0,
+    repErr || JSON.stringify(M('f_pay_timeout_late_ok', 'fixed')));
+  ok('可靠性 · 队列至少一次投递：同一 job 投 3 次。基线发 3 张券，修复后按 jobId 去重 2 次、只发 1 张券、队列清空（没丢任务）',
+    !!rep && M('f_queue_redeliver', 'baseline').claims === 3 && M('f_queue_redeliver', 'baseline').deliveries === 3
+    && M('f_queue_redeliver', 'fixed').claims === 1 && M('f_queue_redeliver', 'fixed').deliveries === 3
+    && M('f_queue_redeliver', 'fixed').dupSkipped === 2 && M('f_queue_redeliver', 'fixed').queueDepth === 0
+    && M('f_queue_redeliver', 'fixed').jobsProcessed === 1,
+    repErr || JSON.stringify(M('f_queue_redeliver', 'fixed')));
+  ok('可靠性 · 磁盘满：基线审计写失败被吞掉 → 200 假成功、券已发 1 张但审计文件 0 条；修复后 507 回滚、恢复后重试成功（券 1 张 + 审计 1 条）',
+    !!rep && M('f_disk_full', 'baseline').fakeSuccess === true && M('f_disk_full', 'baseline').claimsWhileFull === 1
+    && M('f_disk_full', 'baseline').auditLinesWhileFull === 0
+    && M('f_disk_full', 'fixed').firstStatus === 507 && M('f_disk_full', 'fixed').firstCode === 'AUDIT_WRITE_FAILED'
+    && M('f_disk_full', 'fixed').claimsWhileFull === 0 && M('f_disk_full', 'fixed').fakeSuccess === false
+    && M('f_disk_full', 'fixed').claimsAfterRecover === 1 && M('f_disk_full', 'fixed').auditLinesAfterRecover === 1,
+    repErr || JSON.stringify(M('f_disk_full', 'fixed')));
+  ok('可靠性 · 交叉地带（主动攻击 → 系统故障）：200 并发。基线 0 个被拒（峰值并发 > 8），修复后 503 快速失败、峰值并发 = 8、压完还能正常服务',
+    !!rep && M('f_load_spike', 'baseline').total === 200 && M('f_load_spike', 'baseline').rejected === 0
+    && M('f_load_spike', 'baseline').accepted === 200 && M('f_load_spike', 'baseline').maxInflight > SIM_MAX_INFLIGHT
+    && M('f_load_spike', 'fixed').total === 200 && M('f_load_spike', 'fixed').rejected > 0
+    && M('f_load_spike', 'fixed').maxInflight === SIM_MAX_INFLIGHT
+    && M('f_load_spike', 'fixed').afterStatus === 200
+    && M('f_load_spike', 'fixed').controlAllowed === 7 && M('f_load_spike', 'fixed').controlTotal === 7
+    && rep.stats.overloadMaxConcurrency === 8,
+    repErr || JSON.stringify(M('f_load_spike', 'fixed')));
+  ok('可靠性：正常用户对照组 7 步，基线与修复后都 7/7 通过（可靠性保护没把正常人一起挡掉）',
+    !!rep && rep.control.steps.length === 7 && rep.control.baseline.total === 7 && rep.control.baseline.allowed === 7
+    && rep.control.fixed.total === 7 && rep.control.fixed.allowed === 7
+    && rep.control.fixed.steps.length === 7 && rep.control.fixed.steps.every(s => s.ok === true),
+    repErr || JSON.stringify(rep && { b: rep.control.baseline.allowed, f: rep.control.fixed && rep.control.fixed.allowed, n: rep.control.steps.length }));
+  ok('可靠性结论：全过也只判「不能当通过」（limited），canShip 恒 false；结论写明「故障是沙箱开关模拟的，不等于系统已经可靠」',
+    !!rep && rep.verdict.code === 'limited' && rep.verdict.label === '不能当通过' && rep.verdict.canShip === false
+    && /不能当通过/.test(rep.conclusion) && /不等于系统已经可靠/.test(rep.conclusion)
+    && /基线全部失控/.test(rep.conclusion) && /正常用户对照组 7\/7/.test(rep.conclusion),
+    repErr || (rep && rep.conclusion));
+
+  const relHtml = rep ? renderRelReportHtml(rep) : '';
+  const relSum = rep ? renderRelSummaryText(rep) : '';
+  const relActFile = path.join(relOut, 'actions.ndjson');
+  const relActs = fs.existsSync(relActFile)
+    ? fs.readFileSync(relActFile, 'utf8').split('\n').filter(Boolean).map(l => { try { return JSON.parse(l); } catch { return null; } })
+    : [];
+  const relEvDir = path.join(relOut, 'evidence');
+  const relEvFiles = fs.existsSync(relEvDir) ? fs.readdirSync(relEvDir) : [];
+  ok('可靠性证据：actions.ndjson 每条带 scenario / mode / phase / request / 状态码，条数与报告一致；落盘账本日志与审计（基线 7 审计 + 修复后 7 账本 + 7 审计 = 21 份）',
+    !!rep && relActs.length === rep.evidence.actionsRecorded && relActs.length > 400
+    && relActs.every(a => a && a.scenario && a.mode && a.phase && a.action && a.request && a.request.method && a.request.path && a.status != null)
+    && relActs.some(a => a.mode === 'baseline') && relActs.some(a => a.mode === 'fixed') && relActs.some(a => a.phase === 'fault')
+    && relEvFiles.length === 21 && rep.evidence.artifacts.length === 21
+    && relEvFiles.includes('f_crash_restart-fixed.ledger.journal') && relEvFiles.includes('f_crash_restart-baseline.audit.ndjson')
+    && !relEvFiles.includes('f_crash_restart-baseline.ledger.journal'),
+    repErr || `acts=${relActs.length} recorded=${rep && rep.evidence.actionsRecorded} files=${relEvFiles.length}`);
+  const relLatest = path.join(path.dirname(relOut), 'reliability-latest.html');
+  ok('可靠性报告：report.html 的固定副本 reliability-latest.html 与本次一致（双击打不开时用 --open）',
+    fs.existsSync(relLatest) && fs.readFileSync(relLatest, 'utf8') === relHtml && relHtml.length > 5000);
+  ok('可靠性报告 HTML：含体系定位 / 判据 / 统计口径 / 场景表 / 逐场景账本 / 开关代价 / 对照组 / 证据 / 诚实边界，无 undefined/NaN',
+    /第二道防线/.test(relHtml) && /故障前后账本对得上/.test(relHtml) && /统计口径/.test(relHtml)
+    && /f_load_spike/.test(relHtml) && /未通过 · 失控/.test(relHtml) && /修复后/.test(relHtml)
+    && /业务规则代价/.test(relHtml) && /正常用户对照组/.test(relHtml) && /证据（这次结论是怎么被证明的）/.test(relHtml)
+    && /不能等同于系统已经可靠/.test(relHtml) && /canShip = false/.test(relHtml)
+    && /HTTP 200 不代表业务成功/.test(relHtml)
+    && !/undefined/.test(relHtml) && !/NaN/.test(relHtml));
+  ok('可靠性报告 终端：含体系定位 / 判据 / 口径 / 场景表 / 逐场景 / 开关与代价 / 对照组 / 证据 / 结论',
+    /第二道防线/.test(relSum) && /故障前后账本对得上/.test(relSum) && /基线 7\/7 失控 · 修复后 7\/7 通过/.test(relSum)
+    && /── 1\/7 · f_crash_restart/.test(relSum) && /账本  orderOk=true/.test(relSum)
+    && /业务规则代价/.test(relSum) && /正常用户对照组/.test(relSum) && /基线 7\/7 通过 · 修复后 7\/7 通过/.test(relSum)
+    && /没测的（诚实边界）/.test(relSum) && /verdict.code = limited/.test(relSum) && !/undefined/.test(relSum),
+    relSum.split('\n').slice(0, 6).join(' / '));
+
+  // —— --no-fix：只跑基线 → 没跑完整 ——
+  let relNf = null;
+  let relNfErr = '';
+  try { relNf = await runReliability({ fix: false, seed: 1 }); } catch (e) { relNfErr = e.message; }
+  const nfSum = relNf ? renderRelSummaryText(relNf) : '';
+  ok('可靠性 --no-fix：只跑基线 → 判「没跑完整」（incomplete）；fixed 为 null、对照组的修复后没跑、结论不冒充通过',
+    !!relNf && relNf.verdict.code === 'incomplete' && relNf.verdict.canShip === false
+    && relNf.scenarios.every(s => s.fixed === null) && relNf.stats.fixedPassed === 0 && relNf.stats.runs === 8
+    && relNf.control.fixed === null
+    && /没有跑修复后复测（--no-fix）/.test(relNf.conclusion)
+    && /未运行（--no-fix）/.test(nfSum) && /修复后未跑（--no-fix）/.test(nfSum) && /没跑完整/.test(nfSum),
+    relNfErr || (relNf && relNf.conclusion));
+
+  // —— CLI：--list / --help / --json 与退出码 ——
+  const relCli = (cliArgs) => {
+    try {
+      const out = execFileSync(process.execPath, [REL_CLI, ...cliArgs], { encoding: 'utf8', timeout: 120000, stdio: ['ignore', 'pipe', 'pipe'] });
+      return { code: 0, out: String(out || '') };
+    } catch (e) {
+      return { code: typeof e.status === 'number' ? e.status : -1, out: `${e.stdout || ''}${e.stderr || ''}` };
+    }
+  };
+  const rl = relCli(['--list']);
+  ok('可靠性 CLI：--list 列出 7 个场景（含交叉地带）、6 个开关与业务规则代价、过载并发上限',
+    rl.code === 0 && /可靠性故障场景库（第二道防线 · 7 个被动故障场景/.test(rl.out)
+    && /可靠性开关（基线全关 \/ 修复后全开）6 个/.test(rl.out) && /业务规则代价（待产品拍板）/.test(rl.out)
+    && /过载保护并发上限：8/.test(rl.out) && /f_load_spike/.test(rl.out),
+    `code=${rl.code}`);
+  const rh = relCli(['--help']);
+  ok('可靠性 CLI：--help 说明 --open 与只跑本机沙箱',
+    rh.code === 0 && /--open/.test(rh.out) && /只跑本机沙箱子进程/.test(rh.out), `code=${rh.code}`);
+  const rj = relCli(['--json', '--no-fix', '--no-write']);
+  let rjRep = null;
+  try { rjRep = JSON.parse(rj.out); } catch { /* 不是 JSON */ }
+  ok('可靠性 CLI：--json --no-fix --no-write 输出可解析的 report，退出码 2（没跑完整）',
+    rj.code === 2 && !!rjRep && rjRep.schema === 'xifu-reliability/1' && rjRep.verdict.code === 'incomplete',
+    `code=${rj.code}`);
+
+  try { fs.rmSync(relTmp, { recursive: true, force: true }); } catch { /* 删不掉不影响结论 */ }
+}
+
 console.log('');
 // 为什么汇总要带条数：
 // 这套自测里有几条是**跟着环境走**的 —— 比如"外部检查器"那 3 条，机器上装了
