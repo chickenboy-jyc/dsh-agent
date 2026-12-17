@@ -23,6 +23,43 @@ let mode = 'real';
 let running = false;    // 只表示 ① 工程化体检在跑（②③ 各自看按钮自己的 disabled）
 let lastBoard = null;   // 最近一次灯板结果，历史回看时用得上
 
+// ─────────────────────────── 复制（给 AI 看） ───────────────────────────
+//
+// 用户原话：「点击错误的地方 无法复制 无法复制给ai」。
+// 两件事都得做：① 那个区域的字本身要能拖选（灯卡原来是 <button>，
+// Chrome 里按钮里的字拖不动、选不上）；② 给一个复制按钮，拼成一段干净的纯文本
+// （状态 + 标题 + 说明 + 证据 + 判据），粘到 AI 对话框里能原样读懂。
+//
+// navigator.clipboard 只在安全上下文（https / 127.0.0.1 / file）可用；
+// 用不了就退到 textarea + execCommand；两条都不行就明说"手动选中按 Ctrl+C"，不假装成功。
+async function copyText(text, okMsg) {
+  const s = String(text || '');
+  if (!s.trim()) { toast('这里没有可复制的文字'); return false; }
+  let clipErr = null;
+  try {
+    await navigator.clipboard.writeText(s);
+    toast(okMsg || `已复制 ${s.length} 字`);
+    return true;
+  } catch (e) { clipErr = e; /* 没权限 / 老浏览器 / 非安全上下文 → 退到老办法 */ }
+  let ta = null;
+  try {
+    ta = document.createElement('textarea');
+    ta.value = s;
+    ta.setAttribute('readonly', '');
+    ta.style.cssText = 'position:fixed;left:-9999px;top:0;opacity:0';
+    document.body.appendChild(ta);
+    ta.select();
+    const ok = document.execCommand('copy');
+    toast(ok ? (okMsg || `已复制 ${s.length} 字`) : `复制没成功（${clipErr ? clipErr.message : '剪贴板不可用'}）：手动选中文字按 Ctrl+C`);
+    return ok;
+  } catch (e) {
+    toast(`复制没成功（${e.message}）：手动选中文字按 Ctrl+C`);
+    return false;
+  } finally {
+    if (ta) ta.remove();
+  }
+}
+
 // ─────────────────────────── 目标路径 ───────────────────────────
 
 const LAST_KEY = 'dsh-agent.lastTarget';
@@ -122,7 +159,7 @@ async function runEngineering() {
 
 // ─────────────────────────── 灯板 ───────────────────────────
 
-const STATE_WORD = { green: '通过', red: '不通过', gray: '没查成' };
+const STATE_WORD = { green: '通过', red: '不通过', gray: '没查成', unknown: '待定' };
 
 async function runBoard(target) {
   $('#boardIdle').hidden = true;
@@ -205,25 +242,51 @@ function renderBoard(p) {
   $('#boardFoot').hidden = false;
   renderConclusion(p);
 
+  // 「复制问题项」：有红/灰灯才出现。一盏一盏点开复制太慢，
+  // 而"把这次的问题整段丢给 AI"是最常见的下一步。
+  const issues = p.results.filter((r) => r.state === 'red' || r.state === 'gray');
+  const ci = $('#copyIssues');
+  if (ci) {
+    ci.hidden = issues.length === 0;
+    ci.textContent = issues.length ? `复制问题项 ${issues.length} 条` : '复制问题项';
+    ci.onclick = () => copyText(
+      `${issues.map(plainLight).join('\n\n————\n\n')}\n\n—— 来自「希孚之翼 · 工程化体检」；这份只覆盖 ①（② 8 个 agent 攻击、③ 被动故障是另外两项，各出各的结论）`,
+      `已复制 ${issues.length} 条问题项 · 去粘给 AI 看`);
+  }
+
   for (const r of p.results) {
-    const card = el('button', 'light');
+    // 用 div 而不是 <button>：<button> 里的字在 Chrome 里拖不动、选不上，
+    // 而"把这条错误复制给 AI"正是这块最常用的用法。键盘可达性自己补（role + tabindex + Enter/Space）。
+    const card = el('div', 'light');
     card.dataset.state = r.state;
-    card.type = 'button';
+    card.setAttribute('role', 'button');
+    card.tabIndex = 0;
     card.appendChild(el('span', 'led'));
     // 短标题管"一眼认出是哪一项"，完整标题在展开后的判据里逐字可核。
     card.appendChild(el('span', 'lname', r.short || r.title));
     card.appendChild(el('span', 'lval', valueOf(r)));
 
-    card.addEventListener('click', () => {
+    const flip = () => {
       const open = card.classList.contains('open');
       // 一次只开一个：12 盏灯同时展开会把"哪盏红"这个信息冲淡。
-      [...box.children].forEach(c => {
+      [...box.children].forEach((c) => {
         c.classList.remove('open');
         c.querySelector('.detail')?.remove();
       });
       if (open) return;
       card.classList.add('open');
       card.appendChild(buildDetail(r));
+    };
+    card.addEventListener('click', (e) => {
+      // 点/拖选详情区里的字不算"开关"：选到一半卡片啪一下收起来，那就真的没法复制了。
+      if (e.target && e.target.closest && e.target.closest('.detail')) return;
+      flip();
+    });
+    card.addEventListener('keydown', (e) => {
+      if (e.target !== card) return;
+      if (e.key !== 'Enter' && e.key !== ' ') return;
+      e.preventDefault();
+      flip();
     });
 
     box.appendChild(card);
@@ -287,6 +350,26 @@ function valueOf(r) {
   return '判不了';
 }
 
+
+// 一盏灯拼成一段纯文本。给 AI 看的时候少一样都白搭：
+// 只给"类型误用必崩"它只能说"看起来有问题"；带上判据和证据（文件:行号）才帮得上。
+function plainLight(r) {
+  const L = [];
+  L.push(`【${STATE_WORD[r.state] || r.state}】${r.short || r.title}（${valueOf(r)}）`);
+  if (r.title && r.title !== (r.short || r.title)) L.push(`全名：${r.title}`);
+  const say = r.state === 'red' ? r.detail : (r.detail || r.why);
+  // 红灯的 detail 常常就是"1 条"（那是给右侧短值用的，valueOf 会把它变成"1 处"）。
+  // 这种东西写进给 AI 的说明里等于没说 —— 把空间留给证据（文件:行号）和判据。
+  if (say && String(say).replace(/[\s\d条个处]/g, '').length > 0) L.push(`说明：${say}`);
+  if (r.state === 'gray' && r.why && r.why !== say) L.push(`原因：${r.why}`);
+  for (const e of r.evidence || []) {
+    const name = String(e.file || '').split(/[\\/]/).pop() || '?';
+    L.push(`证据：${name}:${e.line}  ${e.message || ''}`);
+  }
+  L.push(`判据（${r.basis === 'empirical' ? '经验阈值，可调' : '客观'}）：${r.rule}`);
+  return L.join('\n');
+}
+
 function buildDetail(r) {
   const d = el('div', 'detail');
   const say = r.state === 'red' ? r.detail : (r.detail || r.why);
@@ -309,6 +392,18 @@ function buildDetail(r) {
     r.basis === 'empirical' ? '判据 · 经验阈值（可调）' : '判据 · 客观'));
   rule.appendChild(el('p', '', r.rule));
   d.appendChild(rule);
+
+  // 复制这条：给的是纯文本整段（见 plainLight），不是"当前选中的那几个字"。
+  const row = el('div', 'copy-row');
+  const cp = el('button', 'copy', '复制这条');
+  cp.type = 'button';
+  cp.title = '把这一盏灯的状态、说明、证据（文件:行号）、判据整段复制走，可以直接粘给 AI';
+  cp.addEventListener('click', (e) => {
+    e.stopPropagation();
+    copyText(plainLight(r), '已复制这条 · 去粘给 AI 看');
+  });
+  row.appendChild(cp);
+  d.appendChild(row);
   return d;
 }
 
@@ -347,6 +442,7 @@ function armTestPanel(panelSel) {
     scope: panel.querySelector('.scope'),
     notes: panel.querySelector('.scope ul'),
     sum: panel.querySelector('.summary'),
+    copy: panel.querySelector('.rep-copy'),
     link: panel.querySelector('.rep-link'),
   };
   ui.meta.textContent = '跑着…（这一项只看自己这块面板，不影响另外两项的结果）';
@@ -357,6 +453,8 @@ function armTestPanel(panelSel) {
   ui.scope.hidden = true;
   ui.notes.innerHTML = '';
   ui.sum.textContent = '';
+  ui.copy.hidden = true;
+  ui.copy.onclick = null;
   ui.link.hidden = true;
   ui.link.removeAttribute('href');
   try { panel.scrollIntoView({ behavior: 'smooth', block: 'start' }); } catch { /* 老浏览器没有 smooth */ }
@@ -377,6 +475,13 @@ function fillPanel(ui, { meta, pills, conclusion, tone, notes, summary, linkUrl,
     for (const n of notes) ui.notes.appendChild(el('li', '', String(n)));
   }
   ui.sum.textContent = summary || '';
+  // 终端原文那一大段也要能整段拿走（红队/可靠性报告里最长的就是它）。
+  if (ui.copy) {
+    ui.copy.hidden = !(summary && summary.length);
+    ui.copy.onclick = () => {
+      copyText(ui.sum.textContent || '', `已复制原文（${(ui.sum.textContent || '').length} 字）`);
+    };
+  }
   if (linkUrl) {
     ui.link.href = linkUrl;
     ui.link.textContent = linkText || '打开完整报告';

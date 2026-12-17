@@ -111,6 +111,8 @@
         <span class="pill g" id="pillG">通过 0</span>
         <span class="pill r" id="pillR">不通过 0</span>
         <span class="pill x" id="pillX">没查成 0</span>
+        <!-- 有红/灰灯才出现：一键把这几条的问题、证据、判据整段复制走，粘给 AI 看。 -->
+        <button class="copy" id="copyIssues" type="button" hidden>复制问题项</button>
       </div>
     </div>
 
@@ -124,8 +126,39 @@
       <div class="idle-lights" aria-hidden="true">
         <i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i>
       </div>
-      <p>12 项固定判据：会不会崩、出事看不看得见、能不能维护。</p>
+      <p>还没跑。这 12 盏灯会一盏一盏亮起来 —— 点上面 <b>① 工程化体检</b>。</p>
       <p class="sub">不用 key，几秒出结果。每盏灯点开都能看到判据原文和证据。</p>
+      <!-- 点之前先说清查什么。这 12 个名字和 lib/checkup.mjs 的 CHECKS 一一对应
+           （自测逐条核对；哪天判据改了名而对不上，自测会红，不会悄悄漂走）。 -->
+      <div class="idle-rules" aria-label="12 项固定判据会查什么">
+        <div class="ir-col">
+          <div class="ir-h">会不会崩</div>
+          <ul>
+            <li>类型误用必崩</li>
+            <li>读失败覆盖写回</li>
+            <li>检查器 error</li>
+          </ul>
+        </div>
+        <div class="ir-col">
+          <div class="ir-h">出事看得见吗</div>
+          <ul>
+            <li>静默失败密度</li>
+            <li>没有"异步失败被吞掉"</li>
+            <li>无界缓存</li>
+          </ul>
+        </div>
+        <div class="ir-col">
+          <div class="ir-h">能不能维护</div>
+          <ul>
+            <li>巨型函数</li>
+            <li>有测试能跑</li>
+            <li>依赖可复现</li>
+            <li>敏感文件没提交</li>
+            <li>没有硬编码密钥</li>
+            <li>CI 或一键脚本</li>
+          </ul>
+        </div>
+      </div>
     </div>
 
     <div class="lights" id="lights" hidden></div>
@@ -208,6 +241,7 @@
     </div>
     <div class="panel-head rep-head">
       <h2>完整输出（终端那份原文）</h2>
+      <button class="quiet rep-copy" id="rtCopy" type="button" hidden>复制原文</button>
       <a class="quiet rep-link" id="rtLink" target="_blank" rel="noopener" hidden>打开完整报告</a>
     </div>
     <pre class="summary" id="rtSummary"></pre>
@@ -228,6 +262,7 @@
     </div>
     <div class="panel-head rep-head">
       <h2>完整输出（终端那份原文）</h2>
+      <button class="quiet rep-copy" id="relCopy" type="button" hidden>复制原文</button>
       <a class="quiet rep-link" id="relLink" target="_blank" rel="noopener" hidden>打开完整报告</a>
     </div>
     <pre class="summary" id="relSummary"></pre>

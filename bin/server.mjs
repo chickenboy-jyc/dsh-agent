@@ -241,11 +241,15 @@ function json(res, code, obj) {
 //
 // 光靠"只监听 127.0.0.1"防不住这件事：127.0.0.1 的请求照样来自浏览器的任意页面。
 // 静态目录一律不发布 _ 开头的文件，这页改走带令牌的接口。
-const DEV_TOKEN_FILE = path.join(LOGDIR, '.dev-token');
+// 令牌写哪：默认 logs/.dev-token。能被 DSH_DEV_TOKEN_FILE 改掉 —— 为的是
+// **临时起的服务不要踩常驻服务的那份令牌**。2026-12-17 踩过：自测里会 spawn 一个
+// 临时服务（随机端口）来打真请求，它一启动就把 logs/.dev-token 覆盖成自己的；
+// 常驻服务手里的令牌随即作废，uicheck 读到的变成临时进程留下的值 → 403 → 卡到超时。
+const DEV_TOKEN_FILE = process.env.DSH_DEV_TOKEN_FILE || path.join(LOGDIR, '.dev-token');
 const DEV_TOKEN = (() => {
   const t = crypto.randomBytes(16).toString('hex');
   try {
-    fs.mkdirSync(LOGDIR, { recursive: true });
+    fs.mkdirSync(path.dirname(DEV_TOKEN_FILE), { recursive: true });
     fs.writeFileSync(DEV_TOKEN_FILE, t + '\n', { mode: 0o600 });
   } catch { /* 写不了也不该让服务起不来，uicheck 会报"读不到令牌" */ }
   return t;

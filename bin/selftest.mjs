@@ -3616,8 +3616,14 @@ function srcOfSafe(p) {
     const s = net.createServer();
     s.listen(0, '127.0.0.1', () => { const p = s.address().port; s.close(() => resolve(p)); });
   });
+  // 临时服务别踩常驻服务那份开发令牌（logs/.dev-token）：它一启动就覆盖文件，
+  // 常驻服务手里的令牌立刻作废 → uicheck 拿到 403 → 卡到超时。给它一份自己的路径。
+  const TMP_TOKEN = path.join(process.env.TEMP || process.env.TMPDIR || '.', `dsh-dev-token-${process.pid}.txt`);
+  const LIVE_TOKEN_FILE = path.join(import.meta.dirname, '..', 'logs', '.dev-token');
+  let liveTokenBefore = null;
+  try { liveTokenBefore = fs.readFileSync(LIVE_TOKEN_FILE, 'utf8'); } catch { /* 没有常驻服务在跑时文件本来就不在 */ }
   const srv = spawn(process.execPath, [path.join(import.meta.dirname, 'server.mjs')], {
-    env: { ...process.env, PORT: String(freePort) }, stdio: 'ignore', windowsHide: true,
+    env: { ...process.env, PORT: String(freePort), DSH_DEV_TOKEN_FILE: TMP_TOKEN }, stdio: 'ignore', windowsHide: true,
   });
   const base = `http://127.0.0.1:${freePort}`;
   const H = { 'content-type': 'application/json', origin: base };
@@ -3694,9 +3700,18 @@ function srcOfSafe(p) {
       ok('页面：底图 /bg.jpg 真能以 image/jpeg 取到（不声明类型就发成 octet-stream，图干脆不显示）',
         bgRes.status === 200 && /image\/jpeg/.test(bgRes.headers.get('content-type') || '') && bgBytes > 20000,
         `status=${bgRes.status} ct=${bgRes.headers.get('content-type')} bytes=${bgBytes}`);
+
+      // 跑完之后：常驻服务那份令牌文件一点没动
+      let liveTokenAfter = null;
+      try { liveTokenAfter = fs.readFileSync(LIVE_TOKEN_FILE, 'utf8'); } catch { /* 同上 */ }
+      ok('临时服务没有覆盖常驻服务的开发令牌（logs/.dev-token 跑前跑后一样）—— 不然 uicheck 403 卡到超时',
+        /DSH_DEV_TOKEN_FILE/.test(serverSrc) && path.resolve(TMP_TOKEN) !== path.resolve(LIVE_TOKEN_FILE)
+        && liveTokenBefore === liveTokenAfter,
+        liveTokenBefore === null ? '（此刻没有常驻服务在跑，跳过比对）' : '令牌文件未被改写');
     }
   } finally {
     try { srv.kill(); } catch { /* 已经退了 */ }
+    try { fs.rmSync(TMP_TOKEN, { force: true }); } catch { /* 删不掉不影响结果 */ }
   }
 }
 
@@ -3734,6 +3749,52 @@ function srcOfSafe(p) {
     bgMagic === 'ffd8ff' && bgSize > 20000 && bgSize < 800000, `${bgSize} 字节，magic=${bgMagic}`);
   ok('服务端：静态类型表里有 .jpg → image/jpeg（少了它底图会以 octet-stream 发出去）',
     /'\.jpg':\s*'image\/jpeg'/.test(fs.readFileSync(path.join(import.meta.dirname, 'server.mjs'), 'utf8')));
+}
+
+// ---------- 错误信息能复制走（给 AI 看） + 首屏撑满 ----------
+//
+// 用户原话：「点击错误的地方 无法复制 无法复制给ai」。两条都得钉住：
+//   ① 展开的那块字能拖选 —— 灯卡原来是 <button>，Chrome 里按钮里的字拖不动、选不上
+//   ② 有复制按钮：一盏灯一段纯文本，带上证据（文件:行号）和判据，粘到 AI 对话框里能读懂
+// 外加：首屏空态的灯板要撑满一屏（第一版 1440×1000 下内容到 y=590 就完了，下面 400px 纯背景）
+{
+  const WEB_DIR = path.join(import.meta.dirname, '..', 'web');
+  const css = fs.readFileSync(path.join(WEB_DIR, 'style.css'), 'utf8');
+  const html = fs.readFileSync(path.join(WEB_DIR, 'index.html'), 'utf8');
+  const appSrc = fs.readFileSync(path.join(WEB_DIR, 'app.js'), 'utf8');
+  ok('灯卡不再是 <button>：改成 div[role=button][tabindex=0]（按钮里的字拖不动，拖不动就复制不走）',
+    /const card = el\('div', 'light'\)/.test(appSrc)
+    && /card\.setAttribute\('role', 'button'\)/.test(appSrc)
+    && /card\.tabIndex = 0/.test(appSrc)
+    && !/el\('button', 'light'\)/.test(appSrc));
+  ok('展开的详情能拖选：.light .detail 是 user-select:text，且点/拖详情区不收起卡片',
+    /\.light \.detail, \.light \.detail \* \{ user-select: text/.test(css)
+    && /e\.target\.closest\('\.detail'\)/.test(appSrc));
+  ok('复制入口：每盏灯「复制这条」＋ 灯板「复制问题项 N 条」（有红/灰灯才出现）＋ ②③ 原文「复制原文」',
+    /id="copyIssues"/.test(html) && /id="rtCopy"/.test(html) && /id="relCopy"/.test(html)
+    && /copyText\(plainLight\(r\), '已复制这条/.test(appSrc)
+    && /issues\.map\(plainLight\)/.test(appSrc) && /复制问题项 \$\{issues\.length\} 条/.test(appSrc)
+    && /copyText\(ui\.sum\.textContent/.test(appSrc));
+  ok('复制走的是整段纯文本：plainLight 带状态、证据（文件:行号）、判据 —— 少一样 AI 都只能干瞪眼',
+    /function plainLight\(r\)/.test(appSrc)
+    && /L\.push\(`证据：\$\{name\}:\$\{e\.line\}/.test(appSrc)
+    && /L\.push\(`判据（\$\{r\.basis/.test(appSrc)
+    && /replace\(\/\[\\s\\d条个处\]\/g, ''\)/.test(appSrc));
+  ok('复制不装成功：navigator.clipboard 用不了会退到 execCommand，两条都不行就明说「手动选中文字按 Ctrl+C」',
+    /navigator\.clipboard\.writeText/.test(appSrc) && /document\.execCommand\('copy'\)/.test(appSrc)
+    && /手动选中文字按 Ctrl\+C/.test(appSrc));
+  ok('首屏撑满一屏：.shell 是 100vh 的 flex 列，剩下的高度给 .board / .board-idle 吃掉（实测 590 → 910）',
+    /\.shell \{[^}]*min-height: 100vh[^}]*display: flex[^}]*flex-direction: column/s.test(css)
+    && /\.board \{[^}]*flex: 1 1 auto/.test(css)
+    && /\.board-idle \{[^}]*flex: 1 1 auto/.test(css));
+
+  // 空态里列的那 12 个名字必须和真判据一一对应 —— 写死在 HTML 里可以，但名字漂了要被抓到。
+  const { CHECKS, SHORT } = await import('../lib/checkup.mjs');
+  const shortOf = (c) => SHORT[c.id] || c.title;
+  const missing = CHECKS.filter((c) => !html.includes(shortOf(c))).map((c) => shortOf(c));
+  ok('首屏空态把 12 项判据的名字都列出来了（点之前就知道查什么），且和 lib/checkup.mjs 的 CHECKS.short 逐一对应',
+    CHECKS.length === 12 && missing.length === 0 && /idle-rules/.test(html) && /aria-label="12 项固定判据会查什么"/.test(html),
+    `CHECKS=${CHECKS.length} 缺=${JSON.stringify(missing)}`);
 }
 
 console.log('');
