@@ -44,6 +44,8 @@ const NEED = [
   'web/index.html', 'web/style.css', 'web/app.js', 'web/bg.jpg',
   'fixtures/mock-script.json',
   'electron/main.cjs', 'electron/preload.cjs',
+  // 启动画面：少了它主窗口照样能开，但打开的第一眼会是一个纯色空窗（先显示白屏再出内容）。
+  'electron/splash.html', 'electron/splash.jpg',
   'package.json',
 ];
 for (const f of NEED) {
@@ -153,6 +155,14 @@ if (board && board.tally) {
     reds.length === 0
       ? '一盏红都没有 —— 夹具可能没进包，那样 bin/selftest.mjs 会 ENOENT 崩栈'
       : `红=${redIds}${redFromSample ? '' : '（但证据里没有 known-bugs.mjs，红来自别处）'}`);
+
+  // ── 启动画面：至少停 3 秒，且和进度线的动画时长是同一个数 ──
+  // 两处各写一个"3"是刻意的（一处 JS 一处 CSS），所以钉一条断言防它们漂开：
+  // 进度线走满了画面还在 / 画面收了线还没满，都会让人以为卡住。
+  const mainSrc = fs.readFileSync(path.join(APP, 'electron', 'main.cjs'), 'utf8');
+  const splashSrc = fs.readFileSync(path.join(APP, 'electron', 'splash.html'), 'utf8');
+  ok('启动画面：至少停 3 秒（SPLASH_MIN_MS=3000），和进度线动画时长（3s）一致',
+    /SPLASH_MIN_MS\s*=\s*3000/.test(mainSrc) && /animation:\s*load\s+3s/.test(splashSrc));
 
   console.log('');
   console.log(`  灯板结果：通过 ${board.tally.green} / 不通过 ${board.tally.red} / 不确定因素 ${board.tally.gray}`);

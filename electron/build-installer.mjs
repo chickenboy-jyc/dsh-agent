@@ -43,6 +43,14 @@ const DIST = path.join(ROOT, 'dist');
 const SRC = path.join(DIST, `${APP_NAME}-win32-x64`);
 const OUT_FILE = path.join(DIST, `${APP_NAME}-Setup-v${JSON.parse(fs.readFileSync(path.join(ROOT, 'package.json'), 'utf8')).version}.exe`);
 const ICON = path.join(ROOT, 'electron', 'app.ico');
+// 安装器里的两张图（都是 Figma 里的原画转的 BMP，NSIS 只认 BMP）：
+//   installer-welcome.bmp  750×422  欢迎页整幅画（16:9 原比例，不裁）
+//   installer-side.bmp     328×628  侧栏竖图（从同一张画里裁的一条，给「完成」页 / 卸载页用）
+// 为什么欢迎页要自己写 Page custom 而不用 MUI 自带的欢迎页：
+//   MUI 的欢迎图控件是写死的 164×314 竖条，一张 16:9 的画塞进去要么被裁掉大半、要么压扁。
+//   自写一页就能把整幅画按原比例摆上去（见下面 WelcomePageCreate）。
+const WELCOME_BMP = path.join(ROOT, 'electron', 'installer-welcome.bmp');
+const SIDE_BMP = path.join(ROOT, 'electron', 'installer-side.bmp');
 const VER = JSON.parse(fs.readFileSync(path.join(ROOT, 'package.json'), 'utf8')).version;
 
 // ── 0) 找 makensis ────────────────────────────────────────────────
@@ -109,6 +117,8 @@ const nsiLines = [
   `!define OUT_FILE "${OUT_FILE}"`,
   `!define SRC_DIR "${SRC}"`,
   `!define ICON "${ICON}"`,
+  `!define WELCOME_BMP "${WELCOME_BMP}"`,
+  `!define SIDE_BMP "${SIDE_BMP}"`,
 
   'Name "${APP_NAME}"',
   'Caption "安装 ${APP_NAME}"',
@@ -137,25 +147,50 @@ const nsiLines = [
   'SetCompressorDictSize 64',
 
   '!include "MUI2.nsh"',
+  '!include "LogicLib.nsh"',
+  '!include "nsDialogs.nsh"',
   '!define MUI_ABORTWARNING',
   '!define MUI_ICON "${ICON}"',
   '!define MUI_UNICON "${ICON}"',
-  '!define MUI_WELCOMEPAGE_TITLE "安装 希孚之翼"',
-  // 注意：这里是 JS 字符串，NSIS 的换行写法 $\r$\n 必须写成 $\\r$\\n，
-  // 否则 JS 先吃掉反斜杠，把真实 CR/LF 塞进字符串 → NSIS 报 unterminated string。
-  '!define MUI_WELCOMEPAGE_TEXT "希孚之翼 —— 上线前工程化体检。$\\r$\\n$\\r$\\n给代码做体检：12 盏灯、3 秒、不要 API key、不联网。$\\r$\\n$\\r$\\n装到当前用户目录，不需要管理员权限。"',
+  // 完成页 / 卸载页的竖条图（MUI 的侧栏控件只有 164×314 这一种尺寸，这里给 2 倍图让它缩）
+  '!define MUI_WELCOMEFINISHPAGE_BITMAP "${SIDE_BMP}"',
+  '!define MUI_UNWELCOMEFINISHPAGE_BITMAP "${SIDE_BMP}"',
   '!define MUI_FINISHPAGE_TITLE "希孚之翼 装好了"',
   '!define MUI_FINISHPAGE_TEXT "双击桌面或开始菜单里的「希孚之翼」就能用。$\\r$\\n$\\r$\\n卸载：设置 → 应用 → 希孚之翼 → 卸载。"',
   '!define MUI_FINISHPAGE_RUN "$INSTDIR\\希孚之翼.exe"',
   '!define MUI_FINISHPAGE_RUN_TEXT "现在就运行 希孚之翼"',
 
-  '!insertmacro MUI_PAGE_WELCOME',
+  // 欢迎页：自写的一页（整幅 16:9 原画，MUI 自带那页放不下见文件头 WELCOME_BMP 注释）
+  'Page custom WelcomePageCreate WelcomePageLeave',
   '!insertmacro MUI_PAGE_DIRECTORY',
   '!insertmacro MUI_PAGE_INSTFILES',
   '!insertmacro MUI_PAGE_FINISH',
   '!insertmacro MUI_UNPAGE_CONFIRM',
   '!insertmacro MUI_UNPAGE_INSTFILES',
   '!insertmacro MUI_LANGUAGE "SimpChinese"',
+
+  // ── 欢迎页的两个回调 ──
+  // 内页是 MUI 的标准内页 300×140 DLU。图按 16:9 占满 300u 宽 → 高 130u（像素约 375×211，
+  // 正好落在 140u 以内）。图源 750×422（2 倍），由 NSD_SetStretchedImage 缩到控件里。
+  'Var WelcomeDlg',
+  'Var WelcomeImg',
+  'Var WelcomeImgHandle',
+  'Function WelcomePageCreate',
+  '  !insertmacro MUI_HEADER_TEXT "安装 希孚之翼" "上线前工程化体检 · 12 盏灯 · 3 秒 · 不要 key · 不联网"',
+  '  nsDialogs::Create 1018',
+  '  Pop $WelcomeDlg',
+  '  ${If} $WelcomeDlg == error',
+  '    Abort',
+  '  ${EndIf}',
+  '  InitPluginsDir',
+  '  File /oname=$PLUGINSDIR\\welcome.bmp "${WELCOME_BMP}"',
+  '  ${NSD_CreateBitmap} 0 0 300u 130u ""',
+  '  Pop $WelcomeImg',
+  '  ${NSD_SetImage} $WelcomeImg "$PLUGINSDIR\\welcome.bmp" $WelcomeImgHandle',
+  '  nsDialogs::Show',
+  'FunctionEnd',
+  'Function WelcomePageLeave',
+  'FunctionEnd',
 
   'Section "希孚之翼（主程序）" SecMain',
   '  SectionIn RO',

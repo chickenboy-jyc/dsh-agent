@@ -426,9 +426,13 @@ node electron/audit-app.mjs dist/希孚之翼-win32-x64/resources/app   # 单独
 | 装到哪 | 你解压的目录 | `%LOCALAPPDATA%\Programs\希孚之翼`（当前用户，不要管理员） |
 | 快捷方式 | 无 | 桌面 + 开始菜单 |
 | 卸载 | 删目录 | 设置 → 应用 → 希孚之翼，或 `uninstall.exe /S` |
-| 体积 | 约 260MB 解压后 | 76.6MB（solid LZMA；包内只带 `希孚之翼.exe` 一份，便携版里那个 `electron.exe` 硬链接别名不进包） |
+| 体积 | 约 260MB 解压后 | 77.8MB（solid LZMA；包内只带 `希孚之翼.exe` 一份，便携版里那个 `electron.exe` 硬链接别名不进包；其中约 1MB 是欢迎页原画 `installer-welcome.bmp`） |
 | 静默安装 | — | `希孚之翼-Setup-v0.4.1.exe /S`（验证过：装完 21 个条目、`electron.exe` 不在、无 `logs/`；卸载后目录/快捷方式/注册表全清） |
 
+> **安装器的两张图（2026-12-18 加）**：欢迎页不是 MUI 自带的那个 164×314 竖条（16:9 的原画塞进去要么被裁掉大半、要么压扁），而是自写的 `Page custom` 一页，把 `electron/installer-welcome.bmp`（750×422，整幅原画不裁）按 16:9 铺在 300u×130u 的内页里；完成页 / 卸载页的侧栏用 `electron/installer-side.bmp`（328×628，从同一张画里裁的竖条，MUI 的侧栏控件只有 164×314 这一种尺寸，给 2 倍图让它缩）。
+>
+> **打开软件的启动画面（2026-12-18 加）**：`electron/main.cjs` 在 `whenReady` 里先开一个 860×484 的无边框窗口（`electron/splash.html`，整窗 `electron/splash.jpg` 原画 + 底部品牌条 + 一条走 3 秒的进度线），`SPLASH_MIN_MS = 3000` 和服务起没起来**并行**等：服务 <3 秒就等满 3 秒，服务 >3 秒就画面留着等它；主窗口 `ready-to-show` 之后才收启动画面（先关画面再 show 主窗口，中间会露一下桌面）。Alt+F4 关掉启动画面 = 直接退出。实测（`gdigrab` 截图 860×484 截到原画；进程标题 `希孚之翼`、`/api/runs` 200）：3 秒后进主窗口。
+>
 > 2026-12-17 实测：安装包在本机正常目录（如桌面/下载/Temp）双击和 `/S` 都通过；
 > **放在本仓库 `dsh-agent\` 目录里面跑会秒退（exit 2）**——连 5 行的最小 NSIS 测试安装包也一样，
 > 但同一个 exe 拷出去就正常，系统自带 `hostname.exe` 放进去也正常。是这台机器对这个目录的环境限制，
@@ -446,9 +450,9 @@ ELECTRON_RUN_AS_NODE=1 ./希孚之翼.exe resources/app/electron/selftest.mjs   
 | 在哪跑 | 条数 | 为什么不一样 |
 |---|---|---|
 | 仓库里 `node bin/selftest.mjs` | **517** | 本机装了 oxlint；2026-12-17 加了红队 43 条 + key 填写处 16 条 + 大盘口径/总览/第六问/证据 23 条 + 可靠性测试（被动故障 · 独立测试）30 条 + 页面三项测试入口 15 条 + 背景层不挡功能 6 条 + 错误能复制走/首屏撑满 7 条 + 临时服务不踩令牌 1 条 + key 不留绝对路径/回显抹除/打包审计 5 条；2026-12-18 加了真产品实测修的两处（huge_function 文案 + type-misuse 无初始化声明）断言、许可/署名 4 条、不确定因素 + 口径 4 条 |
-| 线上 v0.4.1 包里 `resources/app/bin/selftest.mjs` | **505** | 包里没有 oxlint（少 3 条"外部检查器"断言）；这是 v0.4.1 包的数字。仓库现为 517，按少 3 条算下次重打包应为 514（**未重打包、未实测**） |
+| 线上 v0.4.1 包里 `resources/app/bin/selftest.mjs` | **505** | 包里没有 oxlint（少 3 条"外部检查器"断言）；这是线上 v0.4.1 Release 那个包的数字。本地 2026-12-18 重打包后，按少 3 条算应为 514（**这次没跑成——本机沙箱不让在 Temp 里建目录（EPERM mkdir），未实测**） |
 
-> 2026-12-18 重打包后实测：包内 `resources/app/bin/selftest.mjs` 跑出 505 全通过，`electron/selftest.mjs` 打包自检也全过，打包目录审计 69 个文件通过（无 key / 日志 / 本机路径）。
+> 2026-12-18 重打包后实测：`electron/selftest.mjs` 打包自检全过（35 条，新增 3 条：`splash.html` / `splash.jpg` 必须在包里 + 启动画面 3 秒和进度线时长一致），打包目录审计 73 个文件通过（无 key / 日志 / 本机路径）。包内 `bin/selftest.mjs`（逻辑层 517 条）这次没跑成（原因见上表），所以别把它当测过。
 > 打包自检那次灯板是 通过 10 / 不通过 1 / 不确定因素 1 —— 红是故意埋的 `type_crash`，灰是解压目录缺必要信息判不了（灰灯卡片上带「口径（可自证）」，照着跑就能定下来）。
 
 少的那 3 条属"外部检查器"一组：装得起来就验它的输出结构，装不起来就验它**说的是"没跑成"而不是"0 条"**——
@@ -704,7 +708,7 @@ lib/reliability/      被动故障（可靠性 · 独立测试 ③）：chaos（
 bin/reliability.mjs   可靠性 CLI（薄壳）｜ 产物在 runs/reliability-<时间戳>/（含 evidence/ 账本日志与审计）
 tools/index.mjs       工具（声明 + 执行 + 出参规格）+ 能力目录
 engine/               vendored 扫描引擎（引擎 + 6 条规则 + impact），见 engine/VENDOR.md
-web/ electron/        页面（深蓝玻璃 + 暖金；底图只做氛围层，见上）｜ 便携版 exe（手工组装，不用 electron-builder）
+web/ electron/        页面（深蓝玻璃 + 暖金；底图只做氛围层，见上）｜ 便携版 exe（手工组装，不用 electron-builder）｜ electron/splash.html + splash.jpg 启动画面 ｜ electron/installer-welcome.bmp + installer-side.bmp 安装器两张图
 fixtures/             mock 剧本 + known-bugs.mjs 埋雷样本（召回率考题）+ board-sample
 docs/                 长文：红队测试 / 可靠性测试 / 面试速览 / 改了什么 / 十条硬约束 / 它能测出什么 / 跑起来 / img
 docs/evidence/        三个真产品实测报告（2026-12-18，路径已脱敏）：live-douya-checkup / live-douya-asar-checkup / live-frontend-checkup

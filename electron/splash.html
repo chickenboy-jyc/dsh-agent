@@ -1,0 +1,68 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>希孚之翼 · 启动中</title>
+<!-- 启动画面（约 3 秒）：整窗一张原画 + 底部品牌条 + 一条走 3 秒的进度线。
+     3 秒的下限不在这一页里（那在 main.cjs 的 SPLASH_MIN_MS），这里只负责让它看起来
+     是在"加载"而不是"卡住"：进度线 3s 走满，文字微微呼吸。 -->
+<style>
+  :root { --gold: #f4c273; --gold-hi: #ffe6b0; --ink: #f3f6fb; --dim: rgba(243, 246, 251, .72); }
+  * { margin: 0; padding: 0; box-sizing: border-box; }
+  html, body { width: 100%; height: 100%; overflow: hidden; background: #050b16; }
+  body {
+    font-family: -apple-system, "Segoe UI", "PingFang SC", "Microsoft YaHei", sans-serif;
+    color: var(--ink);
+    user-select: none;
+    -webkit-app-region: drag;      /* 无边框窗口：整窗可拖，进度再久也挪得动 */
+  }
+
+  /* 原画铺满整窗。object-fit: cover 保证任何比例下不变形，多出来的边被裁掉。 */
+  .art {
+    position: absolute; inset: 0; width: 100%; height: 100%;
+    object-fit: cover; object-position: center 46%;
+    transform-origin: 50% 50%;
+    animation: push 3.4s cubic-bezier(.16, .8, .3, 1) forwards, fadein .55s ease-out both;
+  }
+  @keyframes push { from { transform: scale(1.06); } to { transform: scale(1); } }
+  @keyframes fadein { from { opacity: .15; } to { opacity: 1; } }
+
+  /* 底部压一层深色渐变，字才压得住画 —— 原画下半截亮起来的时候纯白字会糊。 */
+  .scrim {
+    position: absolute; inset: 0;
+    background:
+      linear-gradient(to top, rgba(3, 8, 18, .93) 0%, rgba(3, 8, 18, .62) 15%, rgba(3, 8, 18, .12) 36%, rgba(3, 8, 18, 0) 52%),
+      radial-gradient(120% 70% at 50% 0%, rgba(3, 8, 18, .35) 0%, rgba(3, 8, 18, 0) 60%);
+  }
+
+  .brand { position: absolute; left: 34px; bottom: 30px; display: flex; flex-direction: column; gap: 7px; }
+  .name {
+    font-size: 27px; font-weight: 700; letter-spacing: .16em; line-height: 1;
+    text-shadow: 0 2px 18px rgba(0, 0, 0, .55);
+  }
+  .name b { color: var(--gold-hi); font-weight: 700; }
+  .sub { font-size: 12.5px; color: var(--dim); letter-spacing: .12em; animation: breathe 1.6s ease-in-out infinite; }
+  @keyframes breathe { 0%, 100% { opacity: .55; } 50% { opacity: 1; } }
+
+  /* 进度线：贴底、3 秒走满（和 SPLASH_MIN_MS 同一个数）。走到 100% 后只换文字呼吸，不倒退。 */
+  .track { position: absolute; left: 0; right: 0; bottom: 0; height: 3px; background: rgba(255, 255, 255, .10); }
+  .fill {
+    height: 100%; width: 0;
+    background: linear-gradient(90deg, rgba(244, 194, 115, .25), var(--gold) 55%, var(--gold-hi));
+    box-shadow: 0 0 14px rgba(244, 194, 115, .55);
+    animation: load 3s linear forwards;
+  }
+  @keyframes load { from { width: 0; } to { width: 100%; } }
+</style>
+</head>
+<body>
+  <img class="art" src="splash.jpg" alt="" draggable="false">
+  <div class="scrim"></div>
+  <div class="brand">
+    <div class="name">希孚<b>之翼</b></div>
+    <div class="sub">上线前工程化体检 · 正在启动</div>
+  </div>
+  <div class="track"><div class="fill"></div></div>
+</body>
+</html>

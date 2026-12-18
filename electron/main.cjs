@@ -55,8 +55,13 @@ process.env.PORT = PORT;
 
 const ROOT = path.join(__dirname, '..');
 let win = null;
+let splash = null;
+let quitting = false;
 let serverReady = false;
 let serverError = null;
+// 启动画面至少停这么久（ms）。这 3 秒和 electron/splash.html 里进度线的动画时长是同一个数：
+// 进度线走满的那一刻，主窗口就该出来。服务起得比它快 → 等满 3 秒；起得慢 → 画面留着等它。
+const SPLASH_MIN_MS = 3000;
 
 // 单实例：拿不到锁就直接退出，并且让已有那个窗口浮上来。
 const gotLock = app.requestSingleInstanceLock();
@@ -93,7 +98,14 @@ function main() {
   ]));
 
   app.whenReady().then(async () => {
+    const t0 = Date.now();
+    showSplash();
     await startServer();
+    // 服务起得比 3 秒快：把剩下的时间等满（画面已经在了，这里只是不急着拉走）；
+    // 起得比 3 秒慢：不再额外等，服务好了就走。
+    const left = SPLASH_MIN_MS - (Date.now() - t0);
+    if (left > 0) await new Promise(r => setTimeout(r, left));
+    if (quitting) return;
     createWindow();
 
     app.on('activate', () => {
@@ -140,6 +152,37 @@ async function startServer() {
   log('[server] 放弃等待', serverError);
 }
 
+// 启动画面：一张 16:9 的原画（electron/splash.jpg）+ 一条走 3 秒的进度线。
+// 它不是"装饰"：主窗口读完数据前先有个画面，用户不会以为双击没反应；
+// 也顺手把"服务起没起来"那几百毫秒到几秒的空白盖掉了。
+function showSplash() {
+  if (splash) return;
+  splash = new BrowserWindow({
+    width: 860,
+    height: 484,          // 860/484 ≈ 1672/941，原画是 16:9
+    useContentSize: true,
+    frame: false,
+    resizable: false,
+    center: true,
+    show: true,           // 立刻显示：晚一帧都会先闪一下桌面
+    backgroundColor: '#050b16',   // 和页面底色一致，图还没解出来时也不是白屏
+    title: '希孚之翼',
+    icon: path.join(__dirname, 'app.ico'),
+    webPreferences: { contextIsolation: true, nodeIntegration: false, sandbox: false },
+  });
+  splash.loadFile(path.join(__dirname, 'splash.html'));
+  splash.on('closed', () => {
+    splash = null;
+    // 还在等服务/等 3 秒时被关掉（Alt+F4）：就别再开主窗口了，直接退。
+    if (!win) { quitting = true; app.quit(); }
+  });
+}
+
+function closeSplash() {
+  if (splash && !splash.isDestroyed()) splash.close();
+  splash = null;
+}
+
 function createWindow() {
   win = new BrowserWindow({
     width: 1180,
@@ -163,7 +206,12 @@ function createWindow() {
     },
   });
 
-  win.once('ready-to-show', () => win.show());
+  // 启动画面要等主窗口**真的画出内容**之后才收 —— 先关启动画面再 show 主窗口，
+  // 中间会露出桌面（或一个白框），看着像闪了一下。
+  win.once('ready-to-show', () => {
+    win.show();
+    closeSplash();
+  });
 
   // 外链一律用系统浏览器打开。在应用窗口里跳走之后，人就回不来了
   // （没有地址栏也没有后退按钮）。
