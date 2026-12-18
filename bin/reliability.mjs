@@ -1,5 +1,5 @@
 #!/usr/bin/env node
-// 可靠性测试 CLI（被动故障 · 独立测试：和工程化体检、8 个 agent 攻击分开跑）：薄薄一层，场景/开关/判据全在 lib/reliability/。
+// 可靠性测试 CLI（故障演练 · 独立测试：和代码体检、业务漏洞攻击分开跑）：薄薄一层，场景/开关/判据全在 lib/reliability/。
 //
 // 用法：
 //   node bin/reliability.mjs                 全量：7 个故障场景 × （基线 / 修复后）+ 正常用户对照组
@@ -29,7 +29,7 @@ const val = (f) => { const i = args.indexOf(f); return i >= 0 ? args[i + 1] : nu
 if (has('--help') || has('-h')) {
   console.log(`node bin/reliability.mjs [--list] [--no-fix] [--seed 1] [--no-write] [--out <目录>] [--open] [--json]
 
-被动故障（可靠性）· 独立测试：只测这一项，不含 ① 工程化体检 与 ② 8 个 agent 攻击（另外两份报告，分开跑）
+故障演练（可靠性）· 独立测试：只测这一项，不含 ① 代码体检 与 ② 业务漏洞攻击（另外两份报告，分开跑）
 7 个故障场景（含 1 个交叉地带：主动攻击 → 系统故障）；判据是「故障前后账本对得上」；只跑本机沙箱子进程（127.0.0.1 · 临时目录 · 虚拟数据）
 
 --open：跑完用 Chrome / Edge 直接打开报告（绕过本机 .html 的文件关联 —— 双击打不开时用它，
@@ -65,7 +65,7 @@ function openReport(file) {
 }
 
 if (has('--list')) {
-  console.log(`可靠性故障场景库（被动故障 · 独立测试 · ${SCENARIOS.length} 个故障场景 · 故障注入是沙箱开关模拟的表现）\n`);
+  console.log(`可靠性故障场景库（故障演练 · 独立测试 · ${SCENARIOS.length} 个故障场景 · 故障注入是沙箱开关模拟的表现）\n`);
   for (const s of SCENARIOS) {
     console.log(`· ${s.id}  [${s.at}]`);
     console.log(`    ${s.label}`);

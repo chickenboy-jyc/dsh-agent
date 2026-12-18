@@ -24,7 +24,7 @@
     </div>
     <div class="titles">
       <h1 title="为什么叫希孚之翼：它是一只被造出来的、虚假的飞翼。对抗那些潜在的问题，把软件救下来；真救成了，虚假的它就成了真的飞翼。">希孚之翼</h1>
-      <p>三项独立测试：工程化体检 · 8 个 agent 攻击 · 被动故障</p>
+      <p>三项独立测试：代码体检 · 业务漏洞攻击 · 故障演练</p>
     </div>
     <div class="bar-right">
       <span class="dot" id="dot" data-state="idle"></span>
@@ -61,26 +61,26 @@
     <button class="test" id="btnRun" type="button">
       <span class="trow">
         <span class="tno">①</span>
-        <span class="tname">工程化体检</span>
+        <span class="tname">代码体检</span>
       </span>
-      <span class="tmeta" id="stEngineering">12 盏灯 · 几秒 · 不要 key</span>
-      <span class="tdesc">代码有没有病：会不会崩、出事看不看得见、能不能维护。<b>扫上面选的目录</b>。</span>
+      <span class="tmeta" id="stEngineering">12 项检查 · 3 秒 · 不要 key</span>
+      <span class="tdesc">扫上面选的目录：会不会崩、出错看不看得见、好不好维护。</span>
     </button>
     <button class="test" id="btnRedteam" type="button">
       <span class="trow">
         <span class="tno">②</span>
-        <span class="tname">8 个 agent 攻击</span>
+        <span class="tname">业务漏洞攻击</span>
       </span>
-      <span class="tmeta" id="stRedteam">本机沙箱 · 虚拟数据 · 几秒</span>
-      <span class="tdesc">恶意用户能不能钻业务规则漏洞：8 个角色 × 17 条剧本，攻击 → 修复 → 再攻击复测 → 第六问。</span>
+      <span class="tmeta" id="stRedteam">本机沙箱 · 8 种用户 × 17 个剧本 · 几秒</span>
+      <span class="tdesc">8 种恶意用户（越权、改价、刷单…）攻击业务规则，看能不能钻空子；再修、再打一遍。</span>
     </button>
     <button class="test" id="btnReliability" type="button">
       <span class="trow">
         <span class="tno">③</span>
-        <span class="tname">被动故障</span>
+        <span class="tname">故障演练</span>
       </span>
-      <span class="tmeta" id="stReliability">7 个故障场景 · 约 10 秒</span>
-      <span class="tdesc">服务器 / 数据库 / 支付 / 队列 / 磁盘出问题时业务会不会失控、恢复之后账对不对得上。</span>
+      <span class="tmeta" id="stReliability">本机沙箱 · 7 个故障 · 约 10 秒</span>
+      <span class="tdesc">服务挂、数据库断、支付超时、队列堵……看业务会不会失控、恢复后账对不对得上。</span>
     </button>
   </section>
 
@@ -90,7 +90,7 @@
   </p>
 
   <div class="under-compose">
-    <span class="uc-tag">只对 ① 工程化体检生效</span>
+    <span class="uc-tag">只对 ① 代码体检生效</span>
     <label class="check">
       <input type="checkbox" id="deep">
       <span>顺带跑完整链路<em>调模型 · 要 key · 几分钟</em></span>
@@ -115,7 +115,7 @@
        五阶段要几分钟还得配 key —— 那不能是第一次打开的人看到的第一个东西。 -->
   <section class="board" id="board">
     <div class="board-head">
-      <h2>① 工程化体检 · 灯板</h2>
+      <h2>① 代码体检 · 灯板</h2>
       <div class="board-meta" id="boardMeta">还没跑</div>
       <div class="tally" id="tally" hidden>
         <span class="pill g" id="pillG">通过 0</span>
@@ -136,7 +136,7 @@
       <div class="idle-lights" aria-hidden="true">
         <i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i>
       </div>
-      <p>还没跑。这 12 盏灯会一盏一盏亮起来 —— 点上面 <b>① 工程化体检</b>。</p>
+      <p>还没跑。这 12 盏灯会一盏一盏亮起来 —— 点上面 <b>① 代码体检</b>。</p>
       <p class="sub">不用 key，几秒出结果。每盏灯点开都能看到判据原文和证据。</p>
       <!-- 点之前先说清查什么。这 12 个名字和 lib/checkup.mjs 的 CHECKS 一一对应
            （自测逐条核对；哪天判据改了名而对不上，自测会红，不会悄悄漂走）。 -->
@@ -235,11 +235,11 @@
     </div>
   </section>
 
-  <!-- ② 8 个 agent 攻击 的结果。跟 ① 的灯板、③ 的账本分开显示 ——
+  <!-- ② 业务漏洞攻击 的结果。跟 ① 的灯板、③ 的账本分开显示 ——
        三块互不覆盖、互不引用，这里不写「综合结论」。 -->
   <section class="result" id="rtPanel" hidden>
     <div class="board-head">
-      <h2>② 8 个 agent 攻击（对抗测试 · 打本机沙箱）</h2>
+      <h2>② 业务漏洞攻击（对抗测试 · 本机沙箱）</h2>
       <div class="board-meta" id="rtMeta">还没跑</div>
       <div class="tally" id="rtTally" hidden></div>
     </div>
@@ -247,7 +247,7 @@
     <div class="scope" id="rtScope" hidden>
       <p class="scope-h">这一项没测什么（没测 ≠ 没问题）</p>
       <ul id="rtNotes"></ul>
-      <p class="scope-sub">这一份只覆盖 ②；① 工程化体检和 ③ 被动故障是另外两块，各跑各的。</p>
+      <p class="scope-sub">这一份只覆盖 ②；① 代码体检和 ③ 故障演练是另外两块，各跑各的。</p>
     </div>
     <div class="panel-head rep-head">
       <h2>完整输出（终端那份原文）</h2>
@@ -257,10 +257,10 @@
     <pre class="summary" id="rtSummary"></pre>
   </section>
 
-  <!-- ③ 被动故障 的结果。同上：独立面板，不参与任何「综合结论」。 -->
+  <!-- ③ 故障演练 的结果。同上：独立面板，不参与任何「综合结论」。 -->
   <section class="result" id="relPanel" hidden>
     <div class="board-head">
-      <h2>③ 被动故障（可靠性与故障恢复 · 跑本机沙箱子进程）</h2>
+      <h2>③ 故障演练（故障恢复 · 本机沙箱）</h2>
       <div class="board-meta" id="relMeta">还没跑</div>
       <div class="tally" id="relTally" hidden></div>
     </div>
@@ -268,7 +268,7 @@
     <div class="scope" id="relScope" hidden>
       <p class="scope-h">这一项没测什么（没测 ≠ 没问题）</p>
       <ul id="relNotes"></ul>
-      <p class="scope-sub">这一份只覆盖 ③；① 工程化体检和 ② 8 个 agent 攻击是另外两块，各跑各的。</p>
+      <p class="scope-sub">这一份只覆盖 ③；① 代码体检和 ② 业务漏洞攻击是另外两块，各跑各的。</p>
     </div>
     <div class="panel-head rep-head">
       <h2>完整输出（终端那份原文）</h2>
@@ -280,60 +280,45 @@
 
 </div>
 
-<!-- 第一次打开的引导：说清「哪一步要 key、哪一步不要」+ 当场就能填。
-     只弹一次（localStorage 记），之后想再看：右上角「填 API key」里也写了同一段话。
-     第一屏原本直接就是输入框 + 三个按钮 + 空灯板 —— 对第一次打开的人来说，
-     没有一个字回答「我没 key 能不能用」「key 填哪」。 -->
+<!-- 第一次打开的引导：三行说完，不写小作文。
+     只弹一次（localStorage 记）；之后想再看：右上角「API key」。 -->
 <div class="modal" id="guide" hidden>
   <div class="modal-mask" id="guideMask"></div>
   <div class="modal-body card guide-body">
     <div class="panel-head">
-      <h2>第一次用？三件事先说清楚</h2>
+      <h2>开始使用</h2>
       <button class="quiet" id="guideClose" type="button">跳过</button>
     </div>
     <div class="guide-main">
       <ol class="guide-steps">
-        <li>
-          <b>选一个项目目录</b>
-          <span>顶部那个输入框，或者点右边的「浏览」。</span>
-        </li>
-        <li>
-          <b>点「① 工程化体检」</b>
-          <span><em>不要 key</em>，几秒出结果 —— 12 盏灯，每盏都能点开看证据。</span>
-        </li>
-        <li>
-          <b>② 8 个 agent 攻击、③ 被动故障</b>
-          <span><em>也不要 key</em>。在本机沙箱里跑，不碰你选的目录。</span>
-        </li>
+        <li><b>上面选一个项目目录</b></li>
+        <li><b>点 ① 代码体检</b><em>不要 key · 几秒出结果</em></li>
+        <li><b>② 业务漏洞攻击、③ 故障演练</b><em>也不要 key · 不碰你的目录</em></li>
       </ol>
       <div class="guide-key">
-        <p><b>那 API key 什么时候用？</b>只有 ① 下面勾了「顺带跑完整链路」那一步（调模型，几分钟）。用的是 DeepSeek 的 key，还要本机装了 DeepSeek Harness。<b>不勾就永远用不到。</b></p>
+        <p>只有「顺带跑完整链路」要 key（DeepSeek，可选）：</p>
         <div class="keyrow">
-          <input id="guideKey" type="password" placeholder="sk-…（DeepSeek API key，可以留空）" autocomplete="off" spellcheck="false" aria-label="DeepSeek API key">
-          <button class="primary" id="guideKeySave" type="button">填好，开始用</button>
+          <input id="guideKey" type="password" placeholder="sk-…（可留空）" autocomplete="off" spellcheck="false" aria-label="DeepSeek API key">
+          <button class="primary key-save" id="guideKeySave" type="button">填好，开始</button>
         </div>
-        <p class="keyhint" id="guideMsg">key 只写进这台电脑的 <code>~/.xifu/keys.json</code>，不上传、不进日志。以后想改：右上角「API key」。</p>
+        <p class="keyhint" id="guideMsg">只存本机 <code>~/.xifu/keys.json</code>，不上传。</p>
       </div>
     </div>
   </div>
 </div>
 
-<!-- API key 弹层：右上角入口点开。显示「填没填 / 来自哪 / 后四位」，绝不回显完整 key。 -->
+<!-- API key 弹层：一行一个模型，只显示「已填 后四位 / 未填」，点「填 / 更换」才出输入框。
+     绝不回显完整 key。 -->
 <div class="modal" id="keyModal" hidden>
   <div class="modal-mask" id="keyMask"></div>
   <div class="modal-body card">
     <div class="panel-head">
-      <h2>DeepSeek API key</h2>
+      <h2>API key</h2>
       <button class="quiet" id="keyClose" type="button">关闭</button>
     </div>
     <div class="key-main">
-      <p class="keywhere" id="keyWhere">读状态中…</p>
-      <div class="keyrow">
-        <input id="keyInput" type="password" placeholder="sk-…（粘一整串）" autocomplete="off" spellcheck="false" aria-label="DeepSeek API key">
-        <button class="primary" id="keySave" type="button">保存</button>
-        <button class="quiet" id="keyTest" type="button">测一下</button>
-      </div>
-      <p class="keyhint" id="keyMsg">只用得到它的地方：① 下面勾「顺带跑完整链路」（调模型）。灯板、②、③ 都不要 key。保存后不会显示出来，只显示后四位。</p>
+      <div class="keyprov" id="keyProv"></div>
+      <p class="keyhint" id="keyMsg">不填也能用：② 没 key 就按剧本顺序出招，「顺带跑完整链路」不跑。key 只存本机 <code>~/.xifu/keys.json</code>，保存后只显示后四位。</p>
     </div>
   </div>
 </div>

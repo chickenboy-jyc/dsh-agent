@@ -204,8 +204,8 @@ select:focus { border-color: rgba(244, 194, 115, .7); }
 select option { background: #0d1729; color: var(--ink); }
 
 /* ─────────── 三个测试入口 ───────────
-   三项是分开的测试：① 工程化体检（扫你选的目录）② 8 个 agent 攻击（打本机沙箱）
-   ③ 被动故障（跑本机沙箱子进程）。三张并列的卡，点哪个测哪个 ——
+   三项是分开的测试：① 代码体检（扫你选的目录）② 业务漏洞攻击（打本机沙箱）
+   ③ 故障演练（跑本机沙箱子进程）。三张并列的卡，点哪个测哪个 ——
    不做一个「开始」按钮替用户决定，也不把三份结论合成一句「能不能上」。
 
    每张卡用自己的强调色（绿 / 橙 / 蓝），左上角一抹同色高光跟底图的暖光呼应。
@@ -655,7 +655,7 @@ select option { background: #0d1729; color: var(--ink); }
 .guide-steps li { font-size: 13.5px; color: var(--ink); line-height: 1.65; }
 .guide-steps li b { font-weight: 650; margin-right: 8px; }
 .guide-steps li span { color: var(--ink-2); }
-.guide-steps li em { font-style: normal; color: var(--green-ink); font-weight: 600; margin-right: 4px; }
+.guide-steps li em { font-style: normal; color: var(--green-ink); font-weight: 600; margin-left: 10px; margin-right: 4px; }
 .guide-key {
   margin-top: 14px; padding: 13px 14px 12px; border: 1px solid var(--line-2);
   border-radius: 14px; background: rgba(255, 255, 255, .03);
@@ -680,3 +680,25 @@ select option { background: #0d1729; color: var(--ink); }
 .keyhint[data-tone="ok"] { color: var(--green-ink); }
 .keyhint[data-tone="bad"] { color: var(--red-ink); }
 .keyhint[data-tone="warn"] { color: var(--orange-ink); }
+
+/* ─────────── API key 弹层：一行一个模型（2026-12-18 重做） ─────────── */
+.keyprov { display: grid; gap: 8px; }
+.kp { border: 1px solid var(--line-2); border-radius: 12px; padding: 9px 12px; background: rgba(255, 255, 255, .025); }
+.kp-line { display: flex; align-items: center; gap: 10px; }
+.kp-name { font-size: 13px; font-weight: 650; color: var(--ink); min-width: 62px; flex: none; }
+.kp-use { font-size: 11.5px; color: var(--ink-3); flex: 1 1 auto; min-width: 0; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.kp-state { font-size: 12px; color: var(--ink-3); flex: none; }
+.kp-state.on { color: var(--green-ink); font-family: var(--mono); }
+.kp-btn { height: 28px; padding: 0 10px; border-radius: 9px; font-size: 12px; flex: none; }
+.kp-edit { display: flex; gap: 8px; margin-top: 9px; }
+.kp-edit input {
+  flex: 1; min-width: 0; height: 34px; padding: 0 10px; border-radius: 10px;
+  background: rgba(0, 0, 0, .28); border: 1px solid var(--line); color: var(--ink);
+  font: 12.5px var(--mono); outline: none;
+}
+.kp-edit input:focus { border-color: rgba(244, 194, 115, .55); }
+.kp-edit .key-save { height: 34px; padding: 0 14px; font-size: 12.5px; border-radius: 10px; flex: none; }
+.kp-msg { margin: 8px 0 0; font-size: 12px; color: var(--ink-3); line-height: 1.6; }
+.kp-msg.ok { color: var(--green-ink); }
+.kp-msg.bad { color: var(--red-ink); }
+.kp-note { margin: 8px 0 0; font-size: 11.5px; color: var(--orange-ink); line-height: 1.6; }

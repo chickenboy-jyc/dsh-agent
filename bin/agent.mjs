@@ -25,7 +25,7 @@ const rawTarget = args.find(a => !a.startsWith('--')) || '.';
 const target = path.resolve(rawTarget);
 const goalIdx = args.indexOf('--goal');
 const goal = goalIdx >= 0 ? args[goalIdx + 1]
-  : `对 ${path.basename(target)} 做上线前工程化体检：找出会静默失败、会吞异常、规模失控、缓存可能变旧的地方。`;
+  : `对 ${path.basename(target)} 做上线前代码体检：找出会静默失败、会吞异常、规模失控、缓存可能变旧的地方。`;
 
 const forceMock = args.includes('--mock');
 const forceReal = args.includes('--real');

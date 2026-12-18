@@ -3383,7 +3383,7 @@ function srcOfSafe(p) {
 // ---------- 可靠性测试（第二道防线）：故障注入 → 查账 → 6 个可靠性开关 → 再查账 ----------
 //
 // 这一组要钉住四件事：
-//   ① 目录写死：7 个被动故障场景（含 1 个交叉地带）+ 6 个可靠性开关，拼错名字直接炸
+//   ① 目录写死：7 个故障演练场景（含 1 个交叉地带）+ 6 个可靠性开关，拼错名字直接炸
 //   ② 判据是账本不是状态码：基线 7/7 失控（假成功 / 丢单 / 重复记），修复后 7/7 账对得上
 //   ③ 服务崩溃是真杀子进程再重启；账本日志残行跳过；过载保护并发有界
 //   ④ 隔离与诚实边界：只 bind 127.0.0.1、探针头才给 oracle/faults、没测的写清楚、结论没有「通过」这一档
@@ -3395,6 +3395,18 @@ function srcOfSafe(p) {
   const { ORACLE_HEADER, ORACLE_TOKEN } = await import('../lib/redteam/sandbox.mjs');
   const REL_DIR = path.join(import.meta.dirname, '..', 'lib', 'reliability');
   const REL_CLI = path.join(import.meta.dirname, 'reliability.mjs');
+
+  // —— 2026-12-18：安装版里点 ③ 报「子进程提前退出 code=0 signal=null」的真实根因 ——
+  // 打包后 process.execPath 是 希孚之翼.exe（Electron 主程序），不是 node；
+  // spawn 时不带 ELECTRON_RUN_AS_NODE=1，Electron 会当成「又开一个应用」→ 撞单实例锁 → app.quit() exit 0。
+  // 纯 node 跑自测复现不出来（execPath=node 怎么都行）—— 所以这里静态钉住那行 env，别被改掉。
+  {
+    const runnerSrc = fs.readFileSync(path.join(REL_DIR, 'runner.mjs'), 'utf8');
+    ok('故障演练：拉起沙箱子进程时带 ELECTRON_RUN_AS_NODE=1（打包后 execPath 是 Electron 主程序；漏了它 ③ 就是「子进程提前退出 code=0」）',
+      /spawn\(process\.execPath, \[CHILD\], \{[\s\S]{0,900}?ELECTRON_RUN_AS_NODE:\s*'1'/.test(runnerSrc));
+    ok('故障演练：子进程 exit 0 的报错里写明原因（不会再只丢一句「子进程提前退出 code=0 signal=null」让人猜）',
+      /code === 0 && !signal/.test(runnerSrc) && /ELECTRON_RUN_AS_NODE=1/.test(runnerSrc));
+  }
 
   // —— 目录与口径（写死在代码里，不靠模型编）——
   const polKeys = Object.keys(RELIABILITY_POLICIES);
@@ -3470,14 +3482,14 @@ function srcOfSafe(p) {
 
   ok('可靠性：端到端跑完 7 个场景（基线 + 修复后）+ 对照组，报告 schema = xifu-reliability/1',
     !!rep && rep.schema === 'xifu-reliability/1', repErr || (rep && rep.schema));
-  ok('可靠性：报告写清这是三项测试里单独的一项 —— ① 工程化体检 / ② 8 个 agent 攻击 不在这一份里，只覆盖 ③ 被动故障（不合并成一个结论）',
+  ok('可靠性：报告写清这是三项测试里单独的一项 —— ① 代码体检 / ② 业务漏洞攻击 不在这一份里，只覆盖 ③ 故障演练（不合并成一个结论）',
     !!rep && rep.defense.standalone === true && rep.defense.separateTests.length === 3
     && rep.defense.separateTests.map(t => t.id).join(',') === 'engineering,adversarial,passive'
     && rep.defense.separateTests.filter(t => t.ran).length === 1
     && rep.defense.separateTests.find(t => t.id === 'passive').ran === true
     && rep.defense.separateTests.find(t => t.id === 'engineering').ran === false
     && rep.defense.separateTests.find(t => t.id === 'adversarial').ran === false
-    && /这一份只覆盖「被动故障」这一项测试/.test(rep.conclusion) && /分开跑/.test(rep.conclusion)
+    && /这一份只覆盖「故障演练」这一项测试/.test(rep.conclusion) && /分开跑/.test(rep.conclusion)
     && /不合并成一句「能不能上」/.test(rep.defense.relation) && /不代表合成一条流水线/.test(rep.defense.relation),
     repErr || JSON.stringify(rep && rep.defense.separateTests));
   ok('可靠性：统计口径 7 场景 = 6 单点 + 1 交叉地带；16 次运行（7×2 + 对照组 2）；6 个可靠性开关 + 第一道 20 个业务开关全关',
@@ -3576,7 +3588,7 @@ function srcOfSafe(p) {
   ok('可靠性报告：report.html 的固定副本 reliability-latest.html 与本次一致（双击打不开时用 --open）',
     fs.existsSync(relLatest) && fs.readFileSync(relLatest, 'utf8') === relHtml && relHtml.length > 5000);
   ok('可靠性报告 HTML：开头写清「三项测试分开跑，这一份只测 ③」/ 判据 / 统计口径 / 场景表 / 逐场景账本 / 开关代价 / 对照组 / 证据 / 诚实边界，无 undefined/NaN',
-    /三项测试是分开跑的（这一份只测第 ③ 项）/.test(relHtml) && /工程化体检/.test(relHtml) && /8 个 agent 攻击/.test(relHtml)
+    /三项测试是分开跑的（这一份只测第 ③ 项）/.test(relHtml) && /代码体检/.test(relHtml) && /业务漏洞攻击/.test(relHtml)
     && /没跑（单独跑、单独出报告）/.test(relHtml) && /就是这一份/.test(relHtml) && /这一份报告里没有任何 ① 或 ② 的结论/.test(relHtml)
     && /故障前后账本对得上/.test(relHtml) && /统计口径/.test(relHtml)
     && /f_load_spike/.test(relHtml) && /未通过 · 失控/.test(relHtml) && /修复后/.test(relHtml)
@@ -3590,7 +3602,7 @@ function srcOfSafe(p) {
     && /源码可见许可/.test(relHtml)
     && /出处\s+https:\/\/github\.com\/chickenboy-jyc\/dsh-agent · © 2026 panyiqi/.test(relSum));
   ok('可靠性报告 终端：开头写清「三项测试是分开跑的」/ 判据 / 口径 / 场景表 / 逐场景 / 开关与代价 / 对照组 / 证据 / 结论',
-    /三项测试是分开跑的/.test(relSum) && /③ 被动故障（可靠性 · 本报告）/.test(relSum) && /这份报告就是它/.test(relSum)
+    /三项测试是分开跑的/.test(relSum) && /③ 故障演练（可靠性 · 本报告）/.test(relSum) && /这份报告就是它/.test(relSum)
     && /不在这一份里（单独跑、单独出报告）/.test(relSum)
     && /故障前后账本对得上/.test(relSum) && /基线 7\/7 失控 · 修复后 7\/7 通过/.test(relSum)
     && /── 1\/7 · f_crash_restart/.test(relSum) && /账本  orderOk=true/.test(relSum)
@@ -3623,7 +3635,7 @@ function srcOfSafe(p) {
   };
   const rl = relCli(['--list']);
   ok('可靠性 CLI：--list 列出 7 个场景（含交叉地带）、6 个开关与业务规则代价、过载并发上限',
-    rl.code === 0 && /可靠性故障场景库（被动故障 · 独立测试 · 7 个故障场景/.test(rl.out)
+    rl.code === 0 && /可靠性故障场景库（故障演练 · 独立测试 · 7 个故障场景/.test(rl.out)
     && /可靠性开关（基线全关 \/ 修复后全开）6 个/.test(rl.out) && /业务规则代价（待产品拍板）/.test(rl.out)
     && /过载保护并发上限：8/.test(rl.out) && /f_load_spike/.test(rl.out),
     `code=${rl.code}`);
@@ -3640,7 +3652,7 @@ function srcOfSafe(p) {
   try { fs.rmSync(relTmp, { recursive: true, force: true }); } catch { /* 删不掉不影响结论 */ }
 }
 
-// ---------- 页面上三项测试入口（① 工程化体检 / ② 8 个 agent 攻击 / ③ 被动故障）----------
+// ---------- 页面上三项测试入口（① 代码体检 / ② 业务漏洞攻击 / ③ 故障演练）----------
 //
 // 这一组钉住的是「三项分开」这件事在**页面和接口**上也成立，而不只是报告文案里成立：
 //   ① 选完目录下面是三个独立入口，不是一个「体检」按钮替用户决定跑什么
@@ -3656,9 +3668,9 @@ function srcOfSafe(p) {
   const appSrc = fs.readFileSync(path.join(WEB_DIR, 'app.js'), 'utf8');
   const serverSrc = fs.readFileSync(path.join(import.meta.dirname, 'server.mjs'), 'utf8');
 
-  ok('页面：选目录下面摆着三个独立测试入口（① 工程化体检 / ② 8 个 agent 攻击 / ③ 被动故障），不是只有一个「体检」按钮',
+  ok('页面：选目录下面摆着三个独立测试入口（① 代码体检 / ② 业务漏洞攻击 / ③ 故障演练），不是只有一个「体检」按钮',
     /id="btnRun"/.test(html) && /id="btnRedteam"/.test(html) && /id="btnReliability"/.test(html)
-    && /工程化体检/.test(html) && /8 个 agent 攻击/.test(html) && /被动故障/.test(html)
+    && /代码体检/.test(html) && /业务漏洞攻击/.test(html) && /故障演练/.test(html)
     && (html.match(/class="test"/g) || []).length === 3
     && !/class="combined"|id="overall"|id="allVerdict"/.test(html));
   ok('页面：写清「三项分开测、点哪个测哪个、不合并成一句能不能上」，并交代 ②③ 不看你选的目录',
@@ -3814,16 +3826,19 @@ function srcOfSafe(p) {
   const appSrc = fs.readFileSync(path.join(WEB_DIR, 'app.js'), 'utf8');
   const serverSrc = fs.readFileSync(path.join(import.meta.dirname, 'server.mjs'), 'utf8');
 
-  ok('页面：顶栏有常驻的「填 API key」入口（#btnKey + 状态点 + 文案），不是找不到地方填',
+  ok('页面：顶栏有常驻的「API key」入口（#btnKey + 状态点 + 文案），不是找不到地方填',
     /id="btnKey"/.test(html) && /id="keyDot"/.test(html) && /id="keyLabel"/.test(html)
-    && /填 API key/.test(html));
-  ok('页面：第一次打开的引导写清「①②③ 都不要 key、只有顺带跑完整链路要」，当场能填、只弹一次（localStorage 记）',
+    && /API key/.test(html));
+  ok('页面：第一次打开的引导三行说完（不要 key · 几秒出结果），当场能填、只弹一次（localStorage 记）',
     /id="guide"/.test(html) && /id="guideKey"/.test(html) && /id="guideKeySave"/.test(html)
     && /不要 key/.test(html) && /顺带跑完整链路/.test(html)
     && /xifu\.guide\.v1\.seen/.test(appSrc) && /if \(!seen\) openGuide\(\)/.test(appSrc));
   ok('页面：勾了「顺带跑完整链路」又缺 key/harness 时当场提示，并给填 key 的入口（不是等跑挂了才说）',
     /id="deepWarn"/.test(html) && /function paintDeepWarn\(/.test(appSrc)
-    && /paintDeepWarn\(\)/.test(appSrc) && /点这里填 API key/.test(appSrc));
+    && /paintDeepWarn\(\)/.test(appSrc) && /去填 key/.test(appSrc));
+  ok('页面：API key 弹层按模型一行一个（#keyProv），填/更换才展开输入框 —— 不是一坨说明文字 + 单个输入框',
+    /id="keyProv"/.test(html) && /function paintKeyProv\(/.test(appSrc)
+    && /p\.present \? '更换' : '填'/.test(appSrc) && /edit\.hidden = true/.test(appSrc));
   ok('服务端：/api/key 与 /api/key/test 两个写入口都在 WRITE_ROUTES 里（别的网页不能借我们的手带 key 出门）',
     /const WRITE_ROUTES = new Set\(\[/.test(serverSrc) && /'\/api\/key'/.test(serverSrc) && /'\/api\/key\/test'/.test(serverSrc));
 
@@ -3835,7 +3850,7 @@ function srcOfSafe(p) {
   // 不这么做的话，这段测试会把一把假 key 写进本机真实的 ~/.xifu/keys.json，把人家的配置冲掉。
   const homeDir = fs.mkdtempSync(path.join(os.tmpdir(), 'dsh-keyhome-'));
   const env = { ...process.env, PORT: String(freePort), USERPROFILE: homeDir, HOME: homeDir, DSH_DEV_TOKEN_FILE: path.join(homeDir, '.dev-token') };
-  delete env.DEEPSEEK_API_KEY;
+  delete env.DEEPSEEK_API_KEY; delete env.DASHSCOPE_API_KEY; delete env.ARK_API_KEY; delete env.OPENAI_API_KEY;
   const srv = spawn(process.execPath, [path.join(import.meta.dirname, 'server.mjs')], { env, stdio: 'ignore', windowsHide: true });
   const base = `http://127.0.0.1:${freePort}`;
   const H = { 'content-type': 'application/json', origin: base };
@@ -3848,8 +3863,13 @@ function srcOfSafe(p) {
   try {
     if (up) {
       const before = await (await fetch(`${base}/api/key`)).json().catch((e) => ({ parseError: e.message }));
-      ok('GET /api/key：没填时报 present=false（不假装已经配好了）',
-        before.present === false && before.source === null && before.masked === '', JSON.stringify(before));
+      ok('GET /api/key：没填时报 present=false（不假装已经配好了），并列出 4 个可选模型（DeepSeek / 千问 / 豆包 / 其他）',
+        before.present === false && before.source === null && before.masked === ''
+        && Array.isArray(before.providers) && before.providers.length === 4
+        && before.providers.every((p) => p.present === false)
+        && before.providers.map((p) => p.id).join(',') === 'deepseek,qwen,doubao,extra'
+        && before.providers.every((p) => typeof p.usedBy === 'string' && p.usedBy.length > 0),
+        JSON.stringify(before).slice(0, 240));
 
       // 别把假 key 写成字面量：electron/audit-app.mjs 会把「sk- 开头 35 位的字面量」当成真密钥拦下来
       // （拦得对，打包审计宁可误报）。拼出来 —— 运行时它才是那把假 key。
@@ -3879,6 +3899,26 @@ function srcOfSafe(p) {
       const after = await (await fetch(`${base}/api/key`)).text();
       ok('GET /api/key：只回后四位（sk-…cdef），整个响应里找不到完整 key',
         after.includes(`sk-…${KEY.slice(-4)}`) && !after.includes(KEY) && !after.includes('0123456789abcdef'), after.slice(0, 160));
+
+      // —— 多模型：② 的选招模型是四个，每个都能单独填（用户问「第二个是不是要填多个 api，为什么没有地方填」）——
+      const QKEY = ['sk', 'qwen0123456789abcdef0123456789ab'].join('-');
+      const noKeyTest = await fetch(`${base}/api/key/test`, { method: 'POST', headers: H, body: JSON.stringify({ provider: 'extra' }) });
+      ok('POST /api/key/test：没填过的模型（其他 OpenAI 兼容）→ 400「还没填」，不往外面发请求',
+        noKeyTest.status === 400 && /还没填/.test((await noKeyTest.json().catch((e) => ({ error: 'parseError:' + e.message }))).error || ''), `status=${noKeyTest.status}`);
+
+      const badProv = await fetch(`${base}/api/key`, { method: 'POST', headers: H, body: JSON.stringify({ provider: 'nope', key: QKEY }) });
+      const qSaved = await fetch(`${base}/api/key`, { method: 'POST', headers: H, body: JSON.stringify({ provider: 'qwen', key: QKEY }) });
+      const qBody = await qSaved.json().catch((e) => ({ parseError: e.message }));
+      const qFile = JSON.parse(fs.existsSync(pKeyFile) ? fs.readFileSync(pKeyFile, 'utf8') : '{}');
+      const qp = (qBody.providers || []).find((p) => p.id === 'qwen') || {};
+      const dsp = (qBody.providers || []).find((p) => p.id === 'deepseek') || {};
+      ok('POST /api/key：按 provider 分着写（qwen → DASHSCOPE_API_KEY），两份互不覆盖；不认识的模型 400',
+        badProv.status === 400 && qSaved.status === 200
+        && qp.present === true && qp.masked === `sk-…${QKEY.slice(-4)}` && qp.source === '~/.xifu/keys.json'
+        && dsp.present === true && dsp.masked === `sk-…${KEY.slice(-4)}`
+        && qFile.DASHSCOPE_API_KEY === QKEY && qFile.DEEPSEEK_API_KEY === KEY
+        && !JSON.stringify(qBody).includes(QKEY) && !JSON.stringify(qBody).includes(KEY),
+        JSON.stringify({ badProv: badProv.status, qwen: qp, deepseek: dsp }).slice(0, 240));
 
       // 填完之后，五阶段用来读 key 的那个函数（readApiKey）必须读得到同一把 ——
       // 否则首页填了、五阶段还说没 key，「填了等于没填」。

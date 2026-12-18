@@ -91,8 +91,8 @@ node bin/checkup.mjs  <你的项目目录> --html checkup.html    # 3 秒，12 �
 node bin/server.mjs --open                                  # 浏览器界面
 node bin/agent.mjs    <你的项目目录>                        # 完整五阶段链路（要 key）
 node bin/redteam.mjs                                        # 红队：8 个难搞用户 × 17 条剧本 → 五问 → 修复 → 复测 → 第六问
-node bin/reliability.mjs                                    # 被动故障（可靠性 · 独立测试）：7 个故障场景 × 基线/修复后 + 对照组
-node bin/selftest.mjs                                       # 528 条断言，验这套东西自己没坏
+node bin/reliability.mjs                                    # 故障演练（可靠性 · 独立测试）：7 个故障场景 × 基线/修复后 + 对照组
+node bin/selftest.mjs                                       # 533 条断言，验这套东西自己没坏
 ```
 
 **真实输出**（扫这个仓库自己，3 秒，未改一行）：
@@ -219,7 +219,7 @@ o-guard 只产 low、不占灯，所以灯板是 12 盏不是 13 盏）。它做
 
 | 层 | 数量 | 跑法 | 现状 |
 |---|---|---|---|
-| 逻辑断言 | **528 条** | `node bin/selftest.mjs` | 528 PASS / 0 FAIL |
+| 逻辑断言 | **533 条** | `node bin/selftest.mjs` | 533 PASS / 0 FAIL |
 | ├ **trajectory**（只读 trace，不读返回值） | 6 条 | 同上 | 五阶段都走了 / 目录命中的域一次模型没调 / 校验配对**且顺序对** |
 | ├ **性能回归** | 2 条 | 同上 | 1.9MB（上限内）328ms；2.1MB 被拒**且带理由** |
 | ├ 真实形态断言 | 31 条 | 同上 | 取自真实项目，不是我编的片段 |
@@ -246,7 +246,7 @@ o-guard 只产 low、不占灯，所以灯板是 12 盏不是 13 盏）。它做
 
 同一句 prompt 能拆出 3 到 6 个域。**这不是 bug，是模型输出的固有方差**——它证明了"单次跑通不算数"，也解释了为什么"查哪几类"必须由代码定而不能由模型定。
 
-**这些数字里最该看的是"3 轮自我扫描揪出 4 个真 bug"，不是"528 条全过"。全过只说明零件没坏，不说明装配对了。**
+**这些数字里最该看的是"3 轮自我扫描揪出 4 个真 bug"，不是"533 条全过"。全过只说明零件没坏，不说明装配对了。**
 
 ### 5. 技术含量是什么
 
@@ -415,15 +415,21 @@ node electron/build-installer.mjs                 # 再打双击安装包 dist/�
 node electron/audit-app.mjs dist/希孚之翼-win32-x64/resources/app   # 单独审计打包目录（两个打包脚本里已自动跑）
 ```
 
-> **第一次打开：引导 + 填 key 的地方（2026-12-18 加）**。用户原话「进去后首页没有填写 api 的地方 … 第一次打开软件应该有引导」。
-> 先把事实说清：① 灯板、② 8 个 agent 攻击、③ 被动故障 **都不要 key**，只有 ① 下面勾「顺带跑完整链路」（五阶段，调模型）要 DeepSeek key，且本机得装了 DeepSeek Harness。
-> 但页面原来一个字都没说「哪里要 key」——对第一次打开的人，那跟"没有填的地方"是一回事。现在做了三处：
+> **第一次打开：引导 + 填 key 的地方（2026-12-18 加；同日按用户反馈改版）**。用户原话「进去后首页没有填写 api 的地方 … 第一次打开软件应该有引导」；改版那轮又提了三条：「废话也太多了 直接说重点」「既然你填了 deepseek 别的没填那么就不用展示」「第二个是不是要填多个 api 么 为什么没有地方可以填」。
+> 先把事实说清：① 代码体检、② 业务漏洞攻击、③ 故障演练 **都不要 key**，只有 ① 下面勾「顺带跑完整链路」（五阶段，调模型）要 DeepSeek key，且本机得装了 DeepSeek Harness。现在做了四处：
 >
-> - **顶栏常驻入口**：右侧 `API key` 按钮（小圆点亮 = 已填、灭 = 未填），点开是弹层：输入框 + 「保存」+ 「测一下」（`POST /api/key/test` 拿 key 去打 `api.deepseek.com/models`，不花 token 只验身份；401 / 402 / 429 / 连不上各有一句人话）。
-> - **第一次打开弹一次引导**（`localStorage` 的 `xifu.guide.v1.seen` 记是否看过）：三步说清 ①②③ 不要 key、只有「顺带跑完整链路」要，引导里当场就能填，留空点「填好，开始用」直接进主界面。
-> - **勾了「顺带跑完整链路」又缺东西**：勾选框下面立刻出一条黄条说缺哪样（缺 key 给入口 / 缺 harness 说装法）；真实模式下缺 key 或 harness **不发请求**，直接说「还差 X；或者切到预演——预演不要 key」，不让人对着一条通道报错去查网络换 key。
+> - **顶栏常驻入口**：右侧 `API key` 按钮（小圆点亮 = 任一模型已填、灭 = 全没填；按钮文字固定 `API key`，悬停的 title 才说已填哪几把 / 全没填）。
+> - **弹层按模型一行一个**（`#keyProv`，一行 = 模型名 + 用途 + 状态 + `填`/`更换` + `测一下`）：DeepSeek（② 选招 · ① 顺带跑完整链路 · `DEEPSEEK_API_KEY`）/ 千问（`DASHSCOPE_API_KEY`，② 选招）/ 豆包（`ARK_API_KEY`，② 选招）/ 其他模型（OpenAI 兼容，`OPENAI_API_KEY`，② 选招）。点 `填`/`更换` 才展开该行的密码框 + 保存（Enter 也保存）；没展开的行不摊输入框，已填的行只显示 `已填 sk-…cdef`。`测一下` = `POST /api/key/test {provider}` 拿那把 key 去打该模型的 `/models`（8 秒超时，不花 token 只验身份；401 / 402 / 429 / 404 / 超时 / 连不上各有一句人话）。
+> - **第一次打开弹一次引导**（`localStorage` 的 `xifu.guide.v1.seen` 记是否看过）：三行说完 —— 上面选目录 / 点 ① 代码体检（不要 key · 几秒出结果）/ ②③ 也不要 key、不碰你的目录；下面只留「只有顺带跑完整链路要 key（DeepSeek，可选）」+ 一个可留空的密码框 + 「填好，开始」。实测弹层高 327px（1360×900 视口内完整可见）。
+> - **勾了「顺带跑完整链路」又缺东西**：勾选框下面立刻出一条黄条说缺哪样（缺 key 给「去填 key」入口 / 缺 harness 只说缺 harness）；真实模式下缺 key 或 harness **不发请求**，直接说「还差 X；或者切到预演——预演不要 key」。
 >
-> key 只写用户目录 `~/.xifu/keys.json` 的 `DEEPSEEK_API_KEY`（不写程序目录：装好之后那里不一定有写权限），`GET /api/key` **只回状态**（填没填 / 来源 / 后四位 `sk-…cdef`），响应里找不到完整 key；`POST /api/key` 与 `/api/key/test` 都在 `WRITE_ROUTES` 里过同源闸；`lib/dsh-driver.mjs` 的 `readApiKey()` 读同一份（优先级：环境变量 → `~/.xifu/keys.json` → `~/.dsh/.credentials.yaml`），所以填完五阶段就用得上。自测新增 11 条：页面入口 / 引导 / 黄条、两个写入口在闸里、临时 `USERPROFILE` 起真服务验「占位符 400 不落盘 / 写了只回后四位 / `readApiKey()` 读得到同一把」。
+> key 只写用户目录 `~/.xifu/keys.json`（每个模型一个字段：`DEEPSEEK_API_KEY` / `DASHSCOPE_API_KEY` / `ARK_API_KEY` / `OPENAI_API_KEY`；`writeKeyFile` 只改那一把、其余保留、整份重写成 0600；不写程序目录：装好之后那里不一定有写权限）。`GET /api/key` **只回状态**：`providers[]` 每项 `{id,label,env,usedBy,present,masked,source}`，`masked` 只有前 3 后 4（`sk-…cdef`），响应里找不到完整 key；`POST /api/key {provider,key}` 按模型分别写（未知模型 400、占位符 400、短于 16 位 400），`POST /api/key/test {provider}` 只测已填的那把；两个写接口都在 `WRITE_ROUTES` 里过同源闸；日志只记「首页填了 X API key」不记值。`lib/dsh-driver.mjs` 的 `readApiKey()` 读同一份（优先级：环境变量 → `~/.xifu/keys.json` → `~/.dsh/.credentials.yaml`），所以填完五阶段就用得上。这块在自测里有专门断言：页面入口 / 精简引导 / 黄条 / 多模型一行一个 / `/api/key/test` 没填返回 400 / 未知模型 400 / 写千问不动 DeepSeek 且响应不含完整 key。
+>
+> **同一天第二轮（按用户反馈改的三件事）**：
+>
+> 1. **三项测试的显示名改了**：① 工程化体检 → **代码体检**；② 8 个 agent 攻击 → **业务漏洞攻击**；③ 被动故障 → **故障演练**（按钮名、副标题、三行介绍、面板标题、报告正文、结论 scopeNote、CLI `--list`、启动画面副标题一并改；内部 id `engineering / adversarial / passive` 与报告 schema 不变）。「被动故障」作为故障类型术语（「7 类被动故障」）在长文里保留。
+> 2. **③ 在安装版里「没跑成」的根因（打包后才出现）**：`lib/reliability/runner.mjs` 的 `spawnTarget` 用 `spawn(process.execPath, [CHILD])` 拉沙箱子进程。源码里 `process.execPath` 是 `node.exe`，打包后是 `希孚之翼.exe`（Electron 主程序）；子进程没带 `ELECTRON_RUN_AS_NODE=1` → Electron 以应用模式启动 → 撞单实例锁 → `app.quit()` → **exit 0、stdout 空** → 父进程报「沙箱子进程提前退出 code=0 signal=null」。纯 node 跑自测复现不了（execPath 怎么都是 node），所以修完在 `bin/selftest.mjs` 加了 2 条**静态断言**钉住：spawn 调用里必须有 `ELECTRON_RUN_AS_NODE: '1'`、exit 0 的报错里写明原因（提示查这个环境变量）。修后在安装版上实测 `POST /api/reliability` → 200，基线 7/7 失控 / 修复后 7/7 通过。
+> 3. **静默安装踩的坑**：安装包放在仓库 `dsh-agent\` 目录里跑 `Start-Process -ArgumentList "/S" -Wait` 会 **exit 2 且什么都不装**；`cp` 到 `$TEMP` 再跑 → exit 0、安装目录（`web/index.html`、`lib/reliability/runner.mjs`、`bin/server.mjs`、`web/app.js`）全部更新。
 
 **安装包和便携版的区别**（`electron/build-installer.mjs`，手工写 NSIS 脚本，同样零 npm 依赖）：
 
@@ -459,10 +465,10 @@ ELECTRON_RUN_AS_NODE=1 ./希孚之翼.exe resources/app/electron/selftest.mjs   
 
 | 在哪跑 | 条数 | 为什么不一样 |
 |---|---|---|
-| 仓库里 `node bin/selftest.mjs` | **528** | 本机装了 oxlint；2026-12-17 加了红队 43 条 + key 填写处 16 条 + 大盘口径/总览/第六问/证据 23 条 + 可靠性测试（被动故障 · 独立测试）30 条 + 页面三项测试入口 15 条 + 背景层不挡功能 6 条 + 错误能复制走/首屏撑满 7 条 + 临时服务不踩令牌 1 条 + key 不留绝对路径/回显抹除/打包审计 5 条；2026-12-18 加了真产品实测修的两处（huge_function 文案 + type-misuse 无初始化声明）断言、许可/署名 4 条、不确定因素 + 口径 4 条、首页填 API key + 第一次打开引导 11 条 |
-| 线上 v0.4.1 包里 `resources/app/bin/selftest.mjs` | **505** | 包里没有 oxlint（少 3 条"外部检查器"断言）；这是线上 v0.4.1 Release 那个包的数字。本地 2026-12-18 重打包后按少 3 条算应为 525（**仍未实测**——本机沙箱不让在 Temp 里建目录（EPERM mkdir）；那次重打包跑的是打包自检 35 条全过 + 打包目录审计 73 个文件） |
+| 仓库里 `node bin/selftest.mjs` | **533** | 本机装了 oxlint；2026-12-17 加了红队 43 条 + key 填写处 16 条 + 大盘口径/总览/第六问/证据 23 条 + 可靠性测试（故障演练 · 独立测试）30 条 + 页面三项测试入口 15 条 + 背景层不挡功能 6 条 + 错误能复制走/首屏撑满 7 条 + 临时服务不踩令牌 1 条 + key 不留绝对路径/回显抹除/打包审计 5 条；2026-12-18 加了真产品实测修的两处（huge_function 文案 + type-misuse 无初始化声明）断言、许可/署名 4 条、不确定因素 + 口径 4 条、首页填 API key + 第一次打开引导 11 条；2026-12-18 第二轮：三项改名 + 多模型 key 弹层（`#keyProv`、`POST /api/key/test`、千问分写不动 DeepSeek）+ ③ 子进程带 `ELECTRON_RUN_AS_NODE=1` 的 2 条静态断言（528 → 533） |
+| 线上 v0.4.1 包里 `resources/app/bin/selftest.mjs` | **505** | 包里没有 oxlint（少 3 条"外部检查器"断言）；这是线上 v0.4.1 Release 那个包的数字。本地 2026-12-18 重打包后按少 3 条算应为 530（**仍未实测**——本机沙箱不让在 Temp 里建目录（EPERM mkdir）；那次重打包跑的是打包自检 35 条全过 + 打包目录审计 73 个文件） |
 
-> 2026-12-18 重打包后实测：`electron/selftest.mjs` 打包自检全过（35 条，新增 3 条：`splash.html` / `splash.jpg` 必须在包里 + 启动画面 3 秒和进度线时长一致），打包目录审计 73 个文件通过（无 key / 日志 / 本机路径）。包内 `bin/selftest.mjs`（逻辑层 528 条）这次仍没跑成（原因见上表），所以别把它当测过。
+> 2026-12-18 重打包后实测：`electron/selftest.mjs` 打包自检全过（35 条，新增 3 条：`splash.html` / `splash.jpg` 必须在包里 + 启动画面 3 秒和进度线时长一致），打包目录审计 73 个文件通过（无 key / 日志 / 本机路径）。包内 `bin/selftest.mjs`（逻辑层 533 条）这次仍没跑成（原因见上表），所以别把它当测过。
 > 打包自检那次灯板是 通过 10 / 不通过 1 / 不确定因素 1 —— 红是故意埋的 `type_crash`，灰是解压目录缺必要信息判不了（灰灯卡片上带「口径（可自证）」，照着跑就能定下来）。
 
 少的那 3 条属"外部检查器"一组：装得起来就验它的输出结构，装不起来就验它**说的是"没跑成"而不是"0 条"**——
@@ -494,7 +500,7 @@ harness，换回一份 `fix-plan.json`。每条含 `file/line/evidence/before/af
 
 **三个容易踩的地方，细节都在 [`docs/跑起来.md`](docs/跑起来.md)：**
 
-- **写接口会被 403 挡住，这是故意的。** 写接口（扫描 / 跑链路 / 红队 / 被动故障）只接受本工具页面发的请求（Origin + Host + Content-Type 三条判据）。因为只监听 `127.0.0.1` 不等于安全：浏览器的 `fetch(url, {mode:'no-cors', body, Content-Type: text/plain})` 是"简单请求"，没有预检。实测 2026-12-11：开着这个工具时随便点开一个被挂马的页面，那个页面就能扫任意目录，带 `mode:"real"` 还能烧 API 余额。**攻击方读不到响应，但不需要读——副作用已经发生了。**
+- **写接口会被 403 挡住，这是故意的。** 写接口（扫描 / 跑链路 / 业务漏洞攻击 / 故障演练）只接受本工具页面发的请求（Origin + Host + Content-Type 三条判据）。因为只监听 `127.0.0.1` 不等于安全：浏览器的 `fetch(url, {mode:'no-cors', body, Content-Type: text/plain})` 是"简单请求"，没有预检。实测 2026-12-11：开着这个工具时随便点开一个被挂马的页面，那个页面就能扫任意目录，带 `mode:"real"` 还能烧 API 余额。**攻击方读不到响应，但不需要读——副作用已经发生了。**
 - **退出码 5 不等于"系统拒绝启动"。** 这处原始归因是错的，2026-12-11 更正：`CreateProcess` 被拒时 Node 给的是 `status=null` + `code=EACCES`，**`status` 有值就等于子进程真起来了、自己返回了这个码**。照"权限被拒"去查账户、换目录、重装依赖，全是白改。
 - **"上次没正常退出"不能当崩溃告警。** Windows 上没法优雅终止 node（`taskkill` 不带 `/F` 直接报"只能强行终止"），所以"没有退出记录"覆盖了正常关窗口、被杀、崩溃三种情况。只有在日志里真有 `[error]` 时才说"看起来是崩的"。**一个总在正常路径上报警的警告，会训练人忽略它，那比不报更糟。**
 
@@ -504,9 +510,9 @@ harness，换回一份 `fix-plan.json`。每条含 `file/line/evidence/before/af
 
 体检回答「代码能不能上」，红队回答「产品能不能被搞」。长文、五问明细、8 角色 17 条剧本全表在 **[`docs/红队测试.md`](docs/红队测试.md)**。
 
-**和另外两项测试的关系（三项分开跑，不合并）**：工具里是三项独立测试，各跑各的、各出各的报告、各下各的结论，不合并成一句「能不能上」——① **工程化体检**（`node bin/checkup.mjs <目录>` 12 盏灯 / `node bin/agent.mjs <目录>` 五阶段：代码有没有病）；② **8 个 agent 攻击**（`node bin/redteam.mjs`：恶意用户能不能钻业务规则漏洞，本文件）；③ **被动故障 / 可靠性**（`node bin/reliability.mjs`：服务器崩溃 / 数据库 / 支付 / 队列 / 磁盘出问题时业务不失控、恢复后账不错乱，判据是「故障前后账本对得上」，见下一节与 [`docs/可靠性测试.md`](docs/可靠性测试.md)）。**这份红队报告只覆盖 ②。** 交叉地带（主动攻击 → 系统故障）两边各有一条剧本、各测各的：② 里是 `crawl_burst` → `crawlRateLimit`，③ 里是 `f_load_spike`（200 并发 → 过载保护 503 + 并发上限 8），不合并结论。详见 [`docs/红队测试.md`](docs/红队测试.md) §0。
+**和另外两项测试的关系（三项分开跑，不合并）**：工具里是三项独立测试，各跑各的、各出各的报告、各下各的结论，不合并成一句「能不能上」——① **代码体检**（`node bin/checkup.mjs <目录>` 12 盏灯 / `node bin/agent.mjs <目录>` 五阶段：代码有没有病）；② **业务漏洞攻击**（`node bin/redteam.mjs`：恶意用户能不能钻业务规则漏洞，本文件）；③ **故障演练 / 可靠性**（`node bin/reliability.mjs`：服务器崩溃 / 数据库 / 支付 / 队列 / 磁盘出问题时业务不失控、恢复后账不错乱，判据是「故障前后账本对得上」，见下一节与 [`docs/可靠性测试.md`](docs/可靠性测试.md)）。**这份红队报告只覆盖 ②。** 交叉地带（主动攻击 → 系统故障）两边各有一条剧本、各测各的：② 里是 `crawl_burst` → `crawlRateLimit`，③ 里是 `f_load_spike`（200 并发 → 过载保护 503 + 并发上限 8），不合并结论。详见 [`docs/红队测试.md`](docs/红队测试.md) §0。
 
-**页面上也是三个入口**（`node bin/server.mjs --open`）：选完目录，下面并排三个按钮 —— **① 工程化体检**（扫你选的目录：12 盏灯 + 可选五阶段）、**② 8 个 agent 攻击**、**③ 被动故障**，**点哪个测哪个**。三块结果各占一块面板（`#board`+`#stage`、`#rtPanel`、`#relPanel`），互不覆盖，也**不写任何「综合判定」**（顶部那个 7px 状态点仍然只表示 ① 的灯板）。② 和 ③ 在页面里跑的是本机沙箱（虚拟数据 / 虚拟支付 / 虚拟投诉渠道），**不看你选的目录** —— `POST /api/redteam`、`POST /api/reliability` 都不接 `target`，同一项并发点两次第二个回 409；页面里 ② 固定 `live:false`（确定性回退，结论如实标「没打完整」），想用真模型选招走 CLI `node bin/redteam.mjs --real`。完整报告用 `/api/report?test=redteam|reliability` 打开（按名字白名单取，不接路径；不存在的报告 404 会说"先在页面上跑一次"）。
+**页面上也是三个入口**（`node bin/server.mjs --open`）：选完目录，下面并排三个按钮 —— **① 代码体检**（扫你选的目录：12 盏灯 + 可选五阶段）、**② 业务漏洞攻击**、**③ 故障演练**，**点哪个测哪个**。三块结果各占一块面板（`#board`+`#stage`、`#rtPanel`、`#relPanel`），互不覆盖，也**不写任何「综合判定」**（顶部那个 7px 状态点仍然只表示 ① 的灯板）。② 和 ③ 在页面里跑的是本机沙箱（虚拟数据 / 虚拟支付 / 虚拟投诉渠道），**不看你选的目录** —— `POST /api/redteam`、`POST /api/reliability` 都不接 `target`，同一项并发点两次第二个回 409；页面里 ② 固定 `live:false`（确定性回退，结论如实标「没打完整」），想用真模型选招走 CLI `node bin/redteam.mjs --real`。完整报告用 `/api/report?test=redteam|reliability` 打开（按名字白名单取，不接路径；不存在的报告 404 会说"先在页面上跑一次"）。
 
 **页面的视觉**（2026-12-17 换的皮）：深蓝玻璃 + 暖金高光，底图是用户给的那张「未来之翼」（1672×941 → 压成 1600 宽的 `web/bg.jpg`，255KB）。底图**只做氛围层**，不做信息层 —— `.bg` 是 `position:fixed` + `pointer-events:none`（不接任何点击、不参与滚动），底图在 `.bg-img` 里 `blur(2px)`，再压一层 scrim，内容列 `.shell` 是 `z-index:1`，所有文字都坐在半透明玻璃卡片上。颜色语义没变：绿=通过、红=不通过、橙=有保留/不确定因素。**"好看但不挡功能"是量出来的**：真 Chrome 里对每个元素的**文字包围盒**采样像素（第 20 百分位当底色、第 97 百分位当字色），初始页 16 个元素、跑完 ① 12 个、命中注入形态 8 个、跑完 ②③ 17 个，全部 ≥ 4.5:1；为此把 pill 和结论条从"纯半透明"改成"不透明深底 + 一层薄色"（原来压在亮底图上「不通过 3」只有 3.6:1、「没查成 0」只有 2.5:1，现标签为「不确定因素 0」），`--ink-3` / `--board-meta` 各提亮一档。
 
@@ -595,9 +601,9 @@ echo sk-xxxx | node bin/redteam.mjs --set-key qwen -   # 从标准输入读：ke
 
 ---
 
-## 可靠性测试：被动故障 · 独立测试（7 个故障场景 + 6 个可靠性开关）
+## 可靠性测试（故障演练）· 独立测试（7 个故障场景 + 6 个可靠性开关）
 
-这是三项测试里的第 ③ 项（① 工程化体检 · ② 8 个 agent 攻击 · ③ 被动故障），**单独跑、单独出报告、单独下结论**，不和另外两项合并。它问的是「**服务器、接口、数据库、队列、磁盘出问题的时候，业务会不会失控？恢复之后账对不对得上？**」。长文与逐场景账本在 **[`docs/可靠性测试.md`](docs/可靠性测试.md)**，跑法 `node bin/reliability.mjs`。
+这是三项测试里的第 ③ 项（① 代码体检 · ② 业务漏洞攻击 · ③ 故障演练），**单独跑、单独出报告、单独下结论**，不和另外两项合并。它问的是「**服务器、接口、数据库、队列、磁盘出问题的时候，业务会不会失控？恢复之后账对不对得上？**」。长文与逐场景账本在 **[`docs/可靠性测试.md`](docs/可靠性测试.md)**，跑法 `node bin/reliability.mjs`。
 
 **判据换了**：不是五问，而是**故障前后账本对得上** —— ① 故障期间不失控（不出现假成功：响应说成功 / 账上多记了收入，但钱或事其实没成）；② 恢复之后不错乱（钱、券、订单、支付流水、审计一致，不丢单也不重复记）。**HTTP 200 不代表业务成功，503 也不自动代表账没记错**（写成功但回包丢了就是 503）。
 
@@ -664,7 +670,7 @@ DeepSeek Harness.exe --expose-internals <绝对路径>/resources/app.asar/.../cl
 |---|---|
 | 拿它扫自己 3 轮 | 揪出 4 个真 bug，其中一个影响所有使用者。**但这 4 个，6 条静态规则一条都查不出来**——让问题现形的是独立核对，不是它自己 |
 | 两类假阴性（引擎副本落后 / 有规则但没域认领） | 都已堵住。共同点：**能查到的东西必须有出口，查了不报比不查更糟** |
-| 528 条断言上了 CI | Node 20.11 与 22，Windows。之前"全通过"只在我这台机器上某一天成立 |
+| 533 条断言上了 CI | Node 20.11 与 22，Windows。之前"全通过"只在我这台机器上某一天成立 |
 
 细节（包括那 3 个 bug 各自长什么样、CI 为什么只跑 Windows）在 [`docs/它能测出什么.md`](docs/它能测出什么.md)。
 
@@ -716,7 +722,7 @@ lib/guards.mjs        两层校验 + 动作分流   ｜  lib/trace.mjs NDJSON �
 lib/dsh-driver.mjs    harness 调用（含 exe/asar/空格三个坑）
 lib/redteam/          红队：personas（8 角色 16 招 + 1 合规）｜ sandbox（127.0.0.1 虚拟靶场）｜ providers（多模型选招）｜ runner（攻击→五问→修复→复测）｜ report
 bin/redteam.mjs       红队 CLI（薄壳）｜ 产物在 runs/redteam-<时间戳>/
-lib/reliability/      被动故障（可靠性 · 独立测试 ③）：chaos（7 场景 6 开关）｜ target（故障注入+账本日志+状态机+队列+过载）｜ child（子进程入口）｜ runner ｜ report
+lib/reliability/      故障演练（可靠性 · 独立测试 ③）：chaos（7 场景 6 开关）｜ target（故障注入+账本日志+状态机+队列+过载）｜ child（子进程入口）｜ runner ｜ report
 bin/reliability.mjs   可靠性 CLI（薄壳）｜ 产物在 runs/reliability-<时间戳>/（含 evidence/ 账本日志与审计）
 tools/index.mjs       工具（声明 + 执行 + 出参规格）+ 能力目录
 engine/               vendored 扫描引擎（引擎 + 6 条规则 + impact），见 engine/VENDOR.md
@@ -727,6 +733,6 @@ docs/evidence/        三个真产品实测报告（2026-12-18，路径已脱敏
 AUDIT.md              对照业界四坐标 + 自我审计（漂移 9 条 / 幻觉 6 条 / 缺什么）
 ```
 
-**三个"验自己"的入口别混用**：`selftest.mjs`（逻辑层 528 条断言）、`uicheck.mjs`（**断言**：真浏览器量渲染结果，判红绿）、`shots.mjs`（**素材**：只截图不判定，失败不构成验收）。
+**三个"验自己"的入口别混用**：`selftest.mjs`（逻辑层 533 条断言）、`uicheck.mjs`（**断言**：真浏览器量渲染结果，判红绿）、`shots.mjs`（**素材**：只截图不判定，失败不构成验收）。
 
 **数字都能重算**：`node bin/stats.mjs` —— README 里每一个 token 与拆域分布的数字都出自它。
