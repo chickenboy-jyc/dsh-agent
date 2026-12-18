@@ -3808,6 +3808,27 @@ function srcOfSafe(p) {
       });
       const pCli = mkFix('cli', { 'package.json': JSON.stringify({ name: 'cli', bin: { c: './bin.js' } }), 'bin.js': '#!/usr/bin/env node\nconsole.log(1)' });
       const pEmpty = mkFix('empty', { 'readme.txt': 'nothing here' });
+      // Electron 打包后的安装目录（2026-12-18 真实踩到：用户选了 douya-claw 安装目录，第一版判成「静态页 / 单页小应用」）
+      // 造一个最小安装目录：app.exe + resources/app.asar（合法 pickle 头 + JSON 索引）+ LICENSE.electron.txt + chrome_100_percent.pak
+      const asarJson = Buffer.from(JSON.stringify({
+        files: {
+          src: { files: { main: { files: { 'index.js': { size: 1 } } }, shared: { files: {} } } },
+          dist: { files: { renderer: { files: { 'index.html': { size: 1 } } } } },
+        },
+      }));
+      const asarHead = Buffer.alloc(16);
+      asarHead.writeUInt32LE(4, 0);
+      asarHead.writeUInt32LE(asarJson.length + 8, 4);
+      asarHead.writeUInt32LE(asarJson.length + 4, 8);
+      asarHead.writeUInt32LE(asarJson.length, 12);
+      const pInst = path.join(profTmp, 'installed-app');
+      fs.mkdirSync(path.join(pInst, 'resources'), { recursive: true });
+      fs.writeFileSync(path.join(pInst, '豆芽.exe'), 'MZ');
+      fs.writeFileSync(path.join(pInst, 'LICENSE.electron.txt'), 'Electron license');
+      fs.writeFileSync(path.join(pInst, 'chrome_100_percent.pak'), 'pak');
+      fs.writeFileSync(path.join(pInst, 'resources', 'app.asar'), Buffer.concat([asarHead, asarJson]));
+      fs.mkdirSync(path.join(pInst, 'skills'), { recursive: true });
+      fs.writeFileSync(path.join(pInst, 'skills', 'demo.html'), '<h1>hi</h1>');
       const pp = async (body) => {
         const r = await fetch(`${base}/api/profile`, { method: 'POST', headers: H, body: JSON.stringify(body) });
         // 解析失败不吞：把原因塞进 parseError，断言挂了能看出是「回的不是 JSON」而不是「字段不对」
@@ -3823,6 +3844,20 @@ function srcOfSafe(p) {
       const pfNo = await pp({});
       const pfNf = await pp({ target: path.join(profTmp, 'nope') });
       const pfFile = await pp({ target: path.join(pShop, 'package.json') });
+      const pfInst = await pp({ target: pInst });
+      ok('第 0 步 /api/profile：Electron 打包后的安装目录判成「桌面应用」而不是「静态页 / 单页小应用」—— ① 判不确定并说明「源码在 asar 里、① 读不到」，②③ 不适用',
+        pfInst.s === 200 && pfInst.j.kind === 'desktop' && pfInst.j.source === 'auto'
+        && pfInst.j.signals && pfInst.j.signals.installedElectron === true && pfInst.j.confidence === 'high'
+        && pfInst.j.applicable.engineering.state === 'unsure'
+        && /安装目录/.test(pfInst.j.applicable.engineering.why) && /app\.asar/.test(pfInst.j.applicable.engineering.why)
+        && pfInst.j.applicable.redteam.state === 'na' && pfInst.j.applicable.reliability.state === 'na'
+        && /Electron 打包后的安装目录/.test(pfInst.j.what) && /不是源码目录/.test(pfInst.j.what)
+        && pfInst.j.evidence.some((e) => /app\.asar$/.test(e.file) && /ASAR 索引/.test(e.note))
+        && pfInst.j.evidence.some((e) => e.file === 'LICENSE.electron.txt'),
+        `kind=${pfInst.j.kind}/${pfInst.j.kindLabel} inst=${pfInst.j.signals && pfInst.j.signals.installedElectron} eng=${pfInst.j.applicable && pfInst.j.applicable.engineering.state}`);
+      ok('第 0 步 /api/profile：安装目录手选成「后端 API」时按手选的算（source=manual，适用性跟着改）',
+        (await pp({ target: pInst, kind: 'backend-api' })).j.source === 'manual',
+        '手动覆盖');
       ok('第 0 步 /api/profile：自动判「这是什么」（静态页 / 后端 API / CLI / 空目录）并给出三项测试的适用性',
         pfStatic.s === 200 && pfStatic.j.schema === 'xifu-profile/1' && pfStatic.j.source === 'auto'
         && pfStatic.j.kind === 'static-page' && pfStatic.j.applicable.redteam.state === 'na' && pfStatic.j.applicable.reliability.state === 'na'
