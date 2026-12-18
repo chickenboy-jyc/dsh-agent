@@ -3852,6 +3852,14 @@ function srcOfSafe(p) {
 
   // 空态里列的那 12 个名字必须和真判据一一对应 —— 写死在 HTML 里可以，但名字漂了要被抓到。
   const { CHECKS, SHORT } = await import('../lib/checkup.mjs');
+  {
+    // 实测踩到：豆芽的 html2pptx.js 报「669 行 / 77 个 return」，红灯详情却写「1 个函数超 1000 行」——
+    // high 的第二个入口（>60 return）没被文案说出来。断言钉住：详情不能说一个和 evidence 矛盾的数字。
+    const hf = CHECKS.find((c) => c.id === 'huge_function');
+    const rr = hf && hf.judge({ scanRes: { all: [{ rule: 'runaway-function', severity: 'high', file: 'a.js', line: 1, message: '`f` 669 行 / 77 个 return' }] } });
+    ok('huge_function：红灯详情不再谎称「超 1000 行」—— high 的两个入口（>1000 行 / >60 return）都写在文案里',
+      !!rr && rr.state === 'red' && /规模失控/.test(rr.detail) && /return/.test(rr.detail) && !/超 1000 行/.test(rr.detail));
+  }
   const shortOf = (c) => SHORT[c.id] || c.title;
   const missing = CHECKS.filter((c) => !html.includes(shortOf(c))).map((c) => shortOf(c));
   ok('首屏空态把 12 项判据的名字都列出来了（点之前就知道查什么），且和 lib/checkup.mjs 的 CHECKS.short 逐一对应',

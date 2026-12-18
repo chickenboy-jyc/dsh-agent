@@ -48,6 +48,16 @@ export function run(file, src) {
   while ((m = forOfRe.exec(masked)) !== null) {
     decls.push({ name: m[1], offset: m.index, line: lineOf(m.index), type: null, rhs: '(for-of)' });
   }
+  // `let msg;` 这种「声明了但没初始化」的也必须收进来。
+  // 上面那条 headRe 要求名字后面有 `=`，于是 `let msg;` 整个不进 decls ——
+  // 后果：本作用域里没有 msg 的声明，作用域链就往外找，拿到外层同名 const 的类型来判，
+  // 判出一个假阳性。实测（豆芽 dshClient.js:471）：`let msg; try { msg = JSON.parse(line) }`，
+  // 外层另一个函数里有 `const msg = String(...)` → 报「msg 声明为字符串，却被当作有 .method 的对象使用」16 条。
+  // 正确的语义：`let msg;` 就是「这个名字在本作用域不可判」→ type:null → 整个名字不判。
+  const bareRe = /\b(const|let|var)\s+([A-Za-z_$][\w$]*)\s*(?=[;,)\n])/g;
+  while ((m = bareRe.exec(masked)) !== null) {
+    decls.push({ name: m[2], offset: m.index, line: lineOf(m.index), type: null, rhs: '(无初始化)' });
+  }
   // 解构：const { a, b } = / const [x, y] =
   const destrRe = /\b(?:const|let|var)\s*[\[{]([^\]}\n]*)[\]}]/g;
   while ((m = destrRe.exec(masked)) !== null) {

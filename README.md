@@ -44,7 +44,7 @@ tally  green 12 / red 0 / gray 0
 | 4 | `silent_density` | 静默失败密度在阈值内（high 条数 ÷ 千行有效代码 ≤ 2.2） | **经验** | 0.98 |
 | 5 | `silent_promise` | 没有"异步失败被吞掉"（没 await 的 Promise 上的空 catch） | 绝对 | 0 条 |
 | 6 | `cache_ttl` | 没有会随请求增长的模块级缓存 | 绝对 | 0 条 |
-| 7 | `huge_function` | 没有超 1000 行的函数 | **经验** | 0 个 |
+| 7 | `huge_function` | 没有规模失控的函数（>1000 行，或 >60 个 `return`） | **经验** | 0 个 |
 | 8 | `has_test` | 有自动化测试，且说得清怎么跑 | 绝对 | 有 |
 | 9 | `lockfile` | 依赖可复现（有锁文件） | 绝对 | 绿（零依赖，无需锁文件） |
 | 10 | `no_secret_commit` | 敏感文件没被提交（`.env`、密钥、私钥） | 绝对 | 未发现 |
