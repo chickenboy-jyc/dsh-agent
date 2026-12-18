@@ -341,20 +341,58 @@ document.addEventListener('keydown', (e) => {
 // 选完目录先问后端「这是什么」（POST /api/profile，只读文件做静态线索判断），然后：
 //   · 展示：一句话这是什么（来源：package.json description / README / 按类型默认）
 //   · 类型可手改（认错了按你选的算；后端如实记 source=manual）
-//   · 三项测试各自适用 / 不适用 / 不确定 —— ②③ 不适用时点开先看「为什么」，
-//     不直接跑；要跑只能点「仍要演示（打沙箱）」—— 那时打的也是内置沙箱，
-//     响应里的 demo=true / 结论前缀【演示】会一路传到面板和摘要卡上。
+//   · 三项测试各自适用 / 不适用 / 不确定
+//   · ②③ 判「不适用」→ 下面那个按钮直接变灰、点不动（paintTestGates）。
+//     用户原话：「既然说 业务漏洞攻击和故障演练 不适用 那么下面就应该是灰色的 不能点击」。
+//     以前是点开面板再说一句「不适用 + 仍要演示」—— 人都被告知不适用了，还让他点一次才看到，等于没说。
+//     接口仍留 demo:true（打内置沙箱），但页面不给入口；要演示走接口 / 命令行。
 const KIND_WORD = { ok: '适用', na: '不适用', unsure: '不确定' };
 const CONF_WORD = { high: '高', medium: '中', low: '低' };
 let profile = null;        // 最近一次 /api/profile 的结果
 let profilePath = null;    // 它对应哪个目录（目录改了旧画像就作废）
 let profileSeq = 0;        // 响应可能乱序回来，只认最后一次请求
 let pickedKind = '';       // 用户手选的类型（空 = 用自动判定）
+// ②③ 卡片上那行小字的初始文案（不适用被换成「不适用 · 不会跑」，换目录后要还原成它）
+const GATE_IDLE = {
+  redteam: $('#stRedteam').textContent,
+  reliability: $('#stReliability').textContent,
+};
+
+// 第 0 步判「不适用」→ ②③ 的按钮变灰、点不动（.test:disabled 在 style.css 里本来就变灰）。
+//   · 旁边那行小字写「不适用 · 不会跑（理由见上面第 0 步）」，鼠标悬停 title 给完整理由；
+//   · 适用 / 不确定 / 画像读不了 / 没选目录 → 恢复可点。
+function paintTestGates(p) {
+  const gates = [
+    { btn: '#btnRedteam', meta: '#stRedteam', key: 'redteam', name: '② 业务漏洞攻击' },
+    { btn: '#btnReliability', meta: '#stReliability', key: 'reliability', name: '③ 故障演练' },
+  ];
+  for (const g of gates) {
+    const b = $(g.btn);
+    const m = $(g.meta);
+    const a = p && p.applicable ? p.applicable[g.key] : null;
+    const na = !!a && a.state === 'na';
+    if (na) {
+      b.dataset.gate = 'na';
+      b.disabled = true;
+      b.setAttribute('aria-disabled', 'true');
+      b.title = `${g.name} 对这个目录不适用：${a.why}`;
+      m.textContent = '不适用 · 不会跑（理由见上面第 0 步）';
+    } else {
+      if (b.dataset.gate === 'na') {
+        delete b.dataset.gate;
+        b.disabled = false;
+        m.textContent = GATE_IDLE[g.key];
+      }
+      b.removeAttribute('aria-disabled');
+      b.removeAttribute('title');
+    }
+  }
+}
 
 async function refreshProfile() {
   const target = $('#target').value.trim();
   const box = $('#profile');
-  if (!target) { profile = null; profilePath = null; box.hidden = true; return null; }
+  if (!target) { profile = null; profilePath = null; box.hidden = true; paintTestGates(null); return null; }
   const seq = ++profileSeq;
   let p;
   try {
@@ -371,6 +409,7 @@ async function refreshProfile() {
     $('#pfApp').innerHTML = '';
     $('#pfEvBox').hidden = true;
     $('#pfNote').textContent = '';
+    paintTestGates(null);   // 判不了就不锁按钮
     return null;
   }
   if (seq !== profileSeq) return profile;   // 过期响应直接丢掉
@@ -433,6 +472,7 @@ function renderProfile(p) {
     ev.appendChild(el('li', '', x.line ? `${x.file}:${x.line} — ${x.note || x.text || ''}` : `${x.file} — ${x.note || ''}`));
   }
   $('#pfNote').textContent = p.note || '';
+  paintTestGates(p);   // ②③ 不适用 → 下面那两个按钮变灰、点不动
 }
 
 // 选目录之后才刷新（别每敲一个字就打一次接口）
@@ -784,18 +824,12 @@ function armTestPanel(panelSel) {
     sum: panel.querySelector('.summary'),
     copy: panel.querySelector('.rep-copy'),
     link: panel.querySelector('.rep-link'),
-    act: panel.querySelector('.na-act'),
   };
   ui.meta.textContent = '跑着…（这一项只看自己这块面板，不影响另外两项的结果）';
   ui.tally.hidden = true;
   ui.tally.innerHTML = '';
   ui.concl.hidden = true;
   ui.concl.textContent = '';
-  if (ui.act) {
-    ui.act.hidden = true;
-    const ab = ui.act.querySelector('button');
-    if (ab) { ab.onclick = null; ab.textContent = ''; }
-  }
   ui.scope.hidden = true;
   ui.notes.innerHTML = '';
   ui.sum.textContent = '';
@@ -807,7 +841,7 @@ function armTestPanel(panelSel) {
   return ui;
 }
 
-function fillPanel(ui, { meta, pills, conclusion, tone, notes, summary, linkUrl, linkText, action }) {
+function fillPanel(ui, { meta, pills, conclusion, tone, notes, summary, linkUrl, linkText }) {
   ui.meta.textContent = meta;
   ui.tally.innerHTML = '';
   for (const [txt, cls] of pills) ui.tally.appendChild(el('span', `pill ${cls}`, txt));
@@ -815,13 +849,6 @@ function fillPanel(ui, { meta, pills, conclusion, tone, notes, summary, linkUrl,
   ui.concl.hidden = false;
   ui.concl.textContent = conclusion;
   ui.concl.dataset.tone = tone;
-  // 「不适用」时唯一能点的东西：仍要演示（打沙箱）。跑完/重开面板就清掉。
-  if (ui.act) {
-    const ab = ui.act.querySelector('button');
-    ui.act.hidden = !action;
-    if (action && ab) { ab.textContent = action.label; ab.onclick = action.onClick; }
-    else if (ab) { ab.onclick = null; ab.textContent = ''; }
-  }
   if (notes && notes.length) {
     ui.scope.hidden = false;
     ui.notes.innerHTML = '';
@@ -860,57 +887,34 @@ function failTestPanel(ui, btn, cardMeta, e) {
   toast(e.message || '出错了');
 }
 
-// 第 0 步判「不适用」：面板里写清为什么，不给直接跑 —— 只留一个「仍要演示（打沙箱）」。
-function showNotApplicable(ui, btn, cardMeta, which, prof, onDemo) {
-  const a = prof.applicable[which];
-  const name = which === 'redteam' ? '② 业务漏洞攻击' : '③ 故障演练';
-  btn.dataset.state = 'warn';
-  cardMeta.textContent = '不适用 · 没跑';
-  fillPanel(ui, {
-    meta: `第 0 步判定：这个目录是「${prof.kindLabel}」→ ${name} 不适用`,
-    pills: [['不适用', 'x']],
-    conclusion: `${name} 不适用于这个目录：${a.why}`,
-    tone: 'warn',
-    notes: null,
-    summary: '',
-    linkUrl: null,
-    action: { label: '仍要演示（打沙箱，不碰你的目录）', onClick: onDemo },
-  });
-}
-
-async function runRedteamTest(demo) {
+async function runRedteamTest() {
   const btn = $('#btnRedteam');
   if (btn.disabled) return;
   const prof = await ensureProfile();
   if (!prof) return;
   const cardMeta = $('#stRedteam');
-  const app = prof.applicable.redteam;
-  if (app.state === 'na' && demo !== true) {
-    const ui = armTestPanel('#rtPanel');
-    showNotApplicable(ui, btn, cardMeta, 'redteam', prof, () => runRedteamTest(true));
+  // 第 0 步判「不适用」：按钮本该已经灰了（paintTestGates）；画像刚到 / 手选类型刚改 → 现锁上，不跑
+  if (prof.applicable.redteam.state === 'na') {
+    paintTestGates(prof);
+    toast('② 业务漏洞攻击 对这个目录不适用 —— 理由见上面第 0 步（按钮已锁）');
     return;
   }
-  const isDemo = app.state === 'na' && demo === true;
   btn.disabled = true;
   btn.dataset.state = 'running';
   cardMeta.textContent = '正在打…（本机沙箱）';
   const ui = armTestPanel('#rtPanel');
-  ui.sum.textContent = isDemo
-    ? '跑着…（演示：打的是工具自带的内置沙箱 —— 虚拟用户 / 虚拟订单，不是你的目录）'
-    : '跑着…（8 个角色 × 17 条剧本：攻击 → 打补丁（参考实现）→ 复测 → 第六问，通常几秒）';
+  ui.sum.textContent = '跑着…（8 个角色 × 17 条剧本：攻击 → 打补丁（参考实现）→ 复测 → 第六问，通常几秒）';
 
   try {
-    const p = await postJson('/api/redteam', isDemo ? { demo: true } : {});
+    const p = await postJson('/api/redteam', {});
     const s = p.stats || {};
     const tone = p.verdict.code === 'stop' ? 'bad' : 'warn';
     btn.dataset.state = tone;
-    cardMeta.textContent = `${p.demo ? '演示 · ' : ''}打穿 ${s.gapScenes} 个场景 · 已收口 ${s.closedScenes} · ${p.verdict.label}`;
+    cardMeta.textContent = `打穿 ${s.gapScenes} 个场景 · 已收口 ${s.closedScenes} · ${p.verdict.label}`;
     fillPanel(ui, {
-      meta: (p.demo ? '【演示】打的是内置沙箱，不是你的目录 · ' : '')
-        + `${s.personas} 个角色 × ${s.moves} 条剧本（${s.attack} 个攻击场景 + ${s.compliance} 项合规留痕验证）`
+      meta: `${s.personas} 个角色 × ${s.moves} 条剧本（${s.attack} 个攻击场景 + ${s.compliance} 项合规留痕验证）`
         + ` · ${s.providers} 个模型（真模型在选招的 ${s.liveProviders} 个） · 本次 ${p.ranAt}`,
       pills: [
-        ...(p.demo ? [['演示 · 打的是内置沙箱', 'x']] : []),
         [`打穿的场景 ${s.gapScenes}`, 'x'],
         [`已收口 ${s.closedScenes}`, 'g'],
         [`未收口 ${s.openScenes}`, s.openScenes ? 'r' : 'x'],
@@ -927,43 +931,40 @@ async function runRedteamTest(demo) {
     failTestPanel(ui, btn, cardMeta, e);
   } finally {
     btn.disabled = false;
+    // 跑的这一会儿里画像可能换过（换了目录 / 手选了类型）→ 按最新画像重新决定锁不锁
+    if (profile && profile.applicable.redteam.state === 'na') paintTestGates(profile);
   }
 }
 
-async function runReliabilityTest(demo) {
+async function runReliabilityTest() {
   const btn = $('#btnReliability');
   if (btn.disabled) return;
   const prof = await ensureProfile();
   if (!prof) return;
   const cardMeta = $('#stReliability');
-  const app = prof.applicable.reliability;
-  if (app.state === 'na' && demo !== true) {
-    const ui = armTestPanel('#relPanel');
-    showNotApplicable(ui, btn, cardMeta, 'reliability', prof, () => runReliabilityTest(true));
+  // 同 ②：不适用 → 锁上，不跑（按钮本该已经灰了）
+  if (prof.applicable.reliability.state === 'na') {
+    paintTestGates(prof);
+    toast('③ 故障演练 对这个目录不适用 —— 理由见上面第 0 步（按钮已锁）');
     return;
   }
-  const isDemo = app.state === 'na' && demo === true;
   btn.disabled = true;
   btn.dataset.state = 'running';
   cardMeta.textContent = '正在跑…（会真杀子进程再重启，约 10 秒）';
   const ui = armTestPanel('#relPanel');
-  ui.sum.textContent = isDemo
-    ? '跑着…（演示：跑的是工具自带的内置沙箱 —— 虚拟订单 / 虚拟支付，不是你的目录）'
-    : '跑着…（7 个故障场景 × 没保护与参考实现 + 正常用户对照组，通常十秒内）';
+  ui.sum.textContent = '跑着…（7 个故障场景 × 没保护与参考实现 + 正常用户对照组，通常十秒内）';
 
   try {
-    const p = await postJson('/api/reliability', isDemo ? { demo: true } : {});
+    const p = await postJson('/api/reliability', {});
     const s = p.stats || {};
     const tone = p.verdict.code === 'stop' ? 'bad' : 'warn';
     btn.dataset.state = tone;
-    cardMeta.textContent = `${p.demo ? '演示 · ' : ''}没保护失控 ${s.baselineFailed}/${s.scenarios} · 参考实现通过 ${s.fixedPassed}/${s.scenarios}`;
+    cardMeta.textContent = `没保护失控 ${s.baselineFailed}/${s.scenarios} · 参考实现通过 ${s.fixedPassed}/${s.scenarios}`;
     const ctrl = s.control?.fixed ? `${s.control.fixed.allowed}/${s.control.fixed.total}` : '未跑';
     fillPanel(ui, {
-      meta: (p.demo ? '【演示】跑的是内置沙箱，不是你的目录 · ' : '')
-        + `${s.scenarios} 个故障场景（${s.fixable} 个单点 + ${s.overload} 个交叉地带）`
+      meta: `${s.scenarios} 个故障场景（${s.fixable} 个单点 + ${s.overload} 个交叉地带）`
         + ` · ${s.runs} 次运行 · ${s.policies} 个可靠性开关 · 本次 ${p.ranAt}`,
       pills: [
-        ...(p.demo ? [['演示 · 跑的是内置沙箱', 'x']] : []),
         [`没保护失控 ${s.baselineFailed}/${s.scenarios}`, 'r'],
         [`参考实现通过 ${s.fixedPassed}/${s.scenarios}`, 'g'],
         [`正常用户对照组 ${ctrl}`, 'x'],
@@ -979,6 +980,7 @@ async function runReliabilityTest(demo) {
     failTestPanel(ui, btn, cardMeta, e);
   } finally {
     btn.disabled = false;
+    if (profile && profile.applicable.reliability.state === 'na') paintTestGates(profile);
   }
 }
 

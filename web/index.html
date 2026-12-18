@@ -53,7 +53,7 @@
   <!-- 第 0 步 · 这是什么（2026-12-18 加）。
        用户原话：「就跟挂错号一样 你明明是肚子疼 却给你腿去做CT」。
        选完目录先判类型（静态页 / 后端 / 小程序 / 桌面…），再决定 ②③ 对它有没有意义。
-       判错可以手改；②③ 判「不适用」时点开先看到为什么，不给跑，但允许「仍要演示（打沙箱）」。 -->
+       判错可以手改；②③ 判「不适用」时下面那个按钮直接变灰、点不动（理由写在这张卡里）。 -->
   <section class="profile" id="profile" hidden>
     <div class="pf-head">
       <span class="pf-step">第 0 步</span>
@@ -112,7 +112,7 @@
   <p class="tests-note">
     三项<b>分开测</b>：点哪个测哪个，各出各的结果，<b>不合并成一句「能不能上」</b>。
     ② 和 ③ 在<b>本机沙箱</b>里跑（虚拟数据 / 虚拟支付 / 虚拟投诉渠道，只监听 127.0.0.1），<b>不看你选的目录</b>；只有 ① 扫你选的目录。
-    上面第 0 步会先判这个目录<b>是什么</b> —— ②③ 对它不适用时会先告诉你为什么，不硬跑。
+    上面第 0 步会先判这个目录<b>是什么</b> —— ②③ 对它不适用时，下面这两个按钮<b>直接变灰、点不动</b>（理由写在第 0 步里）。
   </p>
 
   <div class="under-compose">
@@ -270,7 +270,6 @@
       <div class="tally" id="rtTally" hidden></div>
     </div>
     <div class="conclusion" id="rtConclusion" hidden></div>
-    <div class="na-act" id="rtAct" hidden><button class="primary" type="button"></button></div>
     <div class="scope" id="rtScope" hidden>
       <p class="scope-h">这一项没测什么（没测 ≠ 没问题）</p>
       <ul id="rtNotes"></ul>
@@ -292,7 +291,6 @@
       <div class="tally" id="relTally" hidden></div>
     </div>
     <div class="conclusion" id="relConclusion" hidden></div>
-    <div class="na-act" id="relAct" hidden><button class="primary" type="button"></button></div>
     <div class="scope" id="relScope" hidden>
       <p class="scope-h">这一项没测什么（没测 ≠ 没问题）</p>
       <ul id="relNotes"></ul>

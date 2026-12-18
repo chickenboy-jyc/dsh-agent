@@ -3670,6 +3670,7 @@ function srcOfSafe(p) {
   const WEB_DIR = path.join(import.meta.dirname, '..', 'web');
   const html = fs.readFileSync(path.join(WEB_DIR, 'index.html'), 'utf8');
   const appSrc = fs.readFileSync(path.join(WEB_DIR, 'app.js'), 'utf8');
+  const css = fs.readFileSync(path.join(WEB_DIR, 'style.css'), 'utf8');
   const serverSrc = fs.readFileSync(path.join(import.meta.dirname, 'server.mjs'), 'utf8');
 
   ok('页面：选目录下面摆着三个独立测试入口（① 代码体检 / ② 业务漏洞攻击 / ③ 故障演练），不是只有一个「体检」按钮',
@@ -3692,10 +3693,11 @@ function srcOfSafe(p) {
     && /postJson\('\/api\/redteam'/.test(appSrc) && /postJson\('\/api\/reliability'/.test(appSrc)
     && /fetch\('\/api\/checkup'/.test(appSrc));
   const feSlice = appSrc.slice(appSrc.indexOf('async function runRedteamTest'), appSrc.indexOf('// ─────────────────────────── 目录选择'));
-  ok('前端：②③ 不带 target（不拿用户目录当靶子），也不动顶部状态点（那个点只表示 ① 的灯板，不是三项的综合分）；只有演示模式才带 demo:true',
+  ok('前端：②③ 不带 target（不拿用户目录当靶子），也不动顶部状态点（那个点只表示 ① 的灯板，不是三项的综合分）；页面不再发 demo:true（不适用时按钮直接锁了）',
     feSlice.length > 200 && !/target\s*:/.test(feSlice) && !/setDot\(/.test(feSlice)
-    && /postJson\('\/api\/redteam', isDemo \? \{ demo: true \} : \{\}\)/.test(feSlice)
-    && /postJson\('\/api\/reliability', isDemo \? \{ demo: true \} : \{\}\)/.test(feSlice));
+    && /postJson\('\/api\/redteam', \{\}\)/.test(feSlice)
+    && /postJson\('\/api\/reliability', \{\}\)/.test(feSlice)
+    && !/\{ demo: true \}/.test(feSlice));
   ok('服务端：两个新写接口都在 WRITE_ROUTES 里（别的网页不能替用户发起），且各有一把「同一项只跑一次」的锁',
     /const WRITE_ROUTES = new Set\(\[/.test(serverSrc) && /'\/api\/redteam'/.test(serverSrc) && /'\/api\/reliability'/.test(serverSrc)
     && /const RUNNING_TESTS = new Set\(\);/.test(serverSrc)
@@ -3808,6 +3810,16 @@ function srcOfSafe(p) {
       });
       const pCli = mkFix('cli', { 'package.json': JSON.stringify({ name: 'cli', bin: { c: './bin.js' } }), 'bin.js': '#!/usr/bin/env node\nconsole.log(1)' });
       const pEmpty = mkFix('empty', { 'readme.txt': 'nothing here' });
+      // 单文件 H5（2026-12-18 用户当场抓包：`H5点球大战` 只有 index.html 内联 <script> + 媒体文件，
+      // 第一版画像的 CODE_EXT 不含 .html → 报「0 个代码文件：① 会照跑，但灯板大概率是灰的」，
+      // 可 ① 明明扫得了 —— 引擎会把内联 <script> 抽出来按 JS 查）
+      const pH5 = mkFix('h5-inline', {
+        'index.html': '<!doctype html>\n<h1>点球</h1>\n<video src="a.mp4"></video>\n<script>\nconst a = 1;\ndocument.title = String(a);\n</script>\n',
+        'a.mp4': 'fake-mp4', 'BGM.mp3': 'fake-mp3', 'cover.png': 'fake-png',
+      });
+      const pExt = mkFix('html-external-only', {
+        'index.html': '<!doctype html>\n<h1>只有外链</h1>\n<script src="missing.js"></script>\n',
+      });
       // Electron 打包后的安装目录（2026-12-18 真实踩到：用户选了 douya-claw 安装目录，第一版判成「静态页 / 单页小应用」）
       // 造一个最小安装目录：app.exe + resources/app.asar（合法 pickle 头 + JSON 索引）+ LICENSE.electron.txt + chrome_100_percent.pak
       const asarJson = Buffer.from(JSON.stringify({
@@ -3845,6 +3857,8 @@ function srcOfSafe(p) {
       const pfNf = await pp({ target: path.join(profTmp, 'nope') });
       const pfFile = await pp({ target: path.join(pShop, 'package.json') });
       const pfInst = await pp({ target: pInst });
+      const pfH5 = await pp({ target: pH5 });
+      const pfExt = await pp({ target: pExt });
       ok('第 0 步 /api/profile：Electron 打包后的安装目录判成「桌面应用」而不是「静态页 / 单页小应用」—— ① 判不确定并说明「源码在 asar 里、① 读不到」，②③ 不适用',
         pfInst.s === 200 && pfInst.j.kind === 'desktop' && pfInst.j.source === 'auto'
         && pfInst.j.signals && pfInst.j.signals.installedElectron === true && pfInst.j.confidence === 'high'
@@ -3866,9 +3880,25 @@ function srcOfSafe(p) {
         && pfCli.s === 200 && pfCli.j.kind === 'cli' && pfCli.j.applicable.redteam.state === 'na' && pfCli.j.applicable.reliability.state === 'na'
         && pfEmpty.s === 200 && pfEmpty.j.kind === 'unknown' && pfEmpty.j.applicable.redteam.state === 'unsure'
         && Array.isArray(pfShop.j.kindOptions) && pfShop.j.kindOptions.length >= 8
+        && pfStatic.j.applicable.engineering.state === 'ok'
         && Array.isArray(pfShop.j.evidence) && pfShop.j.evidence.some((e) => e.file === 'server.js' && e.line > 0)
         && /静态页没有后端接口/.test(pfStatic.j.applicable.redteam.why),
         `static=${pfStatic.j.kind}/${pfStatic.j.applicable && pfStatic.j.applicable.redteam.state} shop=${pfShop.j.kind}/${pfShop.j.applicable && pfShop.j.applicable.redteam.state} cli=${pfCli.j.kind} empty=${pfEmpty.j.kind}`);
+      ok('第 0 步 /api/profile：单文件 H5（只有 index.html 内联 <script> + 媒体文件）① 判「适用」—— 引擎会把内联 <script> 抽出来查，不再是「0 个代码文件」',
+        pfH5.s === 200 && pfH5.j.kind === 'static-page'
+        && pfH5.j.applicable.engineering.state === 'ok'
+        && /内联 <script>/.test(pfH5.j.applicable.engineering.why) && /index\.html/.test(pfH5.j.applicable.engineering.why)
+        && pfH5.j.signals && pfH5.j.signals.engineCodeFiles === 1 && pfH5.j.signals.inlineScripts === 1
+        && pfH5.j.applicable.redteam.state === 'na' && pfH5.j.applicable.reliability.state === 'na'
+        && pfH5.j.evidence.some((e) => e.file === 'index.html' && e.line === 4 && /内联 <script>/.test(e.note))
+        && !/0 个代码文件/.test(pfH5.j.applicable.engineering.why),
+        `kind=${pfH5.j.kind} eng=${pfH5.j.applicable && pfH5.j.applicable.engineering && pfH5.j.applicable.engineering.why}`);
+      ok('第 0 步 /api/profile：HTML 里只有外链 <script src>（没有内联代码）→ ① 判「不确定」并写明只查内联 <script>',
+        pfExt.s === 200 && pfExt.j.kind === 'static-page'
+        && pfExt.j.applicable.engineering.state === 'unsure'
+        && /外链/.test(pfExt.j.applicable.engineering.why)
+        && pfExt.j.signals && pfExt.j.signals.engineCodeFiles === 0,
+        `eng=${pfExt.j.applicable && pfExt.j.applicable.engineering && pfExt.j.applicable.engineering.why}`);
       ok('第 0 步 /api/profile：类型可以手改（source=manual、autoKind 留底，适用性跟着手选的类型走）',
         pfManual.s === 200 && pfManual.j.source === 'manual' && pfManual.j.kind === 'static-page' && pfManual.j.autoKind === 'backend-api'
         && pfManual.j.applicable.redteam.state === 'na' && pfManual.j.applicable.reliability.state === 'na'
@@ -3882,16 +3912,22 @@ function srcOfSafe(p) {
         && /'\/api\/profile'/.test(serverSrc) && /req\.method === 'POST' && url\.pathname === '\/api\/profile'/.test(serverSrc)
         && /'lib\/profile\.mjs'/.test(serverSrc),
         `no=${pfNo.s} nf=${pfNf.s} file=${pfFile.s}`);
-      ok('第 0 步 页面：选完目录先出画像卡（#profile / #pfType 手选 / #pfApp 适用性三行），②③ 不适用时给「仍要演示（打沙箱）」',
+      ok('第 0 步 页面：选完目录先出画像卡（#profile / #pfType 手选 / #pfApp 适用性三行）；②③ 不适用时按钮直接变灰、点不动（不是点开再弹一句不适用）',
         /id="profile"/.test(html) && /id="pfType"/.test(html) && /id="pfApp"/.test(html)
-        && /id="rtAct"/.test(html) && /id="relAct"/.test(html)
+        && !/id="rtAct"/.test(html) && !/id="relAct"/.test(html)
+        && /直接变灰、点不动/.test(html)
         && /postJson\('\/api\/profile'/.test(appSrc) && /function renderProfile\(/.test(appSrc)
-        && /function showNotApplicable\(/.test(appSrc) && /仍要演示（打沙箱，不碰你的目录）/.test(appSrc)
+        && /function paintTestGates\(/.test(appSrc)
+        && /a\.state === 'na'/.test(appSrc) && /b\.disabled = true/.test(appSrc) && /b\.disabled = false/.test(appSrc)
+        && /paintTestGates\(p\)/.test(appSrc) && /aria-disabled/.test(appSrc)
+        && !/function showNotApplicable\(/.test(appSrc) && !/仍要演示（打沙箱，不碰你的目录）/.test(appSrc)
+        && /\.test:disabled\s*\{[^}]*grayscale/.test(css) && /\.test:not\(:disabled\):hover/.test(css)
         && /KIND_WORD = \{ ok: '适用', na: '不适用', unsure: '不确定' \}/.test(appSrc)
         && /参考实现通过/.test(appSrc) && /没保护失控/.test(appSrc) && !/修复后通过/.test(appSrc));
       try { fs.rmSync(profTmp, { recursive: true, force: true }); } catch { /* 删不掉不影响结论 */ }
 
-      // —— 演示模式：用户看了「② 不适用于这个目录」之后仍点「仍要演示（打沙箱）」 ——
+      // —— 演示模式：页面已不给入口（不适用 → 按钮锁死），但接口口子还在 ——
+      //    直接 POST {demo:true} 仍能打内置沙箱，结论必须以【演示】开头写明不是你的项目。
       const rtDemo = await fetch(`${base}/api/redteam`, { method: 'POST', headers: H, body: JSON.stringify({ demo: true }) });
       const rtDemoBody = await rtDemo.json().catch((e) => ({ parseError: e.message }));
       ok('第 0 步 · 演示：POST /api/redteam {demo:true} → demo=true、结论以【演示】开头，写明打的是内置沙箱不是你的目录',
