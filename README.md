@@ -387,8 +387,8 @@ node electron/audit-app.mjs dist/希孚之翼-win32-x64/resources/app   # 单独
 | 装到哪 | 你解压的目录 | `%LOCALAPPDATA%\Programs\希孚之翼`（当前用户，不要管理员） |
 | 快捷方式 | 无 | 桌面 + 开始菜单 |
 | 卸载 | 删目录 | 设置 → 应用 → 希孚之翼，或 `uninstall.exe /S` |
-| 体积 | 约 260MB 解压后 | 75MB（solid LZMA；包内只带 `希孚之翼.exe` 一份，便携版里那个 `electron.exe` 硬链接别名不进包） |
-| 静默安装 | — | `希孚之翼-Setup-v0.4.0.exe /S`（验证过：装完 21 个条目、`electron.exe` 不在、无 `logs/`；卸载后目录/快捷方式/注册表全清） |
+| 体积 | 约 260MB 解压后 | 76.6MB（solid LZMA；包内只带 `希孚之翼.exe` 一份，便携版里那个 `electron.exe` 硬链接别名不进包） |
+| 静默安装 | — | `希孚之翼-Setup-v0.4.1.exe /S`（验证过：装完 21 个条目、`electron.exe` 不在、无 `logs/`；卸载后目录/快捷方式/注册表全清） |
 
 > 2026-12-17 实测：安装包在本机正常目录（如桌面/下载/Temp）双击和 `/S` 都通过；
 > **放在本仓库 `dsh-agent\` 目录里面跑会秒退（exit 2）**——连 5 行的最小 NSIS 测试安装包也一样，
@@ -407,9 +407,9 @@ ELECTRON_RUN_AS_NODE=1 ./希孚之翼.exe resources/app/electron/selftest.mjs   
 | 在哪跑 | 条数 | 为什么不一样 |
 |---|---|---|
 | 仓库里 `node bin/selftest.mjs` | **508** | 本机装了 oxlint；2026-12-17 加了红队 43 条 + key 填写处 16 条 + 大盘口径/总览/第六问/证据 23 条 + 可靠性测试（被动故障 · 独立测试）30 条 + 页面三项测试入口 15 条 + 背景层不挡功能 6 条 + 错误能复制走/首屏撑满 7 条 + 临时服务不踩令牌 1 条 + key 不留绝对路径/回显抹除/打包审计 5 条 |
-| 线上 v0.4.0 包里 `resources/app/bin/selftest.mjs` | **505** | 包里没有 oxlint（少 3 条"外部检查器"断言） |
+| 线上 v0.4.1 包里 `resources/app/bin/selftest.mjs` | **505** | 包里没有 oxlint（少 3 条"外部检查器"断言） |
 
-> 2026-12-17 重打包后实测：包内 `resources/app/bin/selftest.mjs` 跑出 505 全通过，`electron/selftest.mjs` 打包自检也全过。
+> 2026-12-18 重打包后实测：包内 `resources/app/bin/selftest.mjs` 跑出 505 全通过，`electron/selftest.mjs` 打包自检也全过，打包目录审计 69 个文件通过（无 key / 日志 / 本机路径）。
 > 打包自检那次灯板是 通过 10 / 不通过 1 / 没查成 1 —— 红是故意埋的 `type_crash`，灰是解压目录缺必要信息判不了。
 
 少的那 3 条属"外部检查器"一组：装得起来就验它的输出结构，装不起来就验它**说的是"没跑成"而不是"0 条"**——

@@ -1,6 +1,6 @@
 {
   "name": "xifu-zhiyi",
-  "version": "0.4.0",
+  "version": "0.4.1",
   "description": "上线前工程化体检 agent：主干五阶段固定编排 + 两层工具防护 + 四层覆盖对账单。给代码回答\"能不能上\"。",
   "type": "module",
   "repository": {
