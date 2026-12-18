@@ -9,15 +9,13 @@ import { analyze, CAUSE } from '../lib/replay.mjs';
 import fs from 'node:fs';
 import path from 'node:path';
 import os from 'node:os';
-import { execFileSync } from 'node:child_process';
+import { execFileSync, spawnSync } from 'node:child_process';
 import { pathToFileURL } from 'node:url';
 
-// 引擎路径：环境变量优先，否则用仓库自带的 engine/。
-// 必须和 tools/index.mjs 用同一套规则，否则会出现"工具用 A 引擎、自测用 B 引擎"，
-// 两套结论不一致时不知道该信谁。
-const ENGINE_ROOT = process.env.SHIPCHECK_ROOT
-  ? path.resolve(process.env.SHIPCHECK_ROOT)
-  : path.join(import.meta.dirname, '..', 'engine');
+// 引擎就在仓库里（engine/）。2026-12-18 起原 shipcheck 仓库已并入本仓库，
+// 不再有"源 vs 副本"两份，也就不再有 SHIPCHECK_ROOT 这个绕道口子 ——
+// 能换引擎路径，就等于能拿另一份引擎跑自测，而"同输入同输出"是这份工具的命门。
+const ENGINE_ROOT = path.join(import.meta.dirname, '..', 'engine');
 
 let fail = 0;
 let pass = 0;
@@ -2271,218 +2269,285 @@ function srcOfSafe(p) {
   fs.rmSync(moved, { recursive: true, force: true });
 }
 
-// ---------- engine 副本新鲜度：两个方向都要查 ----------
+
+// ---------- shipcheck CLI / MCP / 外部检查器隔离（2026-12-18 并进来的那一组）----------
 //
-// 这段锁的是一次真实的"自检撒谎"（2026-12-11）：清单里只记了**源**的哈希，
-// 副本被本地改过 5 个文件（含 lib/external.mjs 整篇重写），
-// 启动照样打印"副本与源一致"，`vendor-engine.mjs --check` 也退出 0。
+// 原 shipcheck 仓库（chickenboy-jyc/ruanjianjiance）是 engine/ 的源，2026-12-18 整个并进来：
+// 按条列 findings 的 CLI、MCP 服务、外部检查器渲染、两个对照样本，以及下面这 39 条断言：
+// 35 条原样搬过来，4 条是并进来时补的 MCP 握手断言（原仓库的 MCP 服务**一条断言都没有**，
+//  只有 README 一句"握手已验证"——那正是这台工具反对的"看起来能跑"）。
+// 原仓库 41 条里 6 条没搬：4 条无界缓存用例本仓库早就有等价断言、1 条"请求上下文 high"
+// 同上、1 条"没做试写"测的是原仓库那份 stderrHint 的分支，本仓库实现里没有这一档。
+// 源仓库改「已并入」并归档 —— 从此没有"源 vs 副本"两份，只有这一个 engine/。
 //
-// 而它给出的补救命令是 `node bin/vendor-engine.mjs` —— 那个命令会用落后的源
-// 把这 5 个文件覆盖回去，把当天修的正则误判、静默 promise 可见性判据全冲掉。
-// **自检说"一致"，补救命令毁掉当前正确版本。** 这正是它在别人代码里抓的那种病。
+// 分组沿用原仓库的写法，因为每条断言钉的都是一次真实的错：
+//   ① 对照样本（该报的全报、写对的 0 处）   ② 基线往返
+//   ③ 基线挡板（起子进程测退出码与原文）     ④ 正则标志集
+//   ⑤ shim 绕路 / stderr 归因              ⑥ --external 的隔离（9 条 + 文案 4 条）
+//
+// 原来这里还有一整块「engine 副本新鲜度」（两个方向、nosource、rebase、--accept 被拦…）。
+// 同步机制没了，那块一起删了 —— 那些断言测的是同步脚本，不是产品行为。
 {
-  const fresh = await import(pathToFileURL(path.join(import.meta.dirname, '..', 'lib', 'engine-fresh.mjs')).href);
-  const crypto = await import('node:crypto');
-  const sha16 = (p) => crypto.createHash('sha256').update(fs.readFileSync(p)).digest('hex').slice(0, 16);
+  const scEng = await import(pathToFileURL(path.join(ENGINE_ROOT, 'lib', 'engine.mjs')).href);
+  const scScan = scEng.scan;
+  const scBaseline = scEng.buildBaseline;
+  const { literalType: scLiteralType } = await import(pathToFileURL(path.join(ENGINE_ROOT, 'lib', 'scan.mjs')).href);
+  const scExtMod = await import(pathToFileURL(path.join(ENGINE_ROOT, 'lib', 'external.mjs')).href);
+  const scShimTarget = scExtMod.shimTarget;
+  const scStderrHint = scExtMod.stderrHint;
+  const ROOT = path.join(import.meta.dirname, '..');
+  const BUG = path.join(ROOT, 'fixtures', 'bug-sample.mjs');
+  const CLEAN = path.join(ROOT, 'fixtures', 'clean-sample.mjs');
 
-  const base = fs.mkdtempSync(path.join(os.tmpdir(), 'wb-fresh-'));
-  const srcDir = path.join(base, 'src');
-  const rootDir = path.join(base, 'proj');
-  for (const d of [path.join(srcDir, 'lib'), path.join(rootDir, 'engine', 'lib')]) fs.mkdirSync(d, { recursive: true });
-  const rel = path.join('lib', 'engine.mjs');
-  fs.writeFileSync(path.join(srcDir, rel), 'export const v = 1;\n');
-  fs.writeFileSync(path.join(rootDir, 'engine', rel), 'export const v = 1;\n');
-  const h = sha16(path.join(srcDir, rel));
-  const writeManifest = (extra = {}) => fs.writeFileSync(
-    path.join(rootDir, 'engine', 'VENDOR.json'),
-    JSON.stringify({ source: srcDir, vendoredAt: new Date().toISOString(), fileCount: 1, files: { [rel]: h }, copies: { [rel]: h }, ...extra }, null, 2),
-  );
-
-  writeManifest();
-  ok('副本新鲜度：刚同步完 → ok', fresh.engineFreshness(rootDir).state === 'ok');
-
-  // ① 副本被本地改过、源没变 —— 以前这个方向根本没查，报"一致"
+  // ── ① 两个对照样本：该报的必须全报、写对的必须 0 处 ──────────────────
   //
-  // 这里期望 stale 而不是一个单独的 diverged：只有一个文件时，
-  // "副本被改了"和"两边不一致"是同一件事，而后者才是决定要不要动作的依据。
-  // （早先版本判 diverged，是拿清单里的历史哈希当基准；改成比实时内容之后，
-  //   这个状态自然归并进 stale，diverged 只留给"副本缺文件"这种硬问题。）
-  // 真正拦住"直接同步会冲掉改动"的是同步脚本的 exit 3，那条断言还在下面。
-  fs.writeFileSync(path.join(rootDir, 'engine', rel), 'export const v = 1;\n// 本地补的一行\n');
-  const div = fresh.engineFreshness(rootDir);
-  ok('副本新鲜度：副本被本地改过、源没变 → stale 且指出是哪个文件',
-    div.state === 'stale' && Array.isArray(div.mismatched) && div.mismatched.includes(rel),
-    `${div.state} — ${JSON.stringify(div.mismatched || div.localEdits)}`);
+  // 一个"什么都报"的扫描器和没有扫描器一样。这两份样本就是这台工具的回归集：
+  // 改了规则先跑它。断言盯**档位**不盯"有没有命中" —— 只数条数的话，
+  // 规则从 high 降成 medium 时自测照样全绿（2026-12-11 真发生过）。
+  const bug = await scScan([BUG]);
+  const scTm = bug.findings.filter(f => f.rule === 'type-misuse');
+  ok('对照样本：已知 bug 被抓到', scTm.length >= 1, `type-misuse ${scTm.length} 处`);
+  ok('对照样本：已知 bug 定级为阻断', scTm.every(f => f.severity === 'critical'));
+  ok('对照样本：报的是 `_isSale7` 那条', scTm.some(f => /_isSale7/.test(f.message + f.evidence)));
 
-  // ② 源往前走了 —— 这个方向原来就有，别被新的判断挤掉
-  fs.writeFileSync(path.join(rootDir, 'engine', rel), 'export const v = 1;\n');
-  fs.writeFileSync(path.join(srcDir, rel), 'export const v = 2;\n');
-  const st = fresh.engineFreshness(rootDir);
-  ok('副本新鲜度：源变新了 → stale（这个方向不能被新判断挤掉）', st.state === 'stale', st.state);
+  const scSc = bug.findings.filter(f => f.rule === 'silent-catch');
+  ok('对照样本：空 catch 被抓到', scSc.some(f => /空 catch/.test(f.message)));
+  // 措辞会随判据升级而变，所以断言盯**后果分类**（失败被兜成一个看起来正常的值）。
+  ok('对照样本：catch 里 return 被抓到', scSc.some(f => /兜成/.test(f.message) && f.severity === 'high'),
+    scSc.map(f => `${f.line}/${f.severity}/${f.message.slice(0, 12)}`).join(' | '));
+  const scUc = bug.findings.filter(f => f.rule === 'unbounded-cache');
+  ok('对照样本：无界缓存被抓到', scUc.length >= 1, scUc.map(f => `${f.line}/${f.severity}`).join(' | '));
+  ok('对照样本：模块级纯缓存是 medium（写入点不在请求处理里，不该判死）',
+    scUc.every(f => f.severity === 'medium'), scUc.map(f => `${f.line}/${f.severity}`).join(' | '));
+  ok('对照样本：巨型函数被抓到', bug.findings.some(f => f.rule === 'runaway-function'));
 
-  // ②.5 源不在本机 —— 公开仓库 clone 下来的默认情况。
-  //      这一条是拿"干净副本"实测出来的：/tmp 下没有 ../shipcheck，
-  //      源一个字节都没读到，函数照样返回 ok 并打印"副本与源一致：11 个文件"。
-  //      一次比对都没发生却声称比对过 —— 它能长出来，就是因为 else 分支天然兜住了所有没判到的情况。
+  const clean = await scScan([CLEAN]);
+  ok('对照样本：写对的代码 0 处', clean.summary.total === 0, `实际 ${clean.summary.total} 处`);
+
+  // ── ② 基线往返 ────────────────────────────────────────────────────
+  const scBl = scBaseline(bug.all);
+  const scAgain = await scScan([BUG], { baseline: scBl });
+  ok('基线往返：基线把所有旧问题吃掉', scAgain.findings.length === 0, `剩余 ${scAgain.findings.length} 处`);
+  const scTwo = await scScan([BUG, CLEAN], { baseline: scBl });
+  ok('基线往返：基线不影响另一个干净文件',
+    scTwo.findings.filter(f => /clean-sample/.test(f.file)).length === 0);
+
+  // ── ③ 基线挡板：必须起子进程 ──────────────────────────────────────
+  //
+  // 要验的正是"退出码是多少、人看到哪句话"，这两样只有 CLI 层有。在引擎层测，
+  // 测出来的是"会不会抛"，测不出"抛出来被人读成扫描崩溃了" —— 而那才是真正
+  // 让人查错方向的地方（实测：v1 基线被拒时退出码 2，和"扫描起不来"同码）。
+  const scTmp = fs.mkdtempSync(path.join(os.tmpdir(), 'wb-sc-bl-'));
+  const scRun = (...args) => spawnSync(process.execPath,
+    [path.join(ROOT, 'bin', 'shipcheck.mjs'), ...args], { encoding: 'utf8' });
+
+  const scV1 = path.join(scTmp, 'v1.json');
+  fs.writeFileSync(scV1, JSON.stringify({ version: 1, entries: {} }));
+  const scR1 = scRun(BUG, '--baseline', scV1);
+  ok('基线挡板：旧版基线被拒，退出码 64（不是 2 —— 2 是环境起不来）',
+    scR1.status === 64, `exit=${scR1.status} / ${(scR1.stderr || '').split('\n').find(Boolean) || ''}`);
+  ok('基线挡板：重建指令指向 shipcheck CLI 本身，且不含 checkup.mjs',
+    /重建：node bin\/shipcheck\.mjs/.test(scR1.stderr || '') && !/checkup\.mjs/.test(scR1.stderr || ''),
+    (scR1.stderr || '').split('\n').filter(l => /重建/.test(l))[0] || '没有重建指令');
+
+  const scR2 = scRun(BUG, '--baseline', path.join(scTmp, '不存在.json'));
+  ok('基线挡板：基线读不出来要报错退出，不许当成"没有基线"继续跑全量',
+    scR2.status === 64 && /基线读不出来/.test(scR2.stderr || ''),
+    `exit=${scR2.status} / ${(scR2.stderr || '').split('\n').find(Boolean) || ''}`);
+  fs.rmSync(scTmp, { recursive: true, force: true });
+
+  // ── ④ 正则标志集 ──────────────────────────────────────────────────
+  //
+  // 漏掉 d（ES2018）或 v（ES2024）的后果只是"判不了"（退回 null），从不误判 ——
+  // 但两处判据（literalType 和 regTest）用的是同一份 RE_FLAGS，谁把它改窄这里就该红。
+  const flagCases = [
+    ['/abc/', 'RegExp'], ['/abc/g', 'RegExp'], ['/abc/gi', 'RegExp'],
+    ['/abc/d', 'RegExp'], ['/abc/v', 'RegExp'], ['/abc/dgimsuyv', 'RegExp'],
+    ['/a/d.test(s)', 'boolean'], ['/a/v.test(s)', 'boolean'],
+    // 反方向：除法链不能被结尾的字母骗成正则
+    ['a / b', null], ['a / b / d', null],
+  ];
+  const badFlags = flagCases.filter(([src, want]) => scLiteralType(src) !== want)
+    .map(([src, want]) => `${src}→${scLiteralType(src)}(期望${want})`);
+  ok('正则标志集：d/v 认得出，除法链不误判', badFlags.length === 0, badFlags.join(' | '));
+
+  // ── ⑤ shim 绕路 / stderr 归因 ─────────────────────────────────────
+  //
+  // shimTarget 解析的是**别人写的** .cmd，形状会变；stderrHint 的几种归因在真实
+  // 机器上没法同时复现。它们失败起来都安静（返回 null → 放弃第二条路 → 灯继续灰），
+  // 所以必须能单独喂真实输入。
+  const npxCmd = path.join(path.dirname(process.execPath), 'npx.cmd');
+  if (fs.existsSync(npxCmd)) {
+    const t = scShimTarget(npxCmd);
+    ok('shim 绕路：能从真实 npx.cmd 里解析出可执行的入口',
+      !!t && fs.existsSync(t.file) && t.args.length > 0 && fs.existsSync(t.args[0]),
+      t ? `${path.basename(t.file)} + ${t.args.map(a => path.basename(a)).join(',')}` : '返回 null');
+    ok('shim 绕路：换过路必须说得出换到哪去了（不许悄悄换）',
+      !!t && /改走/.test(t.route || ''), t ? t.route : 'null');
+  } else {
+    console.log('SKIP  shim 绕路：这台机器没有 npx.cmd');
+  }
+  ok('shim 绕路：路径不存在时返回 null，不抛',
+    scShimTarget(path.join(os.tmpdir(), 'definitely-no-such-shim.cmd')) === null);
+
+  // 注意：这里的探针是**注入**的（第二参数）。生产路径里探针永远是真的写一次目录，
+  // 所以"没做试写"那一档在本仓库不存在 —— 原 shipcheck 有一条测它的断言，
+  // 并进来时按本仓库的实现删掉了（它测的是另一份代码的分支）。
+  const EPERM_S = 'npm error code EPERM\nnpm error syscall mkdir\nnpm error path C:\\Windows\\System32\\nope\n';
+  ok('stderr 归因：目标和对照片都写不了 → 指向"这个进程本身写不了"',
+    /这个进程本身写不了文件/.test(scStderrHint(EPERM_S, () => ({ ok: false, code: 'EPERM', control: { ok: false, code: 'EPERM' } }))));
+  ok('stderr 归因：只有目标目录写不了 → 指向"换个 cache 位置"',
+    /那个目录不可写/.test(scStderrHint(EPERM_S, () => ({ ok: false, code: 'EACCES', control: { ok: true } }))));
+  const hvProbe = scStderrHint(EPERM_S, () => ({ ok: true }));
+  ok('stderr 归因：探针说能写，才可以说"试写成功、权限没问题"',
+    /试写是成功的/.test(hvProbe) && /权限本身没问题/.test(hvProbe));
+  ok('stderr 归因：认不出来的 stderr 一个字都不说（不许硬猜）',
+    scStderrHint('some random error') === '' && scStderrHint('') === '');
+
+  // ── ⑥ --external 的隔离 ───────────────────────────────────────────
+  //
+  // 这一组锁的不是"检查器跑得对不对"，是"它有没有越界"。越界的后果比不接更坏：
+  // 一份"加不加 --external 结论会变"的体检报告，没法进 CI，也没法当证据。
+  // 四条一起才成立：
+  //   ① 退出码不受影响      ② summary 不受影响
+  //   ③ findings 里不能出现外部规则  ④ 没装时必须说"没查成"，不许说"0 条"
+  const extOn = scRun(BUG, '--external');
+  const extOff = scRun(BUG);
+  ok('外部隔离：加不加 --external，退出码必须相同（能进 CI 的前提）',
+    extOn.status === extOff.status, `带=${extOn.status} / 不带=${extOff.status}`);
+
+  // 上一条有个盲区：bug-sample 内部本来就 exit 1，外部再加多少条都看不出来。
+  // 要验"外部污染退出码"，得用**内部 0 阻断 + 外部有诊断**的样本。
+  // 用临时目录写，不塞进 fixtures：那里是"已知 bug 的样本集"，语义不同。
+  const extTmp = fs.mkdtempSync(path.join(os.tmpdir(), 'wb-sc-ext-'));
+  const warnFile = path.join(extTmp, 'warn-only.mjs');
+  // 一个没人用的局部变量：6 条规则全都不管它，外部检查器会报一条（no-unused-vars）。
+  fs.writeFileSync(warnFile, 'const neverUsed = 1;\nexport const ok = () => 42;\n');
+  const warnOff = scRun(warnFile);
+  const warnOn = scRun(warnFile, '--external');
+  ok('外部隔离：内部 0 阻断时，外部有诊断也不许把退出码抬起来',
+    warnOff.status === 0 && warnOn.status === 0, `不带=${warnOff.status} / 带=${warnOn.status}`);
+  // 这一条依赖"这台机器真的装了 oxlint"（包里没有 → 那条分支测不到，跳过而不是判红）。
+  if (/→ \d+ 条 error/.test(warnOn.stdout || '')) {
+    ok('外部隔离：那种样本上外部确实报了东西（否则上一条测的是空气）',
+      !/→ 0 条 error，0 条 warning/.test(warnOn.stdout),
+      (warnOn.stdout || '').split('\n').filter(l => /→ /.test(l))[0] || '(没有统计行)');
+  } else {
+    console.log('SKIP  外部隔离：那种样本上外部确实报了东西（这台机器上 oxlint 没跑起来）');
+  }
+  fs.rmSync(extTmp, { recursive: true, force: true });
+
+  // 行为测试只能覆盖"这次跑出来的那个 severity"。要挡住"有人把 ext 写进退出码"
+  // 这件事本身，还得直接看那一行。
+  const scCliSrc = fs.readFileSync(path.join(ROOT, 'bin', 'shipcheck.mjs'), 'utf8');
+  const exitLines = scCliSrc.split('\n')
+    .filter(l => !l.trim().startsWith('//') && /process\.exit\(/.test(l));
+  ok('外部隔离：退出码表达式里不许出现 ext（行为测试覆盖不到所有 severity）',
+    exitLines.length > 0 && exitLines.every(l => !/\bext\b/.test(l)),
+    exitLines.map(l => l.trim()).join(' | ').slice(0, 180));
+
+  const extJsonOn = scRun(BUG, '--json', '--external');
+  const extJsonOff = scRun(BUG, '--json');
+  let jOn = null, jOff = null, jErr = '';
+  try { jOn = JSON.parse(extJsonOn.stdout); } catch (e) { jErr = '带 --external：' + e.message; }
+  try { jOff = JSON.parse(extJsonOff.stdout); } catch (e) { jErr = '不带：' + e.message; }
+  // 两个 catch 都把原因存下来打进断言详情 —— 第一版写的是空 catch，
+  // 被本仓库自己的 silent-catch 规则当场抓出来（工具没冤枉我）。
+  ok('外部隔离：--json 下 summary 与不带 --external 时逐字段相同',
+    !!jOn && !!jOff && JSON.stringify(jOn.summary) === JSON.stringify(jOff.summary),
+    jErr || (jOn && jOff ? `带=${JSON.stringify(jOn.summary)} / 不带=${JSON.stringify(jOff.summary)}` : 'JSON 解析失败'));
+  ok('外部隔离：findings 里不许出现外部检查器的规则（出现即进结论）',
+    !!jOn && !JSON.stringify(jOn.findings || []).includes('oxlint'),
+    jErr || (jOn ? `findings 条数=${(jOn.findings || []).length}` : 'JSON 解析失败'));
+  ok('外部隔离：external 走独立字段，且能看出跑了多少条',
+    !!jOn && jOn.external && typeof jOn.external.ok === 'boolean',
+    jErr || (jOn && jOn.external ? `ok=${jOn.external.ok}` : '没有 external 字段'));
+
+  // 把 PATH 清空来模拟"这台机器没装检查器、也没有 npx"。
+  // 这是唯一能稳定复现的分支 —— 本机装了 oxlint，"正常跑通"那条反而只能靠环境。
+  const noPath = spawnSync(process.execPath,
+    [path.join(ROOT, 'bin', 'shipcheck.mjs'), BUG, '--external'],
+    { encoding: 'utf8', env: { ...process.env, PATH: '' } });
+  ok('外部隔离：检查器没装时必须说"没查成"，绝不许说"0 条 / 没问题"（这两句处置相反）',
+    /没查成/.test(noPath.stdout || '') && !/→ 0 条 error/.test(noPath.stdout || '') && /根本没做/.test(noPath.stdout || ''),
+    (noPath.stdout || '').split('\n').filter(l => /没查成|0 条|根本没做/.test(l))[0] || '(没有相关输出)');
+  ok('外部隔离：检查器没装时退出码依然只由确定性规则决定',
+    noPath.status === extOff.status, `没装=${noPath.status} / 不带=${extOff.status}`);
+
+  // 文案另用纯函数直接测，一行环境都不依赖 —— "把 PATH 清空"测的是环境能不能藏住
+  // 检查器，不是文案对不对；换台机器（node 目录旁边就有 npx.cmd）它可能照样跑通。
   {
-    const orphan = path.join(base, 'orphan');
-    fs.mkdirSync(path.join(orphan, 'engine', path.dirname(rel)), { recursive: true });
-    fs.writeFileSync(path.join(orphan, 'engine', rel), 'export const v = 1;\n');
-    fs.writeFileSync(path.join(orphan, 'engine', 'VENDOR.json'), JSON.stringify({
-      source: '../不存在的源仓库', vendoredAt: new Date().toISOString(),
-      fileCount: 1, files: { [rel]: h }, copies: { [rel]: h },
-    }, null, 2));
-    const ns = fresh.engineFreshness(orphan);
-    ok('副本新鲜度：源不在本机 → nosource（不许说"与源一致"）',
-      ns.state === 'nosource' && /没做过/.test(ns.detail || ''), JSON.stringify(ns));
+    const scRep = await import(pathToFileURL(path.join(ENGINE_ROOT, 'lib', 'external-report.mjs')).href);
 
-    // 副本自己在基准之后被改过，这时更要报出来 —— 但没有源，不能说"与源一致"。
-    fs.writeFileSync(path.join(orphan, 'engine', rel), 'export const v = 1;\n// 本地改的\n');
-    const ns2 = fresh.engineFreshness(orphan);
-    ok('副本新鲜度：源不在本机但副本被改过 → 仍报 nosource，并点名被改的文件',
-      ns2.state === 'nosource' && (ns2.localEdits || []).includes(rel), JSON.stringify(ns2));
-    fs.rmSync(orphan, { recursive: true, force: true });
+    const notChecked = scRep.renderExternalText({ ok: false, reason: '这台机器上既没有装它，也没有 npx' });
+    ok('外部文案：没查成时必须同时给出"没查成"和"这不是没问题"，且不许出现"0 条 error"',
+      /没查成/.test(notChecked) && /这不是「没问题」/.test(notChecked) && !/→ 0 条 error/.test(notChecked),
+      notChecked.split('\n').filter(l => /没查成|这不是/.test(l))[0] || '(无)');
+
+    const ranClean = scRep.renderExternalText({ ok: true, scannedFiles: 12, rulesLoaded: 96, diagnostics: [] });
+    ok('外部文案：真跑通且 0 条时，才可以说 0 条 —— 并且要标明是检查器的结论、不是本工具的判定',
+      /→ 0 条 error，0 条 warning/.test(ranClean) && /不是本工具的判定/.test(ranClean),
+      ranClean.split('\n').filter(l => /0 条 error|不是本工具/.test(l))[0] || '(无)');
+
+    const ranErr = scRep.renderExternalText({
+      ok: true, scannedFiles: 3, rulesLoaded: 96,
+      diagnostics: [{ severity: 'high', file: '/x/a.mjs', line: 7, rule: 'oxlint/no-dupe-keys', message: '重复键' }],
+    });
+    ok('外部文案：有 error 时明确标出条数，并再次声明不计入结论',
+      /→ 1 条 error/.test(ranErr) && /不计入结论/.test(ranErr) && /a\.mjs:7/.test(ranErr),
+      ranErr.split('\n').filter(l => /error/.test(l))[0] || '(无)');
+
+    ok('外部文案：--quiet 下没查成也必须说出来，不许静默省略',
+      /没查成/.test(scRep.renderExternalQuiet({ ok: false, reason: 'x' }))
+      && /不计入结论/.test(scRep.renderExternalQuiet({ ok: true, diagnostics: [1, 2] })));
   }
 
-  // ③ 老清单没有 copies 字段时不能崩，也不能冤枉成 diverged
-  fs.writeFileSync(path.join(srcDir, rel), 'export const v = 1;\n');
-  fs.writeFileSync(path.join(rootDir, 'engine', 'VENDOR.json'),
-    JSON.stringify({ source: srcDir, vendoredAt: new Date().toISOString(), fileCount: 1, files: { [rel]: h } }, null, 2));
-  ok('副本新鲜度：老清单（没有 copies）按"副本没被改"处理，不误报',
-    fresh.engineFreshness(rootDir).state === 'ok', fresh.engineFreshness(rootDir).state);
-
-  // ④ 副本缺文件
-  fs.rmSync(path.join(rootDir, 'engine', rel), { force: true });
-  const miss = fresh.engineFreshness(rootDir);
-  ok('副本新鲜度：副本缺文件 → diverged 且说得出缺哪个',
-    miss.state === 'diverged' && miss.missing.includes(rel), JSON.stringify(miss.missing));
-
-  // ⑤ 反向回填之后的状态：源和副本内容一致，但清单里的基准是旧的。
-  //    这是 2026-12-11 真实发生的：4 个文件从副本回填到源，两边一模一样，
-  //    而第二版判据拿清单里的历史值比 → 报"副本落后于源，请同步"。
-  //    照着做会把有意分叉的文件覆盖掉。所以必须区分"内容不一致"和"基准过期"：
-  //    前者要动文件，后者只刷清单。
-  fs.mkdirSync(path.join(rootDir, 'engine'), { recursive: true });
-  fs.writeFileSync(path.join(rootDir, 'engine', rel), 'export const v = 2;\n');   // 副本已是新版
-  fs.writeFileSync(path.join(srcDir, rel), 'export const v = 2;\n');              // 源也追上了
-  // 关键：copies 记的是**副本当前**哈希（回填时副本一个字节都没动，动的是源），
-  // files 还记着回填前源的旧哈希。写反了就成了"副本被本地改过"，那是另一回事。
-  fs.writeFileSync(path.join(rootDir, 'engine', 'VENDOR.json'),
-    JSON.stringify({ source: srcDir, vendoredAt: new Date().toISOString(), fileCount: 1,
-      files: { [rel]: h }, copies: { [rel]: sha16(path.join(rootDir, 'engine', rel)) } }, null, 2));
-  const rb = fresh.engineFreshness(rootDir);
-  ok('副本新鲜度：回填后两边一致但基准过期 → rebase（不许再说"请同步"）',
-    rb.state === 'rebase', `${rb.state} — ${rb.detail}`);
-
-  // ⑥ 声明的分叉：允许源和副本不同，且不许因此报 stale。
-  //    这一条是"分歧要不要被当成错"的关键 —— external.mjs 那种
-  //    agent 特有诊断，源里本来就不该有。
-  fs.writeFileSync(path.join(srcDir, rel), 'export const v = 3;\n');
-  const forkedMan = {
-    source: srcDir, vendoredAt: new Date().toISOString(), fileCount: 1,
-    files: { [rel]: sha16(path.join(srcDir, rel)) },
-    copies: { [rel]: sha16(path.join(rootDir, 'engine', rel)) },
-    forked: [rel],
-  };
-  fs.writeFileSync(path.join(rootDir, 'engine', 'VENDOR.json'), JSON.stringify(forkedMan, null, 2));
-  const fkRes = fresh.engineFreshness(rootDir);
-  ok('副本新鲜度：声明分叉的文件允许源与副本不同，不报 stale',
-    fkRes.state === 'ok', `${fkRes.state} — ${fkRes.detail}`);
-
-  // ⑦ 但没有声明的分叉必须报出来。两边的差别是"有没有那个字段"，
-  //    不是"文件像不像" —— 用差别推断分叉，会把"同步了一半"也当成合法。
-  fs.writeFileSync(path.join(rootDir, 'engine', 'VENDOR.json'),
-    JSON.stringify({ ...forkedMan, forked: [] }, null, 2));
-  ok('副本新鲜度：未声明的分叉必须报出来（不许靠 files≠copies 隐式表达）',
-    fresh.engineFreshness(rootDir).state === 'stale', fresh.engineFreshness(rootDir).state);
-
-  fs.rmSync(base, { recursive: true, force: true });
-
-  // ⑤ 接线：同步脚本必须拒绝对"被本地改过的副本"直接覆盖。
-  //    这条不是文案检查 —— 删掉那段 if，这里就挂。
-  const vsrc = fs.readFileSync(path.join(import.meta.dirname, '..', 'bin', 'vendor-engine.mjs'), 'utf8');
-  ok('同步脚本：副本有本地改动时会拒绝覆盖（而不是默默冲掉）',
-    /if\s*\(\s*localEdits\.length\s*&&\s*!force\s*\)/.test(vsrc));
-  // --accept 的断言盯**行为**不盯字面量：早先写的是 /copies:\s*curCopies/，
-  // 后来实现重构成 writeManifest(srcHashes, curCopies, forked)，字面量没了
-  // 而行为没变 —— 那种断言锁的是我的写法，不是工具的行为，注定要误报一次。
-  ok('同步脚本：提供了 --accept（刷新基准，不覆盖文件）',
-    /--accept/.test(vsrc) && /writeManifest\(\s*srcHashes\s*,\s*curCopies/.test(vsrc));
-  // 分叉文件在同步时必须被跳过 —— 这是 "--force 也不会毁掉分叉" 的唯一保证。
-  ok('同步脚本：同步时跳过声明分叉的文件（--force 也不会毁掉它们）',
-    /toSync\s*=\s*rels\.filter\(r\s*=>\s*!forked\.includes\(r\)/.test(vsrc));
-  // 判据只能有一份。同步脚本自己再写一遍"谁更新"就是两套口径，
-  // 而两套口径的下场这一轮见过两次（正则一严一松、忽略清单两份）。
-  ok('同步脚本：判据复用 lib/engine-fresh.mjs，不自己再写一套',
-    /engineFreshness\(ROOT\)/.test(vsrc) && !/function\s+engineFreshness/.test(vsrc));
-
-  // ⑥ CLI 层：没有源的时候 --check 必须能跑完。
+  // ── ⑦ MCP 服务（stdio JSON-RPC）───────────────────────────────────
   //
-  // 2026-12-14：CI 三次全红，全死在这一步。上面 ①–⑦ 都是**函数级**断言，
-  // 直接调 engineFreshness(rootDir) —— 它当然会返回 nosource，所以一直绿。
-  // 但真正的入口 bin/vendor-engine.mjs 在解析 --check **之前**就
-  // `if (!src) { console.error(...); process.exit(2); }`，于是"源不在本机"
-  // 这个分支从 CLI 走一次都没被走到过。
-  //
-  // 这正是"数据层能处理、入口层不让它到那一步"：自测全绿、CI 全红，
-  // 而且**本机永远复现不了**（本机有 ../shipcheck 兄弟目录，走的是另一条分支）。
-  // 所以这条必须起子进程，而且必须在一个真的没有源的目录里跑。
+  // 它和 CLI 共用同一份 engine，但那条路是"换行分隔的 JSON-RPC"——
+  // 协议层接错时表现是"agent 那边一句话都不回"，人在这边完全看不出为什么。
+  // 所以握手（initialize / tools/list / tools/call）必须各有一条真起子进程的断言。
   {
-    // 目录要多套一层：proj 的父目录里不许有叫 shipcheck 的东西，
-    // 否则 resolveSource 的第二候选（ROOT/../shipcheck）会兜住，又测不到 null。
-    const base = fs.mkdtempSync(path.join(os.tmpdir(), 'wb-cli-nosrc-'));
-    const proj = path.join(base, 'dsh-agent');
-    // 不用 fs.cpSync：2026-12-14 实测，在**便携版**里跑这一步会静默退出 127
-    // （包路径含中文「希孚之翼」，cpSync 递归复制直接死，一行输出都没有，
-    //  连 catch 都进不去；同样的源换成英文路径就正常，单文件 copyFileSync
-    //  在中文路径下也正常）。手写递归复制同样的目录，同一个位置，正常。
-    // 自测跑不完比自测少一条严重得多，所以这里不用有问题的 API。
-    const copyDir = (s, d) => {
-      fs.mkdirSync(d, { recursive: true });
-      for (const name of fs.readdirSync(s)) {
-        const sp = path.join(s, name), dp = path.join(d, name);
-        if (fs.statSync(sp).isDirectory()) copyDir(sp, dp);
-        else fs.copyFileSync(sp, dp);
+    const mcpRun = (msgs) => spawnSync(process.execPath,
+      [path.join(ROOT, 'bin', 'shipcheck-mcp.mjs')],
+      { encoding: 'utf8', input: msgs.map((m) => JSON.stringify(m)).join('\n') + '\n', timeout: 120_000 });
+    const byId = (out) => {
+      const m = {};
+      for (const line of String(out || '').split('\n')) {
+        if (!line.trim()) continue;
+        try { const j = JSON.parse(line); if (j.id !== undefined) m[j.id] = j; } catch { /* 非 JSON 行：协议要求忽略，不是错 */ }
       }
-    };
-    for (const d of ['bin', 'lib', 'engine']) {
-      copyDir(path.join(import.meta.dirname, '..', d), path.join(proj, d));
-    }
-    const env = { ...process.env };
-    delete env.SHIPCHECK_ROOT;
-    const runCli = (args) => {
-      let out = '', code = 0;
-      try {
-        out = execFileSync(process.execPath, [path.join(proj, 'bin', 'vendor-engine.mjs'), ...args],
-          { encoding: 'utf8', env, stdio: ['ignore', 'pipe', 'pipe'] });
-      } catch (e) {
-        code = typeof e.status === 'number' ? e.status : -1;
-        out = String(e.stdout || '') + String(e.stderr || '');
-      }
-      return { out, code };
+      return m;
     };
 
-    const chk = runCli(['--check']);
-    // 判据盯"有没有**宣称**一致"，不是"有没有出现这四个字"。
-    // 第一版写的是 !/与源一致/，结果 nosource 那句「所以"与源一致"这件事
-    // 没法验证」自己撞了枪口 —— 它是在解释为什么不能说一致，却被当成违规。
-    // 这和 --accept 那条（原先锁 copies: curCopies 字面量）是同一个坑：
-    // 断言锁字面量，就会在我改进文案时误报，而不是在行为变坏时报警。
-    // 这里锁 ok 状态的原文案「副本与源一致」，它是宣称，nosource 不会说这句。
-    ok('CLI 新鲜度：没有源时 --check 必须 exit 0 且不宣称"副本与源一致"（CI 就死在这里）',
-      chk.code === 0 && /没做过/.test(chk.out) && !/副本与源一致/.test(chk.out),
-      `exit=${chk.code} — ${chk.out.replace(/\s+/g, ' ').slice(0, 170)}`);
+    const shake = mcpRun([
+      { jsonrpc: '2.0', id: 1, method: 'initialize', params: { protocolVersion: '2024-11-05' } },
+      { jsonrpc: '2.0', method: 'notifications/initialized' },
+      { jsonrpc: '2.0', id: 2, method: 'tools/list' },
+      { jsonrpc: '2.0', id: 3, method: 'tools/call', params: { name: 'shipcheck_scan', arguments: { path: BUG } } },
+    ]);
+    const r = byId(shake.stdout);
+    ok('MCP：initialize 回 capabilities.tools，且不回通知（通知没有 id）',
+      r[1] && r[1].result && r[1].result.capabilities && r[1].result.capabilities.tools,
+      (shake.stdout || '').slice(0, 160));
+    ok('MCP：tools/list 列出 shipcheck_scan 与 shipcheck_rules',
+      r[2] && /shipcheck_scan/.test(JSON.stringify(r[2])) && /shipcheck_rules/.test(JSON.stringify(r[2])));
+    const callText = r[3] && r[3].result && r[3].result.content && r[3].result.content[0] && r[3].result.content[0].text || '';
+    ok('MCP：tools/call shipcheck_scan 拿回的是报告正文（和 CLI 同一份引擎）',
+      /阻断 1/.test(callText), callText.slice(0, 120));
 
-    // 同一份没有源的项目里，--accept 必须被拦住：它会写清单，
-    // 而源不存在时 srcHashes 是 {}，写下去等于把基准清空 —— 之后所有旧问题
-    // 都变"新增"，红灯一片，还没人看得出原因。
-    const acc = runCli(['--accept']);
-    const manAfter = JSON.parse(fs.readFileSync(path.join(proj, 'engine', 'VENDOR.json'), 'utf8'));
-    ok('CLI 新鲜度：没有源时 --accept 被拦住，且清单没被清空',
-      acc.code !== 0 && Object.keys(manAfter.files || {}).length > 0,
-      `exit=${acc.code} files=${Object.keys(manAfter.files || {}).length}`);
-
-    fs.rmSync(base, { recursive: true, force: true });
+    // 基线读不出来 / 版本不对，在 MCP 这条路上必须**抛错**而不是"当成没有基线"继续跑。
+    // 对 agent 消费者比对人更致命：人看到 scan failed 会去查，agent 拿到全量结果
+    // 会直接转述成"你这个项目有 254 个问题"，然后据此排优先级。
+    const badBl = path.join(os.tmpdir(), `wb-sc-mcp-bl-${Date.now()}.json`);
+    fs.writeFileSync(badBl, JSON.stringify({ version: 1, entries: {} }));
+    const mcpBad = mcpRun([{ jsonrpc: '2.0', id: 1, method: 'tools/call',
+      params: { name: 'shipcheck_scan', arguments: { path: BUG, baseline: badBl } } }]);
+    const rb = byId(mcpBad.stdout);
+    ok('MCP：基线版本不对时报错（不许返回一份全量结果冒充"只报新增"）',
+      rb[1] && rb[1].error && /基线版本不对/.test(rb[1].error.message || ''),
+      (mcpBad.stdout || '').slice(0, 160));
+    fs.rmSync(badBl, { force: true });
   }
 }
 

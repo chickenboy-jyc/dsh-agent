@@ -2,7 +2,7 @@
 #
 # 为什么这不算"锦上添花"：
 # 这个工具的卖点是"每条规矩都真的在跑"，而证明这件事的只有 bin/selftest.mjs。
-# 没有 CI 的话，那句"344 条断言全通过"只是在我这台机器上某一天成立 ——
+# 没有 CI 的话，那句"几百条断言全通过"只是在我这台机器上某一天成立 ——
 # 换个 Node 版本，没人知道还成不成立。
 # 一个专门抓"看起来能跑"的工具，自己的验证不能只靠"看起来能跑"。
 #
@@ -49,18 +49,17 @@ jobs:
       - name: 自测
         run: node bin/selftest.mjs
 
-      # engine/ 是从另一个仓库同步来的副本。clone 下来时那个源仓库并不存在，
-      # 这件事必须被判成 nosource（"没比对过"），而不是 ok（"与源一致"）。
-      # 干净副本上曾经真的打印过"副本与源一致：11 个文件" —— 而它连源都没看见。
-      - name: engine 新鲜度（源不在本机时必须说 nosource，不能假装比对过）
+      # 2026-12-18：原 shipcheck 仓库（engine 的源）已并入本仓库 —— CLI、MCP、
+      # 41 条断言、两个对照样本都在这里了。原来那步"引擎副本新鲜度"没有对象了，删掉；
+      # 换成一条端到端冒烟：并进来的 scan 入口在干净 clone 上真的能跑出结论。
+      # （"源不在本机要怎么报"那一堆坑的断言也随同步机制一起删了，它们不再有对象。）
+      - name: shipcheck CLI + MCP 冒烟（2026-12-18 并进来的扫描入口）
         shell: bash
         run: |
-          out=$(node bin/vendor-engine.mjs --check) || exit 1
-          echo "$out"
-          case "$out" in
-            *"没做过"*|*"与源一致"*) ;;
-            *) echo "::error::vendor-engine --check 既没说『与源一致』也没说『没做过比对』，状态不明"; exit 1 ;;
-          esac
+          node bin/shipcheck.mjs fixtures/bug-sample.mjs > sc.log || true
+          grep -q "阻断 1" sc.log || { echo "::error::shipcheck CLI 没跑出预期结论（阻断 1）"; exit 1; }
+          echo '{"jsonrpc":"2.0","id":1,"method":"tools/list"}' | node bin/shipcheck-mcp.mjs > mcp.log
+          grep -q "shipcheck_scan" mcp.log || { echo "::error::MCP 服务没列出 shipcheck_scan"; exit 1; }
 
       # 不带 harness 也能跑：--mock 走固定剧本，验的是编排/校验/回放，不是模型。
       # 不只看退出码，还要看"判定"这一行真的打出来了 —— 退出 0 不代表有结论。

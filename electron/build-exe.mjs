@@ -129,6 +129,10 @@ const COPY_FILE = [
   'fixtures/mock-script.json', 'fixtures/mock-faults.json',
   // 自测的靶子，见上面那段。13.5KB，不打包等于交付一个跑不完的自测。
   'fixtures/known-bugs.mjs',
+  // shipcheck CLI 那组断言（2026-12-18 并进来的）也用两个对照样本当靶子：
+  // bug-sample 是"该报的"，clean-sample 是"不该报的（0 处）"。
+  // 少任一，包里跑 bin/selftest.mjs 会 ENOENT 崩栈 —— 同上，自测崩比少一条严重。
+  'fixtures/bug-sample.mjs', 'fixtures/clean-sample.mjs',
 ];
 const SKIP_DIR = new Set(['node_modules', '.git', 'runs', 'logs', 'out', 'dist']);
 

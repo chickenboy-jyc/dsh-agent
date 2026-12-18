@@ -92,7 +92,8 @@ node bin/server.mjs --open                                  # 浏览器界面
 node bin/agent.mjs    <你的项目目录>                        # 完整五阶段链路（要 key）
 node bin/redteam.mjs                                        # 红队：8 个难搞用户 × 17 条剧本 → 五问 → 修复 → 复测 → 第六问
 node bin/reliability.mjs                                    # 故障演练（可靠性 · 独立测试）：7 个故障场景 × 没保护/参考实现 + 对照组
-node bin/selftest.mjs                                       # 544 条断言，验这套东西自己没坏
+node bin/shipcheck.mjs <你的项目目录>                         # 逐条 findings + 基线只拦新增 + 退出码（能进 CI）
+node bin/selftest.mjs                                       # 567 条断言，验这套东西自己没坏
 ```
 
 **真实输出**（扫这个仓库自己，3 秒，未改一行）：
@@ -101,10 +102,10 @@ node bin/selftest.mjs                                       # 544 条断言，�
 结论  不能当通过：静态规则那 12 类没报问题，但检测到 命令拼接 形态（4 处），而注入与竞态本工具不覆盖。这句话只说明灯板没报，不是「可以上」
 
 【会不会崩】
-  ● 没有"静态可证必崩"的类型误用  0 条（扫了 71 个文件）
+  ● 没有"静态可证必崩"的类型误用  0 条（扫了 73 个文件）
   ● 没有"读失败当空、覆盖写回"的数据丢失  0 条
 【出事看得见吗】
-  ● 静默失败密度在阈值内  17 条 / 16.2 千行有效代码 = 1.05（阈值 2.2）
+  ● 静默失败密度在阈值内  20 条 / 17.2 千行有效代码 = 1.16（阈值 2.2）
 ```
 
 注意第一行的判定词是「不能当通过」而不是「静态规则未见问题」—— 绿灯不代表通过，只代表这几条静态判据没抓到；那 6 类盲区一次都没查，所以这工具没有「通过」这一档。
@@ -219,7 +220,7 @@ o-guard 只产 low、不占灯，所以灯板是 12 盏不是 13 盏）。它做
 
 | 层 | 数量 | 跑法 | 现状 |
 |---|---|---|---|
-| 逻辑断言 | **544 条** | `node bin/selftest.mjs` | 544 PASS / 0 FAIL |
+| 逻辑断言 | **567 条** | `node bin/selftest.mjs` | 567 PASS / 0 FAIL |
 | ├ **trajectory**（只读 trace，不读返回值） | 6 条 | 同上 | 五阶段都走了 / 目录命中的域一次模型没调 / 校验配对**且顺序对** |
 | ├ **性能回归** | 2 条 | 同上 | 1.9MB（上限内）328ms；2.1MB 被拒**且带理由** |
 | ├ 真实形态断言 | 31 条 | 同上 | 取自真实项目，不是我编的片段 |
@@ -246,7 +247,7 @@ o-guard 只产 low、不占灯，所以灯板是 12 盏不是 13 盏）。它做
 
 同一句 prompt 能拆出 3 到 6 个域。**这不是 bug，是模型输出的固有方差**——它证明了"单次跑通不算数"，也解释了为什么"查哪几类"必须由代码定而不能由模型定。
 
-**这些数字里最该看的是"3 轮自我扫描揪出 4 个真 bug"，不是"544 条全过"。全过只说明零件没坏，不说明装配对了。**
+**这些数字里最该看的是"3 轮自我扫描揪出 4 个真 bug"，不是"567 条全过"。全过只说明零件没坏，不说明装配对了。**
 
 ### 5. 技术含量是什么
 
@@ -450,7 +451,7 @@ node electron/audit-app.mjs dist/希孚之翼-win32-x64/resources/app   # 单独
 | 快捷方式 | 无 | 桌面 + 开始菜单 |
 | 卸载 | 删目录 | 设置 → 应用 → 希孚之翼，或 `uninstall.exe /S` |
 | 体积 | 约 260MB 解压后 | 77.7MB（solid LZMA；包内只带 `希孚之翼.exe` 一份，便携版里那个 `electron.exe` 硬链接别名不进包；其中约 1MB 是欢迎页原画 `installer-welcome.bmp`） |
-| 静默安装 | — | `希孚之翼-Setup-v0.4.2.exe /S`（验证过：装完 21 个条目、`electron.exe` 不在、无 `logs/`；卸载后目录/快捷方式/注册表全清） |
+| 静默安装 | — | `希孚之翼-Setup-v0.4.3.exe /S`（验证过：装完 21 个条目、`electron.exe` 不在、无 `logs/`；卸载后目录/快捷方式/注册表全清；v0.4.3 实测 exit 0、12 秒、装出来 0.4.3） |
 
 > **安装器的两张图（2026-12-18 加）**：欢迎页不是 MUI 自带的那个 164×314 竖条（16:9 的原画塞进去要么被裁掉大半、要么压扁），而是自写的 `Page custom` 一页，把 `electron/installer-welcome.bmp`（750×422，整幅原画不裁）按 16:9 铺在 300u×130u 的内页里；完成页 / 卸载页的侧栏用 `electron/installer-side.bmp`（328×628，从同一张画里裁的竖条，MUI 的侧栏控件只有 164×314 这一种尺寸，给 2 倍图让它缩）。
 >
@@ -472,10 +473,10 @@ ELECTRON_RUN_AS_NODE=1 ./希孚之翼.exe resources/app/electron/selftest.mjs   
 
 | 在哪跑 | 条数 | 为什么不一样 |
 |---|---|---|
-| 仓库里 `node bin/selftest.mjs` | **544** | 本机装了 oxlint；2026-12-17 加了红队 43 条 + key 填写处 16 条 + 大盘口径/总览/第六问/证据 23 条 + 可靠性测试（故障演练 · 独立测试）30 条 + 页面三项测试入口 15 条 + 背景层不挡功能 6 条 + 错误能复制走/首屏撑满 7 条 + 临时服务不踩令牌 1 条 + key 不留绝对路径/回显抹除/打包审计 5 条；2026-12-18 加了真产品实测修的两处（huge_function 文案 + type-misuse 无初始化声明）断言、许可/署名 4 条、不确定因素 + 口径 4 条、首页填 API key + 第一次打开引导 11 条；2026-12-18 第二轮：三项改名 + 多模型 key 弹层（`#keyProv`、`POST /api/key/test`、千问分写不动 DeepSeek）+ ③ 子进程带 `ELECTRON_RUN_AS_NODE=1` 的 2 条静态断言（528 → 533）；2026-12-18 第三轮「诚实性」：第 0 步 `/api/profile`（自动判这是什么 + 类型手选 + 三项适用性 + 400 三态 + 页面画像卡）4 条、`{demo:true}` 演示前缀 1 条、②③ 普通模式不带【演示】1 条、③ 摘要「没保护 / 参考实现」口径 1 条（533 → 540，另改了 7 条被旧文案钉住的断言）；2026-12-18 第四轮：用户选了 `douya-claw` 安装目录被第一版判成「静态页 / 单页小应用」→ 加「Electron 打包后的安装目录」识别（`resources/*.asar` + `*.pak` / `LICENSE.electron.txt` + 读 ASAR 索引不解包 → kind=desktop、① 判不确定写明「源码在 asar 里读不到」、②③ 不适用）+ `locales` 进 SKIP_DIRS + 文件构成到 4000 上限时标注 2 条（540 → 542）；2026-12-18 第五轮：单文件 H5（只有 index.html 内联 `<script>` + 媒体文件）被画像报成「0 个代码文件」→ ① 适用性改按引擎口径（JS/TS + HTML/Vue 里带内联 `<script>` 的才算 ① 能查；只外链的判不确定并写明）、②③ 判「不适用」时按钮直接变灰点不动（`paintTestGates` + `disabled` + `aria-disabled` + `.test:disabled` 去色）2 条（542 → 544，另改了 2 条被旧「仍要演示」钉住的断言） |
-| 线上 v0.4.2 包里 `resources/app/bin/selftest.mjs` | **541** | 包里没有 oxlint（少 3 条"外部检查器"断言）；2026-12-18 第五轮重打包后**实测**（用本机 node 跑包内那份副本）：541 全过 —— 打破之前「按少 3 条算应为 539、仍未实测」的说法。v0.4.1 那个旧包是 505 |
+| 仓库里 `node bin/selftest.mjs` | **567** | 本机装了 oxlint；2026-12-17 加了红队 43 条 + key 填写处 16 条 + 大盘口径/总览/第六问/证据 23 条 + 可靠性测试（故障演练 · 独立测试）30 条 + 页面三项测试入口 15 条 + 背景层不挡功能 6 条 + 错误能复制走/首屏撑满 7 条 + 临时服务不踩令牌 1 条 + key 不留绝对路径/回显抹除/打包审计 5 条；2026-12-18 加了真产品实测修的两处（huge_function 文案 + type-misuse 无初始化声明）断言、许可/署名 4 条、不确定因素 + 口径 4 条、首页填 API key + 第一次打开引导 11 条；2026-12-18 第二轮：三项改名 + 多模型 key 弹层（`#keyProv`、`POST /api/key/test`、千问分写不动 DeepSeek）+ ③ 子进程带 `ELECTRON_RUN_AS_NODE=1` 的 2 条静态断言（528 → 533）；2026-12-18 第三轮「诚实性」：第 0 步 `/api/profile`（自动判这是什么 + 类型手选 + 三项适用性 + 400 三态 + 页面画像卡）4 条、`{demo:true}` 演示前缀 1 条、②③ 普通模式不带【演示】1 条、③ 摘要「没保护 / 参考实现」口径 1 条（533 → 540，另改了 7 条被旧文案钉住的断言）；2026-12-18 第四轮：用户选了 `douya-claw` 安装目录被第一版判成「静态页 / 单页小应用」→ 加「Electron 打包后的安装目录」识别（`resources/*.asar` + `*.pak` / `LICENSE.electron.txt` + 读 ASAR 索引不解包 → kind=desktop、① 判不确定写明「源码在 asar 里读不到」、②③ 不适用）+ `locales` 进 SKIP_DIRS + 文件构成到 4000 上限时标注 2 条（540 → 542）；2026-12-18 第五轮：单文件 H5（只有 index.html 内联 `<script>` + 媒体文件）被画像报成「0 个代码文件」→ ① 适用性改按引擎口径（JS/TS + HTML/Vue 里带内联 `<script>` 的才算 ① 能查；只外链的判不确定并写明）、②③ 判「不适用」时按钮直接变灰点不动（`paintTestGates` + `disabled` + `aria-disabled` + `.test:disabled` 去色）2 条（542 → 544，另改了 2 条被旧「仍要演示」钉住的断言）；2026-12-18 第六轮：原 `shipcheck`(`ruanjianjiance`) 仓库整个并进来 —— 删 16 条「engine 副本新鲜度」断言（同步机制没了）+ 加 39 条（shipcheck CLI 的对照样本/基线往返/基线挡板/正则标志集/shim 绕路/stderr 归因/--external 隔离与文案 35 条 + MCP 握手 4 条）（544 → 567） |
+| 线上 v0.4.3 包里 `resources/app/bin/selftest.mjs` | **564** | 2026-12-18 第六轮（并入 shipcheck）重打包后**实测**（用本机 node 跑包内那份副本）：564 全过 = 仓库 567 − 3 条「外部检查器」断言（这台机器的 node 旁边有 npx，所以并进来的那条 oxlint 断言照跑；用 Electron 跑包内副本时它会打一行 SKIP 不计数）。上一版 v0.4.2 是 541、v0.4.1 是 505 |
 
-> 2026-12-18 重打包后实测：`electron/selftest.mjs` 打包自检全过（35 条），打包目录审计 74 个文件通过（无 key / 日志 / 本机路径），包内 `bin/selftest.mjs` 541 全过（本机 node 跑包内副本那一次；包里没 oxlint）。
+> 2026-12-18 第六轮重打包后实测（v0.4.3）：`electron/selftest.mjs` 打包自检全过（35 条），打包目录审计 75 个文件通过（无 key / 日志 / 本机路径），包内 `bin/selftest.mjs` 564 全过（本机 node 跑包内副本那一次）；静默安装 exit 0，装出来的 0.4.3 里 `bin/shipcheck.mjs` 跑对照样本得「阻断 1」、MCP `tools/list` 列出 `shipcheck_scan`、页面 `/api/checkup` 12/0/0。
 > 打包自检那次灯板是 通过 10 / 不通过 1 / 不确定因素 1 —— 红是故意埋的 `type_crash`，灰是解压目录缺必要信息判不了（灰灯卡片上带「口径（可自证）」，照着跑就能定下来）。
 
 少的那 3 条属"外部检查器"一组：装得起来就验它的输出结构，装不起来就验它**说的是"没跑成"而不是"0 条"**——
@@ -642,6 +643,33 @@ node bin/reliability.mjs --open          # 跑完用 Chrome / Edge 打开报告�
 
 **没做到的**：故障注入是沙箱开关模拟的表现（写库后回包丢 / 支付超时 / 审计 ENOSPC / 并发打满），不是真掐网线、真数据库进程退出、真写满磁盘；重启是真杀子进程 + 从账本日志回放，但没测多实例（脑裂 / 主从切换）与「两个进程同时写同一份日志」；没测分布式事务 / 真实消息中间件；限流与并发计数是单进程内存计数，不是分布式限流；只打本机沙箱，这一道不调模型。详见 [`docs/可靠性测试.md`](docs/可靠性测试.md) §7。
 
+## 命令行的第二种出口：逐条 findings + 基线 + MCP（2026-12-18 并入）
+
+灯板回答「先看哪」（12 盏灯），`shipcheck` CLI 回答「哪几行、能不能进 CI」。
+两条都调同一份 `engine/lib/engine.mjs` —— **一个结论，不是两套实现**。
+
+```bash
+node bin/shipcheck.mjs <文件或目录>                    # 逐条 findings，1 秒
+node bin/shipcheck.mjs . --json --out r.json           # 给 CI / agent 吃
+node bin/shipcheck.mjs . --baseline .shipcheck-baseline.json   # 只报新增
+node bin/shipcheck.mjs . --write-baseline .shipcheck-baseline.json
+node bin/shipcheck.mjs . --external                    # 另跑 oxlint：**不进结论、不改退出码**
+node bin/shipcheck-mcp.mjs                             # MCP 服务（stdio）：shipcheck_scan / shipcheck_rules
+```
+
+退出码：`0` 无阻断 / `1` 有 critical / `2` 扫描本身起不来（环境问题）/ `64` 参数或配置错（基线读不出来、版本不对）。
+`2` 和 `64` 分开是刻意的：前者查环境，后者改命令，处置相反。
+
+**为什么 `--external` 不进结论**：这个工具的卖点是「同输入同输出」，而外部检查器的版本、装没装、
+规则集三样都随机器变。接进主链路，这把尺子就变成「看环境给你什么答案」。所以它
+**可以被看见，但不能被引用**：默认不开、开了只输出、不并进 findings、不碰退出码、不走基线。
+没装时说「没查成」——**这不是「没问题」，是这一类检查根本没做**（这两句的处置方向相反）。
+
+这组能力连同它那 39 条断言，原本在独立仓库 `chickenboy-jyc/ruanjianjiance`（引擎的源）。
+2026-12-18 合并进来并归档源仓库：同步机制（`VENDOR.json` / `vendor-engine.mjs` / `engine-fresh.mjs`）
+整套删掉 —— **同一个东西有两个家，迟早会不一致**。完整说明（六条规则表、假阳性 1105 → 0 的校准史、
+已知限制、MCP 挂法、基线口径）在 [`docs/shipcheck-CLI.md`](docs/shipcheck-CLI.md)。
+
 ---
 
 ## 六、harness 接入的实际细节
@@ -679,8 +707,8 @@ DeepSeek Harness.exe --expose-internals <绝对路径>/resources/app.asar/.../cl
 | 证据 | 它说明了什么 |
 |---|---|
 | 拿它扫自己 3 轮 | 揪出 4 个真 bug，其中一个影响所有使用者。**但这 4 个，6 条静态规则一条都查不出来**——让问题现形的是独立核对，不是它自己 |
-| 两类假阴性（引擎副本落后 / 有规则但没域认领） | 都已堵住。共同点：**能查到的东西必须有出口，查了不报比不查更糟** |
-| 544 条断言上了 CI | Node 20.11 与 22，Windows。之前"全通过"只在我这台机器上某一天成立 |
+| 两类假阴性（引擎副本落后 / 有规则但没域认领） | 都已堵住：前者 2026-12-18 干脆把源仓库并进来，**没有第二份引擎就不会落后**；后者靠 `uncoveredRules()` 兜。共同点：**能查到的东西必须有出口，查了不报比不查更糟** |
+| 567 条断言上了 CI | Node 20.11 与 22，Windows。之前"全通过"只在我这台机器上某一天成立 |
 
 细节（包括那 3 个 bug 各自长什么样、CI 为什么只跑 Windows）在 [`docs/它能测出什么.md`](docs/它能测出什么.md)。
 
@@ -735,14 +763,17 @@ bin/redteam.mjs       红队 CLI（薄壳）｜ 产物在 runs/redteam-<时间�
 lib/reliability/      故障演练（可靠性 · 独立测试 ③）：chaos（7 场景 6 开关）｜ target（故障注入+账本日志+状态机+队列+过载）｜ child（子进程入口）｜ runner ｜ report
 bin/reliability.mjs   可靠性 CLI（薄壳）｜ 产物在 runs/reliability-<时间戳>/（含 evidence/ 账本日志与审计）
 tools/index.mjs       工具（声明 + 执行 + 出参规格）+ 能力目录
-engine/               vendored 扫描引擎（引擎 + 6 条规则 + impact），见 engine/VENDOR.md
+bin/shipcheck.mjs     逐条 findings 的扫描器 CLI（基线 / --json / --md / --external / 退出码 0·1·64·2）
+bin/shipcheck-mcp.mjs MCP 服务（stdio JSON-RPC：shipcheck_scan / shipcheck_rules）
+engine/               扫描引擎（引擎 + 6 条规则 + impact + external-report）。**本项目自己的引擎**：
+                      原 shipcheck 仓库 2026-12-18 已并入并归档，不再有"副本"这回事
 web/ electron/        页面（深蓝玻璃 + 暖金；底图只做氛围层，见上）｜ 便携版 exe（手工组装，不用 electron-builder）｜ electron/splash.html + splash.jpg 启动画面 ｜ electron/installer-welcome.bmp + installer-side.bmp 安装器两张图
-fixtures/             mock 剧本 + known-bugs.mjs 埋雷样本（召回率考题）+ board-sample
-docs/                 长文：红队测试 / 可靠性测试 / 面试速览 / 改了什么 / 十条硬约束 / 它能测出什么 / 跑起来 / img
+fixtures/             mock 剧本 + known-bugs.mjs 埋雷样本（召回率考题）+ board-sample + bug-sample/clean-sample（扫描器对照样本）
+docs/                 长文：红队测试 / 可靠性测试 / shipcheck-CLI / 面试速览 / 改了什么 / 十条硬约束 / 它能测出什么 / 跑起来 / img
 docs/evidence/        三个真产品实测报告（2026-12-18，路径已脱敏）：live-douya-checkup / live-douya-asar-checkup / live-frontend-checkup
 AUDIT.md              对照业界四坐标 + 自我审计（漂移 9 条 / 幻觉 6 条 / 缺什么）
 ```
 
-**三个"验自己"的入口别混用**：`selftest.mjs`（逻辑层 544 条断言）、`uicheck.mjs`（**断言**：真浏览器量渲染结果，判红绿）、`shots.mjs`（**素材**：只截图不判定，失败不构成验收）。
+**三个"验自己"的入口别混用**：`selftest.mjs`（逻辑层 567 条断言）、`uicheck.mjs`（**断言**：真浏览器量渲染结果，判红绿）、`shots.mjs`（**素材**：只截图不判定，失败不构成验收）。
 
 **数字都能重算**：`node bin/stats.mjs` —— README 里每一个 token 与拆域分布的数字都出自它。

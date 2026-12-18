@@ -16,7 +16,6 @@ import { TOOLS, CATALOG } from '../tools/index.mjs';
 import { renderReplay, analyze, readTrace } from '../lib/replay.mjs';
 import { resolveDsh, readApiKey, apiKeyStatus } from '../lib/dsh-driver.mjs';
 import { writeKeyFile, cleanKey, KNOWN, readKeyFile } from '../lib/redteam/providers.mjs';
-import { reportEngineFreshness } from '../lib/engine-fresh.mjs';
 import { runCheckup } from '../lib/checkup.mjs';
 import { profileTarget } from '../lib/profile.mjs';
 import { runRedteam } from '../lib/redteam/runner.mjs';
@@ -1147,10 +1146,6 @@ function onListening() {
     console.log('           页面右上角「填 API key」填一次就写进 ~/.xifu/keys.json；');
     console.log('           也可以写在 ~/.dsh/.credentials.yaml，或设环境变量 DEEPSEEK_API_KEY。');
   }
-
-  // 引擎副本是不是最新的。
-  // 副本落后不会报错、不会崩，只会让结论基于旧规则 —— 这种失败最难发现。
-  reportEngineFreshness((s) => console.log(s));
 
   // 把版本指纹打出来。
   // 它唯一的用途是"和端口上那个比一比"：两个窗口各开一份代码时，

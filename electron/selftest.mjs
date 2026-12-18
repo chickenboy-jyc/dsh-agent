@@ -144,17 +144,21 @@ if (board && board.tally) {
   //   · 换成别的判据红了 → 立刻失败（说明真出问题了）
   //   · 那盏红消失了 → 也失败（说明夹具没进包，自测又会崩回 ENOENT）
   // 这样这盏红从"需要人脑解释的噪音"变成"能自证的回归锁"。
+  // 2026-12-18 起允许的样本有两个：`fixtures/known-bugs.mjs`（召回率考题）和
+  // `fixtures/bug-sample.mjs`（shipcheck CLI 的对照样本，并进来时一起进的包）——
+  // 后者同样埋着 `if (_isSale7.test(q))`，所以那盏 type_crash 本来就是它该报的。
   const reds = (board.results || []).filter(r => r.state === 'red');
   const redIds = reds.map(r => r.id).sort().join(',');
   // 用 `rel`（相对目标的路径）而不是 `file`（绝对路径）：
   // 绝对路径里含用户名和安装位置，断言绑在上面换个目录就假失败。
+  const SAMPLE_FILES = ['fixtures/known-bugs.mjs', 'fixtures/bug-sample.mjs'];
   const redFromSample = reds.every(r => (r.evidence || []).every(e =>
-    e && (e.rel === 'fixtures/known-bugs.mjs' || String(e.file || '').endsWith('fixtures/known-bugs.mjs'))));
-  ok('唯一允许的红是"样本里故意埋的 type_crash"，且来自 fixtures/known-bugs.mjs',
+    e && SAMPLE_FILES.some(s => e.rel === s || String(e.file || '').endsWith(s))));
+  ok('唯一允许的红是"样本里故意埋的 type_crash"，且来自埋雷样本（known-bugs.mjs / bug-sample.mjs）',
     redIds === 'type_crash' && redFromSample,
     reds.length === 0
       ? '一盏红都没有 —— 夹具可能没进包，那样 bin/selftest.mjs 会 ENOENT 崩栈'
-      : `红=${redIds}${redFromSample ? '' : '（但证据里没有 known-bugs.mjs，红来自别处）'}`);
+      : `红=${redIds}${redFromSample ? '' : '（但证据不来自埋雷样本，红来自别处）'}`);
 
   // ── 启动画面：至少停 3 秒，且和进度线的动画时长是同一个数 ──
   // 两处各写一个"3"是刻意的（一处 JS 一处 CSS），所以钉一条断言防它们漂开：
@@ -168,7 +172,7 @@ if (board && board.tally) {
   console.log(`  灯板结果：通过 ${board.tally.green} / 不通过 ${board.tally.red} / 不确定因素 ${board.tally.gray}`);
   console.log(`  规模：${board.scale.files} 个文件 / ${(board.scale.lines / 1000).toFixed(1)} 千行`);
   if (reds.length) {
-    console.log('  那盏红是 fixtures/known-bugs.mjs 里故意埋的 bug（布尔当正则用），不是打包坏了。');
+    console.log('  那盏红是埋雷样本（fixtures/known-bugs.mjs / bug-sample.mjs）里故意埋的 bug（布尔当正则用），不是打包坏了。');
   }
 }
 

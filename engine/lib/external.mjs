@@ -218,7 +218,10 @@ function quoteWin(s) {
 // shim 里可能有 IF EXIST / FOR /F 在算路径（npx.cmd 就是）。cmd 跑它是**忠实**的，
 // 我们读文件是**猜**的。所以有输出的时候一律以 cmd 为准，不要抢它的活。
 // 只有在 cmd 什么都不知道的时候，猜一下也远比"退出码 5"有用。
-function shimTarget(cmdPath) {
+//
+// 导出给自测：它解析的是**别人写的** .cmd，形状会变（npm 换一版 shim 模板就变），
+// 而它失败起来是完全安静的（返回 null → 放弃第二条路 → 灯继续灰，没有报错）。
+export function shimTarget(cmdPath) {
   let txt;
   try { txt = fs.readFileSync(cmdPath, 'utf8'); } catch { return null; }
   const dir = path.dirname(cmdPath);

@@ -9,16 +9,14 @@ import { fileURLToPath, pathToFileURL } from 'node:url';
 
 const HERE = path.dirname(fileURLToPath(import.meta.url));
 
-// 引擎放哪：环境变量优先，否则用仓库自带的 engine/。
+// 引擎放哪：仓库自带的 engine/（唯一的引擎，不再有环境变量绕道 —— 见 bin/selftest.mjs 头部）。
 //
 // 这里原来有两层错，都表现为"我本地能跑，别人 clone 下来跑不了"：
 //   1. 路径指向仓库外的 ../../shipcheck —— 别人根本没有这个目录
-//   2. 用顶层静态 import —— 模块加载阶段就炸，SHIPCHECK_ROOT 根本来不及生效
+//   2. 用顶层静态 import —— 模块加载阶段就炸，环境变量根本来不及生效
 //      （那个变量写在 import 之后，救不了已经抛出的 ERR_MODULE_NOT_FOUND）
-// 现在：路径可覆盖 + 用动态 import，两个问题一起没了。
-const ENGINE = process.env.SHIPCHECK_ROOT
-  ? path.resolve(process.env.SHIPCHECK_ROOT)
-  : path.resolve(HERE, '../engine');
+// 现在：路径固定为仓库内 engine/ + 用动态 import，两个问题一起没了。
+const ENGINE = path.resolve(HERE, '../engine');
 
 let engineMod = null;
 async function engine() {
@@ -27,7 +25,7 @@ async function engine() {
   if (!fs.existsSync(p)) {
     throw new Error(
       `扫描引擎不存在：${p}\n`
-      + '处理方式：确认仓库完整（engine/ 目录），或用 SHIPCHECK_ROOT 指向引擎根目录。',
+      + '处理方式：确认仓库完整（engine/ 目录必须跟着一起在）。',
     );
   }
   engineMod = await import(pathToFileURL(p).href);
