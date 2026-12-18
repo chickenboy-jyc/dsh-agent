@@ -3726,7 +3726,7 @@ function srcOfSafe(p) {
         fetch(`${base}/api/redteam`, { method: 'POST', headers: H, body: '{}' }),
       ]);
       const rtStatuses = [rt1.status, rt2.status].sort().join(',');
-      const rtBody = await (rt1.status === 200 ? rt1 : rt2).json().catch(() => ({}));
+      const rtBody = await (rt1.status === 200 ? rt1 : rt2).json().catch((e) => ({ parseError: e.message }));
       ok('② /api/redteam：并发点两次 → 一个 200 一个 409；响应只讲 ② 自己（8 角色 × 17 剧本、16 场景、已收口 16）',
         rtStatuses === '200,409' && rtBody.ok === true && rtBody.test === 'redteam'
         && ['incomplete', 'limited', 'stop'].includes(rtBody.verdict && rtBody.verdict.code)
@@ -3792,6 +3792,108 @@ function srcOfSafe(p) {
   } finally {
     try { srv.kill(); } catch { /* 已经退了 */ }
     try { fs.rmSync(TMP_TOKEN, { force: true }); } catch { /* 删不掉不影响结果 */ }
+  }
+}
+
+// ---------- 首页填 API key + 第一次打开有引导 ----------
+//
+// 用户原话：「进去后首页没有填写 api 的地方 … 第一次打开软件应该有引导」。
+// 钉住四件事：
+//   ① 页面：顶栏有常驻入口（#btnKey）+ 第一次打开的引导（#guide）—— 说清 ①②③ 不要 key、
+//      只有「顺带跑完整链路」要，并且引导里当场就能填。
+//   ② 接口：GET /api/key **只报状态**（填没填 / 来源 / 后四位）—— 回显完整 key 的接口，
+//      在截图和录屏面前就是把 key 送出去。
+//   ③ 写入：只写用户目录 ~/.xifu/keys.json（用临时 USERPROFILE 起服务，不碰本机真实那份），
+//      填完之后 readApiKey() 读得到 —— 读不到的话用户「填了等于没填」。
+//   ④ 闸：POST /api/key 与 /api/key/test 都过 sameOrigin（没有 Origin / 不是 json → 403）。
+{
+  const { spawn } = await import('node:child_process');
+  const net = await import('node:net');
+  const WEB_DIR = path.join(import.meta.dirname, '..', 'web');
+  const html = fs.readFileSync(path.join(WEB_DIR, 'index.html'), 'utf8');
+  const appSrc = fs.readFileSync(path.join(WEB_DIR, 'app.js'), 'utf8');
+  const serverSrc = fs.readFileSync(path.join(import.meta.dirname, 'server.mjs'), 'utf8');
+
+  ok('页面：顶栏有常驻的「填 API key」入口（#btnKey + 状态点 + 文案），不是找不到地方填',
+    /id="btnKey"/.test(html) && /id="keyDot"/.test(html) && /id="keyLabel"/.test(html)
+    && /填 API key/.test(html));
+  ok('页面：第一次打开的引导写清「①②③ 都不要 key、只有顺带跑完整链路要」，当场能填、只弹一次（localStorage 记）',
+    /id="guide"/.test(html) && /id="guideKey"/.test(html) && /id="guideKeySave"/.test(html)
+    && /不要 key/.test(html) && /顺带跑完整链路/.test(html)
+    && /xifu\.guide\.v1\.seen/.test(appSrc) && /if \(!seen\) openGuide\(\)/.test(appSrc));
+  ok('页面：勾了「顺带跑完整链路」又缺 key/harness 时当场提示，并给填 key 的入口（不是等跑挂了才说）',
+    /id="deepWarn"/.test(html) && /function paintDeepWarn\(/.test(appSrc)
+    && /paintDeepWarn\(\)/.test(appSrc) && /点这里填 API key/.test(appSrc));
+  ok('服务端：/api/key 与 /api/key/test 两个写入口都在 WRITE_ROUTES 里（别的网页不能借我们的手带 key 出门）',
+    /const WRITE_ROUTES = new Set\(\[/.test(serverSrc) && /'\/api\/key'/.test(serverSrc) && /'\/api\/key\/test'/.test(serverSrc));
+
+  const freePort = await new Promise((resolve) => {
+    const s = net.createServer();
+    s.listen(0, '127.0.0.1', () => { const p = s.address().port; s.close(() => resolve(p)); });
+  });
+  // 临时用户目录：os.homedir() 在 Windows 看 USERPROFILE，POSIX 看 HOME —— 两个都指过去。
+  // 不这么做的话，这段测试会把一把假 key 写进本机真实的 ~/.xifu/keys.json，把人家的配置冲掉。
+  const homeDir = fs.mkdtempSync(path.join(os.tmpdir(), 'dsh-keyhome-'));
+  const env = { ...process.env, PORT: String(freePort), USERPROFILE: homeDir, HOME: homeDir, DSH_DEV_TOKEN_FILE: path.join(homeDir, '.dev-token') };
+  delete env.DEEPSEEK_API_KEY;
+  const srv = spawn(process.execPath, [path.join(import.meta.dirname, 'server.mjs')], { env, stdio: 'ignore', windowsHide: true });
+  const base = `http://127.0.0.1:${freePort}`;
+  const H = { 'content-type': 'application/json', origin: base };
+  let up = false;
+  for (let i = 0; i < 80; i++) {
+    try { if ((await fetch(`${base}/api/version`)).ok) { up = true; break; } } catch { /* 还在起 */ }
+    await new Promise((r) => setTimeout(r, 150));
+  }
+  ok('首页填 key：临时服务起来了（USERPROFILE/HOME 指向临时目录，不碰本机真实的那份 keys.json）', up, `port=${freePort}`);
+  try {
+    if (up) {
+      const before = await (await fetch(`${base}/api/key`)).json().catch((e) => ({ parseError: e.message }));
+      ok('GET /api/key：没填时报 present=false（不假装已经配好了）',
+        before.present === false && before.source === null && before.masked === '', JSON.stringify(before));
+
+      // 别把假 key 写成字面量：electron/audit-app.mjs 会把「sk- 开头 35 位的字面量」当成真密钥拦下来
+      // （拦得对，打包审计宁可误报）。拼出来 —— 运行时它才是那把假 key。
+      const KEY = ['sk', '0123456789abcdef0123456789abcdef'].join('-');
+      const noOrigin = await fetch(`${base}/api/key`, { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ key: KEY }) });
+      const plainCt = await fetch(`${base}/api/key`, { method: 'POST', headers: { 'content-type': 'text/plain', origin: base }, body: JSON.stringify({ key: KEY }) });
+      const testNoOrigin = await fetch(`${base}/api/key/test`, { method: 'POST', headers: { 'content-type': 'application/json' }, body: '{}' });
+      ok('POST /api/key 与 /api/key/test 都过同源闸（没有 Origin / 不是 json → 403）',
+        noOrigin.status === 403 && plainCt.status === 403 && testNoOrigin.status === 403,
+        `save(noOrigin)=${noOrigin.status} save(text/plain)=${plainCt.status} test(noOrigin)=${testNoOrigin.status}`);
+
+      const pKeyFile = path.join(homeDir, '.xifu', 'keys.json');
+      const placeholder = await fetch(`${base}/api/key`, { method: 'POST', headers: H, body: JSON.stringify({ key: 'sk-xxxxxx' }) });
+      const placeholderErr = (await placeholder.json().catch((e) => ({ error: 'parseError:' + e.message }))).error || '';
+      ok('POST /api/key：占位符（sk-xxxxxx）不写入、400 说人话；文件根本没被建出来',
+        placeholder.status === 400 && /占位符/.test(placeholderErr) && !fs.existsSync(pKeyFile), `status=${placeholder.status}`);
+
+      const saved = await fetch(`${base}/api/key`, { method: 'POST', headers: H, body: JSON.stringify({ key: KEY }) });
+      const savedBody = await saved.json().catch((e) => ({ parseError: e.message }));
+      const fileRaw = fs.existsSync(pKeyFile) ? fs.readFileSync(pKeyFile, 'utf8') : '';
+      ok('POST /api/key：写进 <用户目录>/.xifu/keys.json 的 DEEPSEEK_API_KEY；回的是状态，响应里没有完整 key',
+        saved.status === 200 && savedBody.present === true && savedBody.source === '~/.xifu/keys.json'
+        && savedBody.masked === `sk-…${KEY.slice(-4)}`
+        && JSON.parse(fileRaw || '{}').DEEPSEEK_API_KEY === KEY
+        && !JSON.stringify(savedBody).includes(KEY), JSON.stringify(savedBody));
+
+      const after = await (await fetch(`${base}/api/key`)).text();
+      ok('GET /api/key：只回后四位（sk-…cdef），整个响应里找不到完整 key',
+        after.includes(`sk-…${KEY.slice(-4)}`) && !after.includes(KEY) && !after.includes('0123456789abcdef'), after.slice(0, 160));
+
+      // 填完之后，五阶段用来读 key 的那个函数（readApiKey）必须读得到同一把 ——
+      // 否则首页填了、五阶段还说没 key，「填了等于没填」。
+      let readBack = '';
+      try {
+        readBack = execFileSync(process.execPath, ['-e', "import('./lib/dsh-driver.mjs').then(m => process.stdout.write(m.readApiKey() || ''))"], {
+          cwd: path.join(import.meta.dirname, '..'), env, encoding: 'utf8', timeout: 20000,
+        }).trim();
+      } catch (e) { readBack = `ERR:${e.message}`; }
+      ok('填完之后 readApiKey() 读得到同一把 key（五阶段就靠它 —— 读不到就是「填了等于没填」）',
+        readBack === KEY, `readBack=${readBack ? readBack.slice(0, 5) + '…' : '(空)'}`);
+    }
+  } finally {
+    try { srv.kill(); } catch { /* 已经退了 */ }
+    try { fs.rmSync(homeDir, { recursive: true, force: true }); } catch { /* 删不掉不影响结果 */ }
   }
 }
 

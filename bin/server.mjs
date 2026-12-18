@@ -6,6 +6,7 @@
 
 import http from 'node:http';
 import fs from 'node:fs';
+import os from 'node:os';
 import path from 'node:path';
 import crypto from 'node:crypto';
 import { spawn } from 'node:child_process';
@@ -13,7 +14,8 @@ import { fileURLToPath } from 'node:url';
 import { run } from '../lib/orchestrator.mjs';
 import { TOOLS, CATALOG } from '../tools/index.mjs';
 import { renderReplay, analyze, readTrace } from '../lib/replay.mjs';
-import { resolveDsh, readApiKey } from '../lib/dsh-driver.mjs';
+import { resolveDsh, readApiKey, apiKeyStatus } from '../lib/dsh-driver.mjs';
+import { writeKeyFile, cleanKey } from '../lib/redteam/providers.mjs';
 import { reportEngineFreshness } from '../lib/engine-fresh.mjs';
 import { runCheckup } from '../lib/checkup.mjs';
 import { runRedteam } from '../lib/redteam/runner.mjs';
@@ -464,6 +466,82 @@ async function handleCheckup(req, res) {
   return json(res, 200, payload);
 }
 
+// ─────────────────────── API key：首页填、只写本机 ───────────────────────
+//
+// 用户原话：「进去后首页没有填写 api 的地方 … 第一次打开软件应该有引导」。
+// 先把事实摆清楚：① 灯板、② 8 个 agent 攻击、③ 被动故障 都**不需要** key。
+// 只有 ① 下面勾「顺带跑完整链路」（五阶段，调模型）才要 DeepSeek key，且本机得装了 harness。
+// 所以这里不是「必须填了才能用」的门，是一个可选的填写处 + 引导里把哪一步要它说清楚。
+//
+// 三条硬规矩：
+//   · GET 只报状态（填没填 / 来源 / 后四位），**绝不回显完整 key** —— 页面会被截图、会被录屏。
+//   · 写入只写用户目录 ~/.xifu/keys.json（装好之后的程序目录不一定有写权限），
+//     不写日志里的值，也不在程序目录散落明文。
+//   · 「测一下」也走 sameOrigin 闸（WRITE_ROUTES）：它会拿着用户的 key 往 api.deepseek.com 发请求，
+//     别的网页不该能借我们的手带 key 出门。
+const KEY_FILE = path.join(os.homedir(), '.xifu', 'keys.json');
+
+// 只收 DeepSeek 这一把：五阶段只用 DeepSeek（lib/dsh-driver.mjs 的 readApiKey）。
+// 不在首页摆四个框 —— 千问/豆包/OpenAI 的 key 是红队选招模型用的，填这里也不生效，
+// 摆出来只会让人以为「填错地方了」。
+async function handleKeySave(req, res) {
+  let body = '';
+  for await (const chunk of req) body += chunk;
+  if (body.length > 8192) return json(res, 413, { error: '请求体太大' });
+  let p;
+  try { p = JSON.parse(body || '{}'); } catch { return json(res, 400, { error: 'body 不是合法 JSON' }); }
+  const key = cleanKey(p.key);
+  if (!key) {
+    return json(res, 400, {
+      error: '这是空的，或者长得像占位符（例如 sk-xxx / <你的key>）—— 把 DeepSeek 控制台里那一整串原样粘进来',
+    });
+  }
+  if (key.length < 16) {
+    return json(res, 400, { error: `只有 ${key.length} 个字符，DeepSeek 的 key 一般是 sk- 开头 35 位左右，看看是不是没复制全` });
+  }
+  try {
+    writeKeyFile(KEY_FILE, 'deepseek', key);
+  } catch (e) {
+    logLine('error', `写 key 文件失败：${e.message}`, { file: '~/.xifu/keys.json' });
+    return json(res, 500, { error: `没写进去：${e.message}` });
+  }
+  // 日志只记「写了」，不记值
+  logLine('info', '首页填了 DeepSeek API key', { file: '~/.xifu/keys.json' });
+  return json(res, 200, apiKeyStatus());
+}
+
+// 测一下：拿生效的那把 key 去 /models 打一枪 —— 不花 token，只验身份。
+// 结果只说人话，不回传 key、不回传响应头。
+async function handleKeyTest(req, res) {
+  for await (const chunk of req) { void chunk; /* 把 body 读完，连接才会释放 */ }
+  const key = readApiKey();
+  if (!key) return json(res, 400, { ok: false, error: '还没填 key（或填的是占位符）' });
+  const base = (process.env.DEEPSEEK_BASE_URL || 'https://api.deepseek.com').replace(/\/+$/, '');
+  let r;
+  try {
+    r = await fetch(`${base}/models`, {
+      headers: { authorization: `Bearer ${key}`, accept: 'application/json' },
+      signal: AbortSignal.timeout(8000),
+    });
+  } catch (e) {
+    const timedOut = e && (e.name === 'TimeoutError' || e.name === 'AbortError');
+    return json(res, 200, {
+      ok: false,
+      error: timedOut ? '8 秒没连上 api.deepseek.com —— 看看网络或代理' : `连不上 ${base}：${e && e.message ? e.message : e}`,
+    });
+  }
+  if (r.ok) {
+    let n = 0;
+    try { const j = await r.json(); n = Array.isArray(j.data) ? j.data.length : 0; } catch { /* 返回 200 就够了 */ }
+    return json(res, 200, { ok: true, models: n, message: `能连上，key 有效（列到 ${n} 个模型）` });
+  }
+  const hint = r.status === 401 ? 'key 无效或已被撤销 —— 去 DeepSeek 控制台看看是不是删了 / 复制错了'
+    : r.status === 402 ? '余额不足'
+      : r.status === 429 ? '被限流了，过一会儿再试'
+        : `HTTP ${r.status}`;
+  return json(res, 200, { ok: false, status: r.status, error: hint });
+}
+
 // ─────────────────────── ② 8 个 agent 攻击 / ③ 被动故障 ───────────────────────
 //
 // 这两项和 ① 有一个根本区别，接口形状必须把它体现出来：**它们不接 target**。
@@ -700,6 +778,10 @@ function handleTrace(req, res, url) {
 // 但会在 runs/ 下落盘报告、并起子进程/监听端口。别的网页不该能替用户发起。
 const WRITE_ROUTES = new Set([
   '/api/checkup', '/api/run', '/api/run/stream', '/api/redteam', '/api/reliability',
+  // 2026-12-18：首页填 API key 的两个入口。
+  // 别看 /api/key/test「只是测一下」—— 它会拿着 key 往 api.deepseek.com 发请求，
+  // 别的网页不该能借我们的手带着用户的 key 出去。一样过 sameOrigin 闸。
+  '/api/key', '/api/key/test',
 ]);
 
 const server = http.createServer(async (req, res) => {
@@ -747,6 +829,9 @@ const server = http.createServer(async (req, res) => {
       if (req.method === 'HEAD') return res.end();
       return fs.createReadStream(f).pipe(res);
     }
+    if (req.method === 'GET' && url.pathname === '/api/key') return json(res, 200, apiKeyStatus());
+    if (req.method === 'POST' && url.pathname === '/api/key') return await handleKeySave(req, res);
+    if (req.method === 'POST' && url.pathname === '/api/key/test') return await handleKeyTest(req, res);
     if (req.method === 'POST' && url.pathname === '/api/checkup') return await handleCheckup(req, res);
     if (req.method === 'POST' && url.pathname === '/api/redteam') return await handleRedteam(req, res);
     if (req.method === 'POST' && url.pathname === '/api/reliability') return await handleReliability(req, res);
@@ -941,9 +1026,9 @@ function onListening() {
   if (readApiKey()) {
     console.log('  凭证     已读到');
   } else {
-    console.log('  凭证     没读到 —— 真实模式会失败。');
-    console.log('           写在 ~/.dsh/.credentials.yaml 的 refs.DEEPSEEK_API_KEY，');
-    console.log('           或设环境变量 DEEPSEEK_API_KEY。预演模式不受影响。');
+    console.log('  凭证     没读到 —— 「顺带跑完整链路」（真实模式）会失败，①②③ 不受影响。');
+    console.log('           页面右上角「填 API key」填一次就写进 ~/.xifu/keys.json；');
+    console.log('           也可以写在 ~/.dsh/.credentials.yaml，或设环境变量 DEEPSEEK_API_KEY。');
   }
 
   // 引擎副本是不是最新的。

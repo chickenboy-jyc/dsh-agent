@@ -28,6 +28,13 @@
     </div>
     <div class="bar-right">
       <span class="dot" id="dot" data-state="idle"></span>
+      <!-- API key 的常驻入口（2026-12-18 加）。
+           原话：「进去后首页没有填写 api 的地方」。
+           事实是 ①②③ 都不要 key，只有 ① 里勾「顺带跑完整链路」才要 ——
+           但"要的地方在哪"原来页面上一个字都没说，第一次打开的人只会觉得「少了东西」。 -->
+      <button class="quiet keybtn" id="btnKey" type="button">
+        <i class="kdot" id="keyDot" data-on="0"></i><span id="keyLabel">填 API key</span>
+      </button>
       <button class="quiet" id="btnHistory">历史</button>
     </div>
   </header>
@@ -98,6 +105,9 @@
         <option value="mock-faults.json">注入四类故障</option>
       </select>
     </div>
+    <!-- 勾了「顺带跑完整链路」又缺 key / 缺 harness 时才出现：
+         不提前拦你（灯板先跑照样出结果），但跑之前就告诉你五阶段会缺什么。 -->
+    <span class="deep-warn" id="deepWarn" hidden></span>
   </div>
 
   <!-- 灯板：首屏主体。
@@ -268,6 +278,64 @@
     <pre class="summary" id="relSummary"></pre>
   </section>
 
+</div>
+
+<!-- 第一次打开的引导：说清「哪一步要 key、哪一步不要」+ 当场就能填。
+     只弹一次（localStorage 记），之后想再看：右上角「填 API key」里也写了同一段话。
+     第一屏原本直接就是输入框 + 三个按钮 + 空灯板 —— 对第一次打开的人来说，
+     没有一个字回答「我没 key 能不能用」「key 填哪」。 -->
+<div class="modal" id="guide" hidden>
+  <div class="modal-mask" id="guideMask"></div>
+  <div class="modal-body card guide-body">
+    <div class="panel-head">
+      <h2>第一次用？三件事先说清楚</h2>
+      <button class="quiet" id="guideClose" type="button">跳过</button>
+    </div>
+    <div class="guide-main">
+      <ol class="guide-steps">
+        <li>
+          <b>选一个项目目录</b>
+          <span>顶部那个输入框，或者点右边的「浏览」。</span>
+        </li>
+        <li>
+          <b>点「① 工程化体检」</b>
+          <span><em>不要 key</em>，几秒出结果 —— 12 盏灯，每盏都能点开看证据。</span>
+        </li>
+        <li>
+          <b>② 8 个 agent 攻击、③ 被动故障</b>
+          <span><em>也不要 key</em>。在本机沙箱里跑，不碰你选的目录。</span>
+        </li>
+      </ol>
+      <div class="guide-key">
+        <p><b>那 API key 什么时候用？</b>只有 ① 下面勾了「顺带跑完整链路」那一步（调模型，几分钟）。用的是 DeepSeek 的 key，还要本机装了 DeepSeek Harness。<b>不勾就永远用不到。</b></p>
+        <div class="keyrow">
+          <input id="guideKey" type="password" placeholder="sk-…（DeepSeek API key，可以留空）" autocomplete="off" spellcheck="false" aria-label="DeepSeek API key">
+          <button class="primary" id="guideKeySave" type="button">填好，开始用</button>
+        </div>
+        <p class="keyhint" id="guideMsg">key 只写进这台电脑的 <code>~/.xifu/keys.json</code>，不上传、不进日志。以后想改：右上角「API key」。</p>
+      </div>
+    </div>
+  </div>
+</div>
+
+<!-- API key 弹层：右上角入口点开。显示「填没填 / 来自哪 / 后四位」，绝不回显完整 key。 -->
+<div class="modal" id="keyModal" hidden>
+  <div class="modal-mask" id="keyMask"></div>
+  <div class="modal-body card">
+    <div class="panel-head">
+      <h2>DeepSeek API key</h2>
+      <button class="quiet" id="keyClose" type="button">关闭</button>
+    </div>
+    <div class="key-main">
+      <p class="keywhere" id="keyWhere">读状态中…</p>
+      <div class="keyrow">
+        <input id="keyInput" type="password" placeholder="sk-…（粘一整串）" autocomplete="off" spellcheck="false" aria-label="DeepSeek API key">
+        <button class="primary" id="keySave" type="button">保存</button>
+        <button class="quiet" id="keyTest" type="button">测一下</button>
+      </div>
+      <p class="keyhint" id="keyMsg">只用得到它的地方：① 下面勾「顺带跑完整链路」（调模型）。灯板、②、③ 都不要 key。保存后不会显示出来，只显示后四位。</p>
+    </div>
+  </div>
 </div>
 
 <!-- 目录选择（浏览器模式下用；Electron 里走系统原生对话框，不会出现这一层） -->

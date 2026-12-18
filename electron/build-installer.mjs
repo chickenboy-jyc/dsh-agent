@@ -170,13 +170,23 @@ const nsiLines = [
   '!insertmacro MUI_LANGUAGE "SimpChinese"',
 
   // ── 欢迎页的两个回调 ──
-  // 内页是 MUI 的标准内页 300×140 DLU。图按 16:9 占满 300u 宽 → 高 130u（像素约 375×211，
-  // 正好落在 140u 以内）。图源 750×422（2 倍），由 NSD_SetStretchedImage 缩到控件里。
+  // 2026-12-18 用户反馈「安装的图片被裁剪了」：第一版写死 ${NSD_CreateBitmap} 0 0 300u 130u
+  // 配 ${NSD_SetImage}。两处都错了：
+  //   ① NSD_SetImage 是 BM_SETIMAGE，位图不缩放：750×422 的原图塞进控件只露出左上角；
+  //   ② 300u×130u 折成像素不是 16:9，CJK 字体 / 高 DPI 下 u 的像素值还会变。
+  // 现在改成：运行时 GetClientRect 拿客户区真实像素 → 按原图 750×422 等比算最大矩形、居中 →
+  // NSD_SetStretchedImage（RESIZETOFIT）让位图缩到控件尺寸。控件比例 = 图比例，不变形。
   'Var WelcomeDlg',
   'Var WelcomeImg',
   'Var WelcomeImgHandle',
+  'Var WelcomeCW',
+  'Var WelcomeCH',
+  'Var WelcomeIW',
+  'Var WelcomeIH',
+  'Var WelcomeIX',
+  'Var WelcomeIY',
   'Function WelcomePageCreate',
-  '  !insertmacro MUI_HEADER_TEXT "安装 希孚之翼" "上线前工程化体检 · 12 盏灯 · 3 秒 · 不要 key · 不联网"',
+  // 不要 MUI_HEADER_TEXT：整页就是这幅画。加了页头会占掉一截高度，图就只剩窄窄一条。
   '  nsDialogs::Create 1018',
   '  Pop $WelcomeDlg',
   '  ${If} $WelcomeDlg == error',
@@ -184,9 +194,27 @@ const nsiLines = [
   '  ${EndIf}',
   '  InitPluginsDir',
   '  File /oname=$PLUGINSDIR\\welcome.bmp "${WELCOME_BMP}"',
-  '  ${NSD_CreateBitmap} 0 0 300u 130u ""',
+  '  System::Call "user32::GetClientRect(p $WelcomeDlg, @r1) i .r0"',
+  '  System::Call "*$1(i .r2, i .r3, i .r4, i .r5)"',
+  '  IntOp $WelcomeCW $4 - $2',
+  '  IntOp $WelcomeCH $5 - $3',
+  // 先按高度算宽（图 750×422）。比客户区还宽 → 反过来按宽度算高。
+  '  IntOp $WelcomeIW $WelcomeCH * 750',
+  '  IntOp $WelcomeIW $WelcomeIW / 422',
+  '  ${If} $WelcomeIW > $WelcomeCW',
+  '    StrCpy $WelcomeIW $WelcomeCW',
+  '    IntOp $WelcomeIH $WelcomeCW * 422',
+  '    IntOp $WelcomeIH $WelcomeIH / 750',
+  '  ${Else}',
+  '    StrCpy $WelcomeIH $WelcomeCH',
+  '  ${EndIf}',
+  '  IntOp $WelcomeIX $WelcomeCW - $WelcomeIW',
+  '  IntOp $WelcomeIX $WelcomeIX / 2',
+  '  IntOp $WelcomeIY $WelcomeCH - $WelcomeIH',
+  '  IntOp $WelcomeIY $WelcomeIY / 2',
+  '  ${NSD_CreateBitmap} $WelcomeIX $WelcomeIY $WelcomeIW $WelcomeIH ""',
   '  Pop $WelcomeImg',
-  '  ${NSD_SetImage} $WelcomeImg "$PLUGINSDIR\\welcome.bmp" $WelcomeImgHandle',
+  '  ${NSD_SetStretchedImage} $WelcomeImg "$PLUGINSDIR\\welcome.bmp" $WelcomeImgHandle',
   '  nsDialogs::Show',
   'FunctionEnd',
   'Function WelcomePageLeave',

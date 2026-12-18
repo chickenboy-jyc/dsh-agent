@@ -627,3 +627,56 @@ select option { background: #0d1729; color: var(--ink); }
 ::-webkit-scrollbar-thumb:hover { background: rgba(255, 255, 255, .26); background-clip: content-box; border: 3px solid transparent; }
 
 [hidden] { display: none !important; }
+
+/* ─────────── API key 入口 + 首次引导（2026-12-18 加） ─────────── */
+/* 顶栏常驻：小圆点亮 = 已填；灭 = 未填。按钮本身安静，不跟三个测试入口抢注意力。 */
+.keybtn { display: inline-flex; align-items: center; gap: 7px; }
+.kdot {
+  width: 7px; height: 7px; border-radius: 50%; flex: none;
+  background: var(--gray); box-shadow: inset 0 0 0 1px rgba(255, 255, 255, .25);
+  transition: background .2s, box-shadow .2s;
+}
+.kdot[data-on="1"] { background: var(--green); box-shadow: 0 0 0 3px rgba(52, 209, 122, .16); }
+
+.primary.key-save { min-width: 0; height: 38px; padding: 0 16px; border-radius: 12px; font-size: 13px; }
+
+/* 勾了「顺带跑完整链路」又缺东西时的提示条：黄，不拦人（灯板照样先跑） */
+.deep-warn {
+  font-size: 12px; color: var(--orange-ink); background: var(--orange-soft);
+  border: 1px solid rgba(255, 165, 61, .28); border-radius: 10px; padding: 7px 11px;
+  line-height: 1.6;
+}
+.deep-warn a { color: var(--accent-2); text-decoration: underline; text-underline-offset: 2px; cursor: pointer; }
+
+/* 引导弹层 + key 弹层共用的正文区 */
+.guide-body { width: min(600px, 100%); }
+.guide-main { padding: 6px 18px 18px; overflow-y: auto; }
+.guide-steps { margin: 10px 0 4px; padding-left: 20px; display: grid; gap: 10px; }
+.guide-steps li { font-size: 13.5px; color: var(--ink); line-height: 1.65; }
+.guide-steps li b { font-weight: 650; margin-right: 8px; }
+.guide-steps li span { color: var(--ink-2); }
+.guide-steps li em { font-style: normal; color: var(--green-ink); font-weight: 600; margin-right: 4px; }
+.guide-key {
+  margin-top: 14px; padding: 13px 14px 12px; border: 1px solid var(--line-2);
+  border-radius: 14px; background: rgba(255, 255, 255, .03);
+}
+.guide-key p { margin: 0 0 10px; font-size: 12.5px; color: var(--ink-2); line-height: 1.7; }
+.guide-key p b { color: var(--ink); font-weight: 600; }
+
+.key-main { padding: 14px 18px 18px; }
+.keywhere { margin: 0 0 11px; font-size: 13px; color: var(--ink-2); line-height: 1.7; }
+.keywhere b { color: var(--ink); font-weight: 600; }
+.keywhere .kw-env { color: var(--orange-ink); }
+.keyrow { display: flex; gap: 8px; align-items: center; }
+.keyrow input {
+  flex: 1; min-width: 0; height: 38px; padding: 0 12px; border-radius: 12px;
+  background: rgba(0, 0, 0, .28); border: 1px solid var(--line);
+  color: var(--ink); font: 13px var(--mono); outline: none;
+}
+.keyrow input:focus { border-color: rgba(244, 194, 115, .55); }
+.keyrow .quiet { height: 38px; padding: 0 14px; border-radius: 12px; font-size: 13px; }
+.keyhint { margin: 11px 0 0; font-size: 12px; color: var(--ink-3); line-height: 1.7; }
+.keyhint code { font: 11.5px var(--mono); color: var(--ink-2); background: rgba(255, 255, 255, .06); padding: 1px 5px; border-radius: 5px; }
+.keyhint[data-tone="ok"] { color: var(--green-ink); }
+.keyhint[data-tone="bad"] { color: var(--red-ink); }
+.keyhint[data-tone="warn"] { color: var(--orange-ink); }

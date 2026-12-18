@@ -98,6 +98,7 @@ $('#btnReliability').addEventListener('click', runReliabilityTest);
 $('#deep').addEventListener('change', () => {
   $('#modeGroup').hidden = !$('#deep').checked;
   if ($('#deep').checked) $('#stage').hidden = false;
+  paintDeepWarn();
 });
 
 $('#modeSeg').addEventListener('click', (e) => {
@@ -120,6 +121,193 @@ function syncScript() {
   sel.style.opacity = on ? '' : '.45';
 }
 syncScript();
+
+// ─────────────────────────── API key：填一次，只有「顺带跑完整链路」用得到 ───────────────────────────
+//
+// 原话：「进去后首页没有填写 api 的地方 … 第一次打开软件应该有引导」。
+// 先把事实摆上桌：① 灯板、② 8 个 agent 攻击、③ 被动故障 都**不要** key。
+// 只有 ① 里勾「顺带跑完整链路」（五阶段，调模型）要 DeepSeek key，且本机得装了 DeepSeek Harness。
+// 但"要 key 的地方在哪、不要 key 的在哪"，页面原来一个字都没说 ——
+// 对第一次打开的人来说，那跟"没有填 key 的地方"是一回事。
+// 所以三件事：顶栏常驻入口（填没填一眼看到）· 第一次打开弹一次引导 · 勾 deep 缺东西时当场提示。
+// key 本身只往 ~/.xifu/keys.json 写，页面只显示后四位（/api/key 不回显完整 key）。
+const GUIDE_SEEN = 'xifu.guide.v1.seen';
+let keyState = { present: false, source: null, masked: '', harness: false, file: '~/.xifu/keys.json' };
+const escH = (s) => String(s == null ? '' : s).replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
+
+function paintKey() {
+  const on = !!keyState.present;
+  $('#keyDot').dataset.on = on ? '1' : '0';
+  $('#keyLabel').textContent = on ? 'API key 已填' : '填 API key';
+  $('#btnKey').title = on
+    ? `已填（${keyState.masked}，来自 ${keyState.source}）—— 只有「顺带跑完整链路」用得到`
+    : '还没填 —— 灯板 / ② / ③ 都不要 key，只有「顺带跑完整链路」要';
+  paintKeyWhere();
+  paintDeepWarn();
+}
+
+function paintKeyWhere() {
+  const w = $('#keyWhere');
+  if (!w) return;
+  const envSource = String(keyState.source || '').startsWith('环境变量');
+  const parts = [];
+  if (keyState.present) {
+    parts.push(`<b>已填</b>：<code>${escH(keyState.masked)}</code>，来自 <b>${escH(keyState.source || '本机')}</b>。重新填会覆盖 <code>~/.xifu/keys.json</code> 这一份。`);
+    if (envSource) parts.push('<span class="kw-env">当前生效的是环境变量（优先级更高）—— 下面保存的会写进文件，但要让文件这份生效，得先把环境变量去掉。</span>');
+  } else {
+    parts.push('<b>还没填。</b>不填也能用：灯板、②、③ 都不要 key；只有「顺带跑完整链路」要。');
+  }
+  parts.push(keyState.harness
+    ? '本机 DeepSeek Harness：找到了。'
+    : '<span class="kw-env">本机没找到 DeepSeek Harness —— 只填 key 也跑不了完整链路（可用 DSH_ROOT 指定安装目录）。</span>');
+  w.innerHTML = parts.join(' ');
+}
+
+// 勾了「顺带跑完整链路」又缺东西：黄条说清缺什么，key 缺了直接给入口。
+// 不拦着不让跑 —— 灯板永远先出结果，五阶段跑不起来是它自己的事。
+function paintDeepWarn() {
+  const box = $('#deepWarn');
+  if (!box) return;
+  const missKey = !keyState.present, missHarness = !keyState.harness;
+  box.hidden = !($('#deep').checked && (missKey || missHarness));
+  if (box.hidden) return;
+  box.innerHTML = '';
+  const needs = missKey && missHarness ? 'DeepSeek API key 和本机 DeepSeek Harness'
+    : (missKey ? 'DeepSeek API key' : '本机 DeepSeek Harness');
+  box.appendChild(document.createTextNode(`勾了「顺带跑完整链路」，但还差 ${needs}：五阶段会跑不起来（灯板照样先出结果）。`));
+  if (missKey) {
+    const a = el('a', '', '点这里填 API key');
+    a.href = '#';
+    a.onclick = (e) => { e.preventDefault(); openKeyModal(); };
+    box.appendChild(document.createTextNode(' '));
+    box.appendChild(a);
+  } else {
+    box.appendChild(document.createTextNode(' 装好之后重启本工具（或设环境变量 DSH_ROOT 指向安装目录）。'));
+  }
+}
+
+function setKeyMsg(sel, text, tone) {
+  const n = $(sel);
+  if (!n) return;
+  n.textContent = text;
+  if (tone) n.dataset.tone = tone; else delete n.dataset.tone;
+}
+
+async function refreshKey() {
+  try {
+    const r = await fetch('/api/key');
+    const j = await r.json();
+    if (r.ok && j && typeof j === 'object') keyState = { ...keyState, ...j };
+  } catch { /* 读不到就按"没填"画：为这个弹错只会干扰"先让我跑灯板" */ }
+  paintKey();
+}
+
+// 保存只管把 key 送进后端；成功/失败都回 { ok, error }，由调用方决定话怎么说。
+async function saveKey(raw) {
+  const key = String(raw || '').trim();
+  if (!key) return { ok: false, error: '先把 key 粘进去（sk-… 一长串）' };
+  let r, j;
+  try {
+    r = await fetch('/api/key', {
+      method: 'POST',
+      headers: { 'content-type': 'application/json' },
+      body: JSON.stringify({ key }),
+    });
+    j = await r.json().catch(() => ({ error: `HTTP ${r.status}，响应不是 JSON` }));
+  } catch (e) { return { ok: false, error: `连不上本机服务：${e.message}` }; }
+  if (!r.ok) return { ok: false, error: j.error || `HTTP ${r.status}` };
+  keyState = { ...keyState, ...j };
+  paintKey();
+  return { ok: true };
+}
+
+const KEY_MSG_DEFAULT = '只用得到它的地方：① 下面勾「顺带跑完整链路」（调模型）。灯板、②、③ 都不要 key。保存后不会显示出来，只显示后四位。';
+
+function openKeyModal() {
+  $('#keyModal').hidden = false;
+  paintKeyWhere();
+  setKeyMsg('#keyMsg', KEY_MSG_DEFAULT, null);
+  $('#keyInput').value = '';
+  setTimeout(() => { try { $('#keyInput').focus(); } catch { /* 聚焦不了不算错 */ } }, 30);
+}
+function closeKeyModal() { $('#keyModal').hidden = true; }
+
+$('#btnKey').addEventListener('click', openKeyModal);
+$('#keyClose').addEventListener('click', closeKeyModal);
+$('#keyMask').addEventListener('click', closeKeyModal);
+
+$('#keySave').addEventListener('click', async () => {
+  const res = await saveKey($('#keyInput').value);
+  if (!res.ok) { setKeyMsg('#keyMsg', res.error, 'bad'); return; }
+  $('#keyInput').value = '';
+  if (String(keyState.source || '').startsWith('环境变量')) {
+    setKeyMsg('#keyMsg', `已写进 ~/.xifu/keys.json（${keyState.masked}）。但当前生效的仍是环境变量 DEEPSEEK_API_KEY（它优先）。`, 'warn');
+  } else {
+    setKeyMsg('#keyMsg', `已保存：${keyState.masked}（来自 ~/.xifu/keys.json）。点「测一下」看看能不能连上。`, 'ok');
+  }
+});
+
+// 「测一下」= 先存（输入框里有新值就存），再拿生效的那把去打 api.deepseek.com/models。
+// 不存就测的话，测的是旧 key，人会以为新粘的这把不行。
+$('#keyTest').addEventListener('click', async () => {
+  const typed = $('#keyInput').value.trim();
+  if (typed) {
+    const s = await saveKey(typed);
+    if (!s.ok) { setKeyMsg('#keyMsg', s.error, 'bad'); return; }
+    $('#keyInput').value = '';
+  }
+  if (!keyState.present) { setKeyMsg('#keyMsg', '还没填 key —— 先粘进去，再点「测一下」', 'warn'); return; }
+  setKeyMsg('#keyMsg', '连一下 api.deepseek.com…', null);
+  try {
+    const r = await fetch('/api/key/test', { method: 'POST', headers: { 'content-type': 'application/json' }, body: '{}' });
+    // 响应不是 JSON（500 回了一页 HTML 之类）也要说得出话，不能兜成"没通过"却不知道为什么
+    const j = await r.json().catch(() => ({ ok: false, error: `HTTP ${r.status}，响应不是 JSON` }));
+    if (j.ok) {
+      setKeyMsg('#keyMsg', `${j.message || '能连上'}。${keyState.harness ? '' : '（本机还没装 DeepSeek Harness，那一步还跑不了）'}`, 'ok');
+    } else {
+      setKeyMsg('#keyMsg', `没通过：${j.error || `HTTP ${r.status}`}`, 'bad');
+    }
+  } catch (e) { setKeyMsg('#keyMsg', `测不了：${e.message}`, 'bad'); }
+});
+
+function openGuide() {
+  $('#guide').hidden = false;
+  if (keyState.present) {
+    setKeyMsg('#guideMsg', `已经填过了（${keyState.masked}）—— 这里留空，直接点右边就行。key 只写进 ~/.xifu/keys.json，不上传、不进日志。`, 'ok');
+  }
+  setTimeout(() => { try { $('#guideKey').focus(); } catch { /* 同上 */ } }, 30);
+}
+function closeGuide() {
+  $('#guide').hidden = true;
+  try { localStorage.setItem(GUIDE_SEEN, '1'); } catch { /* 隐私模式记不了：下次再弹一次，不影响用 */ }
+}
+$('#guideClose').addEventListener('click', closeGuide);
+$('#guideMask').addEventListener('click', closeGuide);
+$('#guideKeySave').addEventListener('click', async () => {
+  const typed = $('#guideKey').value.trim();
+  if (typed) {
+    const s = await saveKey(typed);
+    if (!s.ok) { setKeyMsg('#guideMsg', s.error, 'bad'); return; }
+    $('#guideKey').value = '';
+  }
+  closeGuide();
+});
+$('#guideKey').addEventListener('keydown', (e) => { if (e.key === 'Enter') $('#guideKeySave').click(); });
+
+// Esc 关掉最上面那层弹层（引导 / key）—— 不关的话键盘用户只能去够鼠标。
+document.addEventListener('keydown', (e) => {
+  if (e.key !== 'Escape') return;
+  if (!$('#keyModal').hidden) closeKeyModal();
+  else if (!$('#guide').hidden) closeGuide();
+});
+
+// 开屏：先问一次 key 状态（顶栏那个点 + 引导里的文案都靠它），没看过引导就弹一次。
+(async () => {
+  await refreshKey();
+  let seen = false;
+  try { seen = localStorage.getItem(GUIDE_SEEN) === '1'; } catch { /* 隐私模式：每次都当第一次 */ }
+  if (!seen) openGuide();
+})();
 
 // ① 工程化体检：灯板（几秒、不要 key）+ 勾了"顺带跑完整链路"才跑五阶段。
 // 只有这一项读上面那个目录。
@@ -678,6 +866,17 @@ async function runChain(target) {
   $('#causePanel').hidden = true;
   $('#gapsPanel').hidden = true;
   $('#stepCount').textContent = '0 步';
+
+  // 真实模式还缺东西（没 key / 本机没 harness）：不发请求，当场说清缺哪样、去哪补。
+  // 发出去也会挂，但挂回来的是一句模型/通道报错 —— 那会把人引去查网络、换 key，
+  // 是典型的「错误的修法」。预演（mock）不要 key，照跑。
+  if (mode === 'real' && (!keyState.present || !keyState.harness)) {
+    const missing = [];
+    if (!keyState.present) missing.push('DeepSeek API key（点上面「填 API key」，或右上角那个入口）');
+    if (!keyState.harness) missing.push('本机装 DeepSeek Harness（或设环境变量 DSH_ROOT 指向安装目录）');
+    failOut(`真实模式还差：${missing.join('；')}。也可以把「真实 / 预演」切到「预演」—— 预演不要 key。`);
+    return;
+  }
 
   try {
     const resp = await fetch('/api/run/stream', {

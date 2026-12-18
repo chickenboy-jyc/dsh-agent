@@ -161,6 +161,9 @@ console.log(`链路对象 ${TARGET_CHAIN}\n`);
 // ---------- ① 灯板：不勾 deep，只跑 12 盏灯 ----------
 console.log('① 灯板');
 await until('主界面骨架', "!!(document.getElementById('btnRun') && document.getElementById('deep'))");
+// 2026-12-18：第一次打开会弹一次引导（#guide，盖住整页）。截图脚本用的是全新浏览器配置，
+// 每次都是"第一次打开"——不先关掉它，拍出来每张图都被那层遮罩糊住。
+await evalJs("(() => { const g = document.getElementById('guide'); if (g && !g.hidden) { const b = document.getElementById('guideClose'); if (b) b.click(); } return true; })()");
 await evalJs(`
   (() => {
     const t = document.getElementById('target');
