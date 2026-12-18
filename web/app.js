@@ -78,7 +78,7 @@ $('#btnPick').addEventListener('click', async () => {
   const native = globalThis.dsh?.pickDir;
   if (native) {
     const dir = await native().catch(() => null);
-    if (dir) { $('#target').value = dir; }
+    if (dir) { $('#target').value = dir; pickedKind = ''; refreshProfile(); }
     return;
   }
   openPicker($('#target').value.trim() || null);
@@ -90,8 +90,8 @@ $('#btnPick').addEventListener('click', async () => {
 // 点哪个只跑哪个：不连带、不排队、不覆盖另两块的结果 ——
 // 每一块的结果只写自己那块面板（#board/#stage、#rtPanel、#relPanel）。
 $('#btnRun').addEventListener('click', runEngineering);
-$('#btnRedteam').addEventListener('click', runRedteamTest);
-$('#btnReliability').addEventListener('click', runReliabilityTest);
+$('#btnRedteam').addEventListener('click', () => runRedteamTest());
+$('#btnReliability').addEventListener('click', () => runReliabilityTest());
 
 // 勾了"顺带跑完整链路"才露出模式/剧本。
 // 一直露着会让人以为"不勾也会调模型"，那是假的 —— 一切会花钱/花时间的开关都得有明确前提。
@@ -335,9 +335,122 @@ document.addEventListener('keydown', (e) => {
   else if (!$('#guide').hidden) closeGuide();
 });
 
+// ─────────────────────────── 第 0 步：这是什么 ───────────────────────────
+//
+// 用户原话：「就跟挂错号一样 你明明是肚子疼 却给你腿去做CT」。
+// 选完目录先问后端「这是什么」（POST /api/profile，只读文件做静态线索判断），然后：
+//   · 展示：一句话这是什么（来源：package.json description / README / 按类型默认）
+//   · 类型可手改（认错了按你选的算；后端如实记 source=manual）
+//   · 三项测试各自适用 / 不适用 / 不确定 —— ②③ 不适用时点开先看「为什么」，
+//     不直接跑；要跑只能点「仍要演示（打沙箱）」—— 那时打的也是内置沙箱，
+//     响应里的 demo=true / 结论前缀【演示】会一路传到面板和摘要卡上。
+const KIND_WORD = { ok: '适用', na: '不适用', unsure: '不确定' };
+const CONF_WORD = { high: '高', medium: '中', low: '低' };
+let profile = null;        // 最近一次 /api/profile 的结果
+let profilePath = null;    // 它对应哪个目录（目录改了旧画像就作废）
+let profileSeq = 0;        // 响应可能乱序回来，只认最后一次请求
+let pickedKind = '';       // 用户手选的类型（空 = 用自动判定）
+
+async function refreshProfile() {
+  const target = $('#target').value.trim();
+  const box = $('#profile');
+  if (!target) { profile = null; profilePath = null; box.hidden = true; return null; }
+  const seq = ++profileSeq;
+  let p;
+  try {
+    p = await postJson('/api/profile', pickedKind ? { target, kind: pickedKind } : { target });
+  } catch (e) {
+    if (seq !== profileSeq) return profile;
+    profile = null; profilePath = null;
+    box.hidden = false;
+    $('#pfKind').textContent = '读不了这个目录';
+    $('#pfSrc').textContent = '';
+    $('#pfWhat').textContent = e.message || '读不了';
+    $('#pfFrom').textContent = '';
+    $('#pfTypes').hidden = true;
+    $('#pfApp').innerHTML = '';
+    $('#pfEvBox').hidden = true;
+    $('#pfNote').textContent = '';
+    return null;
+  }
+  if (seq !== profileSeq) return profile;   // 过期响应直接丢掉
+  profile = p;
+  profilePath = target;
+  renderProfile(p);
+  return p;
+}
+
+function labelOfKind(id) {
+  const k = (profile?.kindOptions || []).find((x) => x.id === id);
+  return k ? k.label : id;
+}
+
+function renderProfile(p) {
+  const box = $('#profile');
+  box.hidden = false;
+  $('#pfTypes').hidden = false;
+  $('#pfEvBox').hidden = false;
+  $('#pfKind').textContent = p.kindLabel;
+  $('#pfSrc').textContent = p.source === 'manual'
+    ? `你手选的 · 自动判的是「${labelOfKind(p.autoKind)}」`
+    : '自动判定';
+  $('#pfWhat').textContent = p.what;
+  $('#pfFrom').textContent = `依据来源：${p.whatFrom}`;
+  $('#pfConf').textContent = `置信度 ${CONF_WORD[p.confidence] || p.confidence}`;
+
+  const sel = $('#pfType');
+  if (!sel.options.length || sel.options.length !== p.kindOptions.length) {
+    sel.innerHTML = '';
+    for (const o of p.kindOptions) {
+      const opt = el('option', '', o.label);
+      opt.value = o.id;
+      sel.appendChild(opt);
+    }
+  }
+  sel.value = p.kind;
+
+  const rows = [
+    ['①', '代码体检', p.applicable.engineering],
+    ['②', '业务漏洞攻击', p.applicable.redteam],
+    ['③', '故障演练', p.applicable.reliability],
+  ];
+  const ul = $('#pfApp');
+  ul.innerHTML = '';
+  for (const [no, name, a] of rows) {
+    const li = el('li', 'pf-item');
+    li.dataset.state = a.state;
+    li.appendChild(el('span', 'pf-no', no));
+    li.appendChild(el('span', 'pf-name', name));
+    li.appendChild(el('span', 'pf-state', KIND_WORD[a.state] || a.state));
+    li.appendChild(el('span', 'pf-why', a.why));
+    ul.appendChild(li);
+  }
+
+  $('#pfEvSum').textContent = `依据（${(p.evidence || []).length} 条 · 静态线索，不是把项目跑起来看）`;
+  const ev = $('#pfEv');
+  ev.innerHTML = '';
+  for (const x of (p.evidence || [])) {
+    ev.appendChild(el('li', '', x.line ? `${x.file}:${x.line} — ${x.note || x.text || ''}` : `${x.file} — ${x.note || ''}`));
+  }
+  $('#pfNote').textContent = p.note || '';
+}
+
+// 选目录之后才刷新（别每敲一个字就打一次接口）
+$('#target').addEventListener('change', () => { pickedKind = ''; refreshProfile(); });
+$('#pfType').addEventListener('change', () => { pickedKind = $('#pfType').value; refreshProfile(); });
+
+// 点 ②③ 之前先拿到画像：拿不到（没选目录 / 读不了）就不跑
+async function ensureProfile() {
+  const target = $('#target').value.trim();
+  if (!target) { toast('先在上面选一个项目目录：第 0 步要先看这是什么'); $('#target').focus(); return null; }
+  if (profile && profilePath === target) return profile;
+  return await refreshProfile();
+}
+
 // 开屏：先问一次 key 状态（顶栏那个点 + 引导里的文案都靠它），没看过引导就弹一次。
 (async () => {
   await refreshKey();
+  refreshProfile().catch(() => { /* 读不了画像只影响第 0 步卡片，不影响其他 */ });
   let seen = false;
   try { seen = localStorage.getItem(GUIDE_SEEN) === '1'; } catch { /* 隐私模式：每次都当第一次 */ }
   if (!seen) openGuide();
@@ -353,6 +466,8 @@ async function runEngineering() {
   running = true;
   const btn = $('#btnRun');
   const meta = $('#stEngineering');
+  // 第 0 步顺带刷新画像（不阻塞 ①：① 自己会报读不了的错）
+  refreshProfile().catch(() => { /* 画像只是分诊卡，失败不影响 ① 跑 */ });
   btn.disabled = true;
   btn.dataset.state = 'running';
   meta.textContent = '检查中…';
@@ -669,12 +784,18 @@ function armTestPanel(panelSel) {
     sum: panel.querySelector('.summary'),
     copy: panel.querySelector('.rep-copy'),
     link: panel.querySelector('.rep-link'),
+    act: panel.querySelector('.na-act'),
   };
   ui.meta.textContent = '跑着…（这一项只看自己这块面板，不影响另外两项的结果）';
   ui.tally.hidden = true;
   ui.tally.innerHTML = '';
   ui.concl.hidden = true;
   ui.concl.textContent = '';
+  if (ui.act) {
+    ui.act.hidden = true;
+    const ab = ui.act.querySelector('button');
+    if (ab) { ab.onclick = null; ab.textContent = ''; }
+  }
   ui.scope.hidden = true;
   ui.notes.innerHTML = '';
   ui.sum.textContent = '';
@@ -686,7 +807,7 @@ function armTestPanel(panelSel) {
   return ui;
 }
 
-function fillPanel(ui, { meta, pills, conclusion, tone, notes, summary, linkUrl, linkText }) {
+function fillPanel(ui, { meta, pills, conclusion, tone, notes, summary, linkUrl, linkText, action }) {
   ui.meta.textContent = meta;
   ui.tally.innerHTML = '';
   for (const [txt, cls] of pills) ui.tally.appendChild(el('span', `pill ${cls}`, txt));
@@ -694,6 +815,13 @@ function fillPanel(ui, { meta, pills, conclusion, tone, notes, summary, linkUrl,
   ui.concl.hidden = false;
   ui.concl.textContent = conclusion;
   ui.concl.dataset.tone = tone;
+  // 「不适用」时唯一能点的东西：仍要演示（打沙箱）。跑完/重开面板就清掉。
+  if (ui.act) {
+    const ab = ui.act.querySelector('button');
+    ui.act.hidden = !action;
+    if (action && ab) { ab.textContent = action.label; ab.onclick = action.onClick; }
+    else if (ab) { ab.onclick = null; ab.textContent = ''; }
+  }
   if (notes && notes.length) {
     ui.scope.hidden = false;
     ui.notes.innerHTML = '';
@@ -732,26 +860,57 @@ function failTestPanel(ui, btn, cardMeta, e) {
   toast(e.message || '出错了');
 }
 
-async function runRedteamTest() {
+// 第 0 步判「不适用」：面板里写清为什么，不给直接跑 —— 只留一个「仍要演示（打沙箱）」。
+function showNotApplicable(ui, btn, cardMeta, which, prof, onDemo) {
+  const a = prof.applicable[which];
+  const name = which === 'redteam' ? '② 业务漏洞攻击' : '③ 故障演练';
+  btn.dataset.state = 'warn';
+  cardMeta.textContent = '不适用 · 没跑';
+  fillPanel(ui, {
+    meta: `第 0 步判定：这个目录是「${prof.kindLabel}」→ ${name} 不适用`,
+    pills: [['不适用', 'x']],
+    conclusion: `${name} 不适用于这个目录：${a.why}`,
+    tone: 'warn',
+    notes: null,
+    summary: '',
+    linkUrl: null,
+    action: { label: '仍要演示（打沙箱，不碰你的目录）', onClick: onDemo },
+  });
+}
+
+async function runRedteamTest(demo) {
   const btn = $('#btnRedteam');
   if (btn.disabled) return;
+  const prof = await ensureProfile();
+  if (!prof) return;
   const cardMeta = $('#stRedteam');
+  const app = prof.applicable.redteam;
+  if (app.state === 'na' && demo !== true) {
+    const ui = armTestPanel('#rtPanel');
+    showNotApplicable(ui, btn, cardMeta, 'redteam', prof, () => runRedteamTest(true));
+    return;
+  }
+  const isDemo = app.state === 'na' && demo === true;
   btn.disabled = true;
   btn.dataset.state = 'running';
   cardMeta.textContent = '正在打…（本机沙箱）';
   const ui = armTestPanel('#rtPanel');
-  ui.sum.textContent = '跑着…（8 个角色 × 17 条剧本：攻击 → 修复 → 复测 → 第六问，通常几秒）';
+  ui.sum.textContent = isDemo
+    ? '跑着…（演示：打的是工具自带的内置沙箱 —— 虚拟用户 / 虚拟订单，不是你的目录）'
+    : '跑着…（8 个角色 × 17 条剧本：攻击 → 打补丁（参考实现）→ 复测 → 第六问，通常几秒）';
 
   try {
-    const p = await postJson('/api/redteam', {});
+    const p = await postJson('/api/redteam', isDemo ? { demo: true } : {});
     const s = p.stats || {};
     const tone = p.verdict.code === 'stop' ? 'bad' : 'warn';
     btn.dataset.state = tone;
-    cardMeta.textContent = `打穿 ${s.gapScenes} 个场景 · 已收口 ${s.closedScenes} · ${p.verdict.label}`;
+    cardMeta.textContent = `${p.demo ? '演示 · ' : ''}打穿 ${s.gapScenes} 个场景 · 已收口 ${s.closedScenes} · ${p.verdict.label}`;
     fillPanel(ui, {
-      meta: `${s.personas} 个角色 × ${s.moves} 条剧本（${s.attack} 个攻击场景 + ${s.compliance} 项合规留痕验证）`
+      meta: (p.demo ? '【演示】打的是内置沙箱，不是你的目录 · ' : '')
+        + `${s.personas} 个角色 × ${s.moves} 条剧本（${s.attack} 个攻击场景 + ${s.compliance} 项合规留痕验证）`
         + ` · ${s.providers} 个模型（真模型在选招的 ${s.liveProviders} 个） · 本次 ${p.ranAt}`,
       pills: [
+        ...(p.demo ? [['演示 · 打的是内置沙箱', 'x']] : []),
         [`打穿的场景 ${s.gapScenes}`, 'x'],
         [`已收口 ${s.closedScenes}`, 'g'],
         [`未收口 ${s.openScenes}`, s.openScenes ? 'r' : 'x'],
@@ -771,29 +930,42 @@ async function runRedteamTest() {
   }
 }
 
-async function runReliabilityTest() {
+async function runReliabilityTest(demo) {
   const btn = $('#btnReliability');
   if (btn.disabled) return;
+  const prof = await ensureProfile();
+  if (!prof) return;
   const cardMeta = $('#stReliability');
+  const app = prof.applicable.reliability;
+  if (app.state === 'na' && demo !== true) {
+    const ui = armTestPanel('#relPanel');
+    showNotApplicable(ui, btn, cardMeta, 'reliability', prof, () => runReliabilityTest(true));
+    return;
+  }
+  const isDemo = app.state === 'na' && demo === true;
   btn.disabled = true;
   btn.dataset.state = 'running';
   cardMeta.textContent = '正在跑…（会真杀子进程再重启，约 10 秒）';
   const ui = armTestPanel('#relPanel');
-  ui.sum.textContent = '跑着…（7 个故障场景 × 基线与修复后 + 正常用户对照组，通常十秒内）';
+  ui.sum.textContent = isDemo
+    ? '跑着…（演示：跑的是工具自带的内置沙箱 —— 虚拟订单 / 虚拟支付，不是你的目录）'
+    : '跑着…（7 个故障场景 × 没保护与参考实现 + 正常用户对照组，通常十秒内）';
 
   try {
-    const p = await postJson('/api/reliability', {});
+    const p = await postJson('/api/reliability', isDemo ? { demo: true } : {});
     const s = p.stats || {};
     const tone = p.verdict.code === 'stop' ? 'bad' : 'warn';
     btn.dataset.state = tone;
-    cardMeta.textContent = `基线失控 ${s.baselineFailed}/${s.scenarios} · 修复后通过 ${s.fixedPassed}/${s.scenarios}`;
+    cardMeta.textContent = `${p.demo ? '演示 · ' : ''}没保护失控 ${s.baselineFailed}/${s.scenarios} · 参考实现通过 ${s.fixedPassed}/${s.scenarios}`;
     const ctrl = s.control?.fixed ? `${s.control.fixed.allowed}/${s.control.fixed.total}` : '未跑';
     fillPanel(ui, {
-      meta: `${s.scenarios} 个故障场景（${s.fixable} 个单点 + ${s.overload} 个交叉地带）`
+      meta: (p.demo ? '【演示】跑的是内置沙箱，不是你的目录 · ' : '')
+        + `${s.scenarios} 个故障场景（${s.fixable} 个单点 + ${s.overload} 个交叉地带）`
         + ` · ${s.runs} 次运行 · ${s.policies} 个可靠性开关 · 本次 ${p.ranAt}`,
       pills: [
-        [`基线失控 ${s.baselineFailed}/${s.scenarios}`, 'r'],
-        [`修复后通过 ${s.fixedPassed}/${s.scenarios}`, 'g'],
+        ...(p.demo ? [['演示 · 跑的是内置沙箱', 'x']] : []),
+        [`没保护失控 ${s.baselineFailed}/${s.scenarios}`, 'r'],
+        [`参考实现通过 ${s.fixedPassed}/${s.scenarios}`, 'g'],
         [`正常用户对照组 ${ctrl}`, 'x'],
       ],
       conclusion: p.conclusion,
@@ -885,7 +1057,7 @@ function icon(kind) {
 $('#pickerMask').addEventListener('click', () => { $('#picker').hidden = true; });
 $('#pickerClose').addEventListener('click', () => { $('#picker').hidden = true; });
 $('#pickerPick').addEventListener('click', () => {
-  if (pickerPath) $('#target').value = pickerPath;
+  if (pickerPath) { $('#target').value = pickerPath; pickedKind = ''; refreshProfile(); }
   $('#picker').hidden = true;
 });
 

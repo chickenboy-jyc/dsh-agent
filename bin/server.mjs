@@ -18,6 +18,7 @@ import { resolveDsh, readApiKey, apiKeyStatus } from '../lib/dsh-driver.mjs';
 import { writeKeyFile, cleanKey, KNOWN, readKeyFile } from '../lib/redteam/providers.mjs';
 import { reportEngineFreshness } from '../lib/engine-fresh.mjs';
 import { runCheckup } from '../lib/checkup.mjs';
+import { profileTarget } from '../lib/profile.mjs';
 import { runRedteam } from '../lib/redteam/runner.mjs';
 import { renderSummaryText } from '../lib/redteam/report.mjs';
 import { runReliability } from '../lib/reliability/runner.mjs';
@@ -74,6 +75,7 @@ const BUILD_FILES = [
   'lib/reliability/report.mjs',
   'lib/reliability/chaos.mjs',
   'lib/reliability/target.mjs',
+  'lib/profile.mjs',
   'web/app.js',
   'web/index.html',
   'web/style.css',
@@ -444,6 +446,34 @@ function handleReplay(req, res, url) {
 //
 // 为什么不走 SSE：它本身就是一次 3 秒的同步计算，搞成流式只会
 // 增加出错的地方（帧拼装、断线重连），收益是省 3 秒等待 —— 不值。
+// ─────────────────────── 第 0 步 · 这是什么 ───────────────────────
+//
+// 用户原话（2026-12-18）：「在测试开始之前第一步 你是要先理解这是个什么东西 再能从这个东西
+// 里面做出对应的诊断，否则就跟挂错号一样 你明明是肚子疼 却给你腿去做CT」。
+//
+// 选完目录先问这一句：它是什么、哪项测试对它有意义。判不准就明说，并且允许手选类型。
+async function handleProfile(req, res) {
+  let body = '';
+  for await (const chunk of req) body += chunk;
+  let p;
+  try { p = JSON.parse(body || '{}'); } catch { return json(res, 400, { error: 'body 不是合法 JSON' }); }
+  const target = p.target;
+  if (!target) return json(res, 400, { error: '缺少 target' });
+  const abs = path.resolve(target);
+  let st;
+  try { st = fs.statSync(abs); } catch { return json(res, 400, { error: `路径不存在：${abs}` }); }
+  if (!st.isDirectory()) return json(res, 400, { error: `不是一个目录：${abs}` });
+
+  let prof;
+  try { prof = profileTarget(abs, { kind: typeof p.kind === 'string' ? p.kind : undefined }); }
+  catch (e) { return json(res, 500, { error: `认不出这是什么：${e.message}` }); }
+  logLine('info', `第 0 步 ${abs}`, {
+    kind: prof.kind, source: prof.source,
+    rt: prof.applicable.redteam.state, rel: prof.applicable.reliability.state,
+  });
+  return json(res, 200, prof);
+}
+
 async function handleCheckup(req, res) {
   let body = '';
   for await (const chunk of req) body += chunk;
@@ -644,7 +674,13 @@ function handleReport(req, res, url) {
 }
 
 async function handleRedteam(req, res) {
-  req.resume();   // 不读参数，但要把 body 收完，否则 keep-alive 连接复用会卡住
+  // 读 body：只认一个字段 demo（用户看了「② 对这类项目不适用」之后还是点了「仍要演示」）。
+  // 仍然**不接 target** —— 这两项打的永远是内置沙箱，收 target 会让人以为「它测了我的项目」。
+  let raw = '';
+  for await (const chunk of req) raw += chunk;
+  let opt = {};
+  try { opt = JSON.parse(raw || '{}'); } catch { opt = {}; }
+  const demo = opt.demo === true;
   if (RUNNING_TESTS.has('redteam')) {
     return json(res, 409, { error: '② 业务漏洞攻击 正在跑，等它跑完再点。' });
   }
@@ -665,15 +701,21 @@ async function handleRedteam(req, res) {
     const withGap = scenes.filter((s) => s.gapFound === true);
     const closedScenes = withGap.filter((s) => s.closed === true).length;
 
-    logLine('info', `红队 ${outDir}`, {
-      verdict: report.verdict.code, gap: withGap.length, closed: closedScenes, open: vf.open ?? 0,
+    logLine('info', `红队${demo ? '（演示）' : ''} ${outDir}`, {
+      verdict: report.verdict.code, gap: withGap.length, closed: closedScenes, open: vf.open ?? 0, demo,
     });
+    // 演示 = 用户选的目录判出来不适用 ② / ③，但还是要看沙箱跑一遍。
+    // 结论第一句就必须写清「打的是内置沙箱，不是你的项目」—— 不然后面所有数字都会被读成在说它。
+    const demoNote = demo
+      ? '【演示】你选的目录判出来不适用 ②；这次打的是工具自带的内置沙箱（虚拟用户 / 虚拟订单），不是你的项目。'
+      : '';
     return json(res, 200, {
       ok: true,
       test: 'redteam',
+      demo,
       ranAt: report.stamp,
       verdict: report.verdict,
-      conclusion: report.conclusion,
+      conclusion: demoNote + report.conclusion,
       summary: renderSummaryText(report),
       stats: {
         personas: report.personas.length,
@@ -700,7 +742,11 @@ async function handleRedteam(req, res) {
 }
 
 async function handleReliability(req, res) {
-  req.resume();
+  let raw = '';
+  for await (const chunk of req) raw += chunk;
+  let opt = {};
+  try { opt = JSON.parse(raw || '{}'); } catch { opt = {}; }
+  const demo = opt.demo === true;
   if (RUNNING_TESTS.has('reliability')) {
     return json(res, 409, { error: '③ 故障演练 正在跑，等它跑完再点。' });
   }
@@ -712,15 +758,19 @@ async function handleReliability(req, res) {
     const st = report.stats || {};
     const ev = report.evidence || {};
 
-    logLine('info', `故障演练 ${outDir}`, {
-      verdict: report.verdict.code, baselineFailed: st.baselineFailed, fixedPassed: st.fixedPassed, runs: st.runs,
+    logLine('info', `故障演练${demo ? '（演示）' : ''} ${outDir}`, {
+      verdict: report.verdict.code, baselineFailed: st.baselineFailed, fixedPassed: st.fixedPassed, runs: st.runs, demo,
     });
+    const demoNote = demo
+      ? '【演示】你选的目录判出来不适用 ③；这次跑的是工具自带的内置沙箱（虚拟订单 / 虚拟支付），不是你的项目。'
+      : '';
     return json(res, 200, {
       ok: true,
       test: 'reliability',
+      demo,
       ranAt: report.stamp,
       verdict: report.verdict,
-      conclusion: report.conclusion,
+      conclusion: demoNote + report.conclusion,
       summary: renderRelSummaryText(report),
       stats: {
         scenarios: st.scenarios, fixable: st.fixable, overload: st.overload,
@@ -839,10 +889,11 @@ function handleTrace(req, res, url) {
 // 不放在各个 handler 里，是因为那样每加一个写接口就要记得加一次，忘一个就漏一个 ——
 // 和"判据要声明 needsScan"是同一个道理：能统一就别分散。
 //
+// /api/profile 是读目录 —— 会被别的网页借去「探目录里有什么」，一样要过闸。
 // ② /api/redteam 和 ③ /api/reliability 也算写接口：它们不烧 token，
 // 但会在 runs/ 下落盘报告、并起子进程/监听端口。别的网页不该能替用户发起。
 const WRITE_ROUTES = new Set([
-  '/api/checkup', '/api/run', '/api/run/stream', '/api/redteam', '/api/reliability',
+  '/api/profile', '/api/checkup', '/api/run', '/api/run/stream', '/api/redteam', '/api/reliability',
   // 2026-12-18：首页填 API key 的两个入口。
   // 别看 /api/key/test「只是测一下」—— 它会拿着 key 往 api.deepseek.com 发请求，
   // 别的网页不该能借我们的手带着用户的 key 出去。一样过 sameOrigin 闸。
@@ -897,6 +948,7 @@ const server = http.createServer(async (req, res) => {
     if (req.method === 'GET' && url.pathname === '/api/key') return json(res, 200, keyStatusAll());
     if (req.method === 'POST' && url.pathname === '/api/key') return await handleKeySave(req, res);
     if (req.method === 'POST' && url.pathname === '/api/key/test') return await handleKeyTest(req, res);
+    if (req.method === 'POST' && url.pathname === '/api/profile') return await handleProfile(req, res);
     if (req.method === 'POST' && url.pathname === '/api/checkup') return await handleCheckup(req, res);
     if (req.method === 'POST' && url.pathname === '/api/redteam') return await handleRedteam(req, res);
     if (req.method === 'POST' && url.pathname === '/api/reliability') return await handleReliability(req, res);

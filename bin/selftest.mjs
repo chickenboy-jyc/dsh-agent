@@ -3565,7 +3565,9 @@ function srcOfSafe(p) {
   ok('可靠性结论：全过也只判「不能当通过」（limited），canShip 恒 false；结论写明「故障是沙箱开关模拟的，不等于系统已经可靠」',
     !!rep && rep.verdict.code === 'limited' && rep.verdict.label === '不能当通过' && rep.verdict.canShip === false
     && /不能当通过/.test(rep.conclusion) && /不等于系统已经可靠/.test(rep.conclusion)
-    && /基线全部失控/.test(rep.conclusion) && /正常用户对照组 7\/7/.test(rep.conclusion),
+    && /没保护时全部失控/.test(rep.conclusion) && /正常用户对照组 7\/7/.test(rep.conclusion)
+    && /参考实现是沙箱里写好的保护代码（不是你的项目被改了）/.test(rep.conclusion)
+    && !/修复后/.test(rep.conclusion),
     repErr || (rep && rep.conclusion));
 
   const relHtml = rep ? renderRelReportHtml(rep) : '';
@@ -3591,7 +3593,8 @@ function srcOfSafe(p) {
     /三项测试是分开跑的（这一份只测第 ③ 项）/.test(relHtml) && /代码体检/.test(relHtml) && /业务漏洞攻击/.test(relHtml)
     && /没跑（单独跑、单独出报告）/.test(relHtml) && /就是这一份/.test(relHtml) && /这一份报告里没有任何 ① 或 ② 的结论/.test(relHtml)
     && /故障前后账本对得上/.test(relHtml) && /统计口径/.test(relHtml)
-    && /f_load_spike/.test(relHtml) && /未通过 · 失控/.test(relHtml) && /修复后/.test(relHtml)
+    && /f_load_spike/.test(relHtml) && /未通过 · 失控/.test(relHtml) && /参考实现/.test(relHtml)
+    && /不是你的项目被改了/.test(relHtml) && !/修复后/.test(relHtml)
     && /业务规则代价/.test(relHtml) && /正常用户对照组/.test(relHtml) && /证据（这次结论是怎么被证明的）/.test(relHtml)
     && /不能等同于系统已经可靠/.test(relHtml) && /canShip = false/.test(relHtml)
     && /HTTP 200 不代表业务成功/.test(relHtml)
@@ -3604,9 +3607,10 @@ function srcOfSafe(p) {
   ok('可靠性报告 终端：开头写清「三项测试是分开跑的」/ 判据 / 口径 / 场景表 / 逐场景 / 开关与代价 / 对照组 / 证据 / 结论',
     /三项测试是分开跑的/.test(relSum) && /③ 故障演练（可靠性 · 本报告）/.test(relSum) && /这份报告就是它/.test(relSum)
     && /不在这一份里（单独跑、单独出报告）/.test(relSum)
-    && /故障前后账本对得上/.test(relSum) && /基线 7\/7 失控 · 修复后 7\/7 通过/.test(relSum)
+    && /故障前后账本对得上/.test(relSum) && /没保护 7\/7 失控 · 参考实现 7\/7 通过/.test(relSum)
+    && /不是你的项目被改了/.test(relSum) && !/修复后/.test(relSum)
     && /── 1\/7 · f_crash_restart/.test(relSum) && /账本  orderOk=true/.test(relSum)
-    && /业务规则代价/.test(relSum) && /正常用户对照组/.test(relSum) && /基线 7\/7 通过 · 修复后 7\/7 通过/.test(relSum)
+    && /业务规则代价/.test(relSum) && /正常用户对照组/.test(relSum) && /没保护 7\/7 通过 · 参考实现 7\/7 通过/.test(relSum)
     && /没测的（诚实边界）/.test(relSum) && /verdict.code = limited/.test(relSum) && !/undefined/.test(relSum)
     && !/体系定位/.test(relSum),
     relSum.split('\n').slice(0, 6).join(' / '));
@@ -3620,8 +3624,8 @@ function srcOfSafe(p) {
     !!relNf && relNf.verdict.code === 'incomplete' && relNf.verdict.canShip === false
     && relNf.scenarios.every(s => s.fixed === null) && relNf.stats.fixedPassed === 0 && relNf.stats.runs === 8
     && relNf.control.fixed === null
-    && /没有跑修复后复测（--no-fix）/.test(relNf.conclusion)
-    && /未运行（--no-fix）/.test(nfSum) && /修复后未跑（--no-fix）/.test(nfSum) && /没跑完整/.test(nfSum),
+    && /没有跑参考实现复测（--no-fix）/.test(relNf.conclusion)
+    && /未运行（--no-fix）/.test(nfSum) && /参考实现未跑（--no-fix）/.test(nfSum) && /没跑完整/.test(nfSum),
     relNfErr || (relNf && relNf.conclusion));
 
   // —— CLI：--list / --help / --json 与退出码 ——
@@ -3636,7 +3640,7 @@ function srcOfSafe(p) {
   const rl = relCli(['--list']);
   ok('可靠性 CLI：--list 列出 7 个场景（含交叉地带）、6 个开关与业务规则代价、过载并发上限',
     rl.code === 0 && /可靠性故障场景库（故障演练 · 独立测试 · 7 个故障场景/.test(rl.out)
-    && /可靠性开关（基线全关 \/ 修复后全开）6 个/.test(rl.out) && /业务规则代价（待产品拍板）/.test(rl.out)
+    && /可靠性开关（没保护全关 \/ 加上参考实现全开）6 个/.test(rl.out) && /业务规则代价（待产品拍板）/.test(rl.out)
     && /过载保护并发上限：8/.test(rl.out) && /f_load_spike/.test(rl.out),
     `code=${rl.code}`);
   const rh = relCli(['--help']);
@@ -3683,14 +3687,15 @@ function srcOfSafe(p) {
     && /这一份只覆盖 ②/.test(html) && /这一份只覆盖 ③/.test(html));
   ok('前端：三个按钮各调各的接口（/api/checkup + /api/run/stream、/api/redteam、/api/reliability）',
     /\$\('#btnRun'\)\.addEventListener\('click', runEngineering\)/.test(appSrc)
-    && /\$\('#btnRedteam'\)\.addEventListener\('click', runRedteamTest\)/.test(appSrc)
-    && /\$\('#btnReliability'\)\.addEventListener\('click', runReliabilityTest\)/.test(appSrc)
+    && /\$\('#btnRedteam'\)\.addEventListener\('click', \(\) => runRedteamTest\(\)\)/.test(appSrc)
+    && /\$\('#btnReliability'\)\.addEventListener\('click', \(\) => runReliabilityTest\(\)\)/.test(appSrc)
     && /postJson\('\/api\/redteam'/.test(appSrc) && /postJson\('\/api\/reliability'/.test(appSrc)
     && /fetch\('\/api\/checkup'/.test(appSrc));
   const feSlice = appSrc.slice(appSrc.indexOf('async function runRedteamTest'), appSrc.indexOf('// ─────────────────────────── 目录选择'));
-  ok('前端：②③ 不带 target（不拿用户目录当靶子），也不动顶部状态点（那个点只表示 ① 的灯板，不是三项的综合分）',
+  ok('前端：②③ 不带 target（不拿用户目录当靶子），也不动顶部状态点（那个点只表示 ① 的灯板，不是三项的综合分）；只有演示模式才带 demo:true',
     feSlice.length > 200 && !/target\s*:/.test(feSlice) && !/setDot\(/.test(feSlice)
-    && /postJson\('\/api\/redteam', \{\}\)/.test(feSlice) && /postJson\('\/api\/reliability', \{\}\)/.test(feSlice));
+    && /postJson\('\/api\/redteam', isDemo \? \{ demo: true \} : \{\}\)/.test(feSlice)
+    && /postJson\('\/api\/reliability', isDemo \? \{ demo: true \} : \{\}\)/.test(feSlice));
   ok('服务端：两个新写接口都在 WRITE_ROUTES 里（别的网页不能替用户发起），且各有一把「同一项只跑一次」的锁',
     /const WRITE_ROUTES = new Set\(\[/.test(serverSrc) && /'\/api\/redteam'/.test(serverSrc) && /'\/api\/reliability'/.test(serverSrc)
     && /const RUNNING_TESTS = new Set\(\);/.test(serverSrc)
@@ -3776,6 +3781,90 @@ function srcOfSafe(p) {
       ok('③ 报告：/api/report?test=reliability 拿得到本次最新报告（html 原文）',
         rlHtml.status === 200 && /可靠性测试报告/.test(rlHtmlText) && rlHtmlText.length > 5000,
         `status=${rlHtml.status} len=${rlHtmlText.length}`);
+      ok('③ 摘要用的新口径：没保护 / 参考实现（不再把沙箱开关写成「修复后」）',
+        /没保护 7\/7 失控 · 参考实现 7\/7 通过/.test(rlBody.summary || '') && !/修复后/.test(rlBody.summary || '')
+        && /不是你的项目被改了/.test(rlBody.summary || ''));
+      ok('②③ 普通模式（不传 demo）：响应 demo=false、结论里没有【演示】',
+        rtBody.demo === false && !/【演示】/.test(rtBody.conclusion || '')
+        && rlBody.demo === false && !/【演示】/.test(rlBody.conclusion || ''));
+
+      // —— 第 0 步：POST /api/profile（这是什么 + 三项测试各自适用不适用） ——
+      // 用户原话：「就跟挂错号一样 你明明是肚子疼 却给你腿去做CT」。
+      const profTmp = fs.mkdtempSync(path.join(os.tmpdir(), 'dsh-prof-'));
+      const mkFix = (name, files) => {
+        const d = path.join(profTmp, name);
+        fs.mkdirSync(d, { recursive: true });
+        for (const [f, c] of Object.entries(files)) {
+          const fp = path.join(d, f);
+          fs.mkdirSync(path.dirname(fp), { recursive: true });
+          fs.writeFileSync(fp, c);
+        }
+        return d;
+      };
+      const pStatic = mkFix('static', { 'index.html': '<!doctype html><h1>hi</h1><script src="a.js"></script>', 'a.js': 'console.log(1)' });
+      const pShop = mkFix('shop', {
+        'package.json': JSON.stringify({ name: 'shop', description: '卖东西的小店', dependencies: { express: '^4', 'better-sqlite3': '^9' } }),
+        'server.js': "const express=require('express');const app=express();\napp.post('/api/order',(q,s)=>s.end());\napp.post('/api/refund',(q,s)=>s.end());\napp.post('/api/coupon/claim',(q,s)=>s.end());\napp.post('/api/login',(q,s)=>s.end());\napp.listen(3000);",
+      });
+      const pCli = mkFix('cli', { 'package.json': JSON.stringify({ name: 'cli', bin: { c: './bin.js' } }), 'bin.js': '#!/usr/bin/env node\nconsole.log(1)' });
+      const pEmpty = mkFix('empty', { 'readme.txt': 'nothing here' });
+      const pp = async (body) => {
+        const r = await fetch(`${base}/api/profile`, { method: 'POST', headers: H, body: JSON.stringify(body) });
+        // 解析失败不吞：把原因塞进 parseError，断言挂了能看出是「回的不是 JSON」而不是「字段不对」
+        const j = await r.json().catch((e) => ({ parseError: e.message }));
+        return { s: r.status, j };
+      };
+      const pfStatic = await pp({ target: pStatic });
+      const pfShop = await pp({ target: pShop });
+      const pfCli = await pp({ target: pCli });
+      const pfEmpty = await pp({ target: pEmpty });
+      const pfManual = await pp({ target: pShop, kind: 'static-page' });
+      const pfManualBack = await pp({ target: pStatic, kind: 'backend-api' });
+      const pfNo = await pp({});
+      const pfNf = await pp({ target: path.join(profTmp, 'nope') });
+      const pfFile = await pp({ target: path.join(pShop, 'package.json') });
+      ok('第 0 步 /api/profile：自动判「这是什么」（静态页 / 后端 API / CLI / 空目录）并给出三项测试的适用性',
+        pfStatic.s === 200 && pfStatic.j.schema === 'xifu-profile/1' && pfStatic.j.source === 'auto'
+        && pfStatic.j.kind === 'static-page' && pfStatic.j.applicable.redteam.state === 'na' && pfStatic.j.applicable.reliability.state === 'na'
+        && pfShop.s === 200 && pfShop.j.kind === 'backend-api' && pfShop.j.applicable.redteam.state === 'ok' && pfShop.j.applicable.reliability.state === 'ok'
+        && pfShop.j.what === '卖东西的小店' && /package\.json/.test(pfShop.j.whatFrom)
+        && pfCli.s === 200 && pfCli.j.kind === 'cli' && pfCli.j.applicable.redteam.state === 'na' && pfCli.j.applicable.reliability.state === 'na'
+        && pfEmpty.s === 200 && pfEmpty.j.kind === 'unknown' && pfEmpty.j.applicable.redteam.state === 'unsure'
+        && Array.isArray(pfShop.j.kindOptions) && pfShop.j.kindOptions.length >= 8
+        && Array.isArray(pfShop.j.evidence) && pfShop.j.evidence.some((e) => e.file === 'server.js' && e.line > 0)
+        && /静态页没有后端接口/.test(pfStatic.j.applicable.redteam.why),
+        `static=${pfStatic.j.kind}/${pfStatic.j.applicable && pfStatic.j.applicable.redteam.state} shop=${pfShop.j.kind}/${pfShop.j.applicable && pfShop.j.applicable.redteam.state} cli=${pfCli.j.kind} empty=${pfEmpty.j.kind}`);
+      ok('第 0 步 /api/profile：类型可以手改（source=manual、autoKind 留底，适用性跟着手选的类型走）',
+        pfManual.s === 200 && pfManual.j.source === 'manual' && pfManual.j.kind === 'static-page' && pfManual.j.autoKind === 'backend-api'
+        && pfManual.j.applicable.redteam.state === 'na' && pfManual.j.applicable.reliability.state === 'na'
+        && pfManualBack.s === 200 && pfManualBack.j.source === 'manual' && pfManualBack.j.kind === 'backend-api'
+        && pfManualBack.j.applicable.reliability.state === 'ok',
+        `manual=${pfManual.j.source}/${pfManual.j.kind}/${pfManual.j.applicable && pfManual.j.applicable.redteam.state}`);
+      ok('第 0 步 /api/profile：缺 target / 路径不存在 / 不是目录 → 400 说清原因；接口在 WRITE_ROUTES 里（别的网页不能借它探目录）',
+        pfNo.s === 400 && /缺少 target/.test(pfNo.j.error || '')
+        && pfNf.s === 400 && /路径不存在/.test(pfNf.j.error || '')
+        && pfFile.s === 400 && /不是一个目录/.test(pfFile.j.error || '')
+        && /'\/api\/profile'/.test(serverSrc) && /req\.method === 'POST' && url\.pathname === '\/api\/profile'/.test(serverSrc)
+        && /'lib\/profile\.mjs'/.test(serverSrc),
+        `no=${pfNo.s} nf=${pfNf.s} file=${pfFile.s}`);
+      ok('第 0 步 页面：选完目录先出画像卡（#profile / #pfType 手选 / #pfApp 适用性三行），②③ 不适用时给「仍要演示（打沙箱）」',
+        /id="profile"/.test(html) && /id="pfType"/.test(html) && /id="pfApp"/.test(html)
+        && /id="rtAct"/.test(html) && /id="relAct"/.test(html)
+        && /postJson\('\/api\/profile'/.test(appSrc) && /function renderProfile\(/.test(appSrc)
+        && /function showNotApplicable\(/.test(appSrc) && /仍要演示（打沙箱，不碰你的目录）/.test(appSrc)
+        && /KIND_WORD = \{ ok: '适用', na: '不适用', unsure: '不确定' \}/.test(appSrc)
+        && /参考实现通过/.test(appSrc) && /没保护失控/.test(appSrc) && !/修复后通过/.test(appSrc));
+      try { fs.rmSync(profTmp, { recursive: true, force: true }); } catch { /* 删不掉不影响结论 */ }
+
+      // —— 演示模式：用户看了「② 不适用于这个目录」之后仍点「仍要演示（打沙箱）」 ——
+      const rtDemo = await fetch(`${base}/api/redteam`, { method: 'POST', headers: H, body: JSON.stringify({ demo: true }) });
+      const rtDemoBody = await rtDemo.json().catch((e) => ({ parseError: e.message }));
+      ok('第 0 步 · 演示：POST /api/redteam {demo:true} → demo=true、结论以【演示】开头，写明打的是内置沙箱不是你的目录',
+        rtDemo.status === 200 && rtDemoBody.demo === true
+        && /^【演示】你选的目录判出来不适用 ②；这次打的是工具自带的内置沙箱（虚拟用户 \/ 虚拟订单），不是你的项目。/.test(rtDemoBody.conclusion || '')
+        && rtDemoBody.verdict && rtDemoBody.verdict.canShip === false
+        && /【演示】你选的目录判出来不适用 ③；这次跑的是工具自带的内置沙箱（虚拟订单 \/ 虚拟支付），不是你的项目。/.test(serverSrc),
+        `status=${rtDemo.status} demo=${rtDemoBody.demo} conclusion=${String(rtDemoBody.conclusion || rtDemoBody.error || '').slice(0, 60)}`);
 
       const badRep = await fetch(`${base}/api/report?test=..%2F..%2Fpackage.json`);
       const badBody = await badRep.json().catch((e) => ({ parseError: e.message }));

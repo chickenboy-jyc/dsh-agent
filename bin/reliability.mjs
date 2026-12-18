@@ -2,7 +2,7 @@
 // 可靠性测试 CLI（故障演练 · 独立测试：和代码体检、业务漏洞攻击分开跑）：薄薄一层，场景/开关/判据全在 lib/reliability/。
 //
 // 用法：
-//   node bin/reliability.mjs                 全量：7 个故障场景 × （基线 / 修复后）+ 正常用户对照组
+//   node bin/reliability.mjs                 全量：7 个故障场景 × （没保护 / 加上参考实现）+ 正常用户对照组
 //   node bin/reliability.mjs --list          列出 7 个故障场景与 6 个可靠性开关（含业务规则代价）
 //   node bin/reliability.mjs --no-fix        只跑基线（没有任何可靠性保护），不复测
 //   node bin/reliability.mjs --json          把 report.json 打到 stdout
@@ -10,7 +10,9 @@
 //   node bin/reliability.mjs --open          跑完用 Chrome / Edge 打开报告
 //   node bin/reliability.mjs --no-write      不落盘任何报告
 //
-// 退出码：0 = 全收口（仍显示「不能当通过」）· 1 = 修复后仍有场景没过（不能上）· 2 = 没跑完整 · 64 = 参数错
+// 退出码：0 = 全收口（仍显示「不能当通过」）· 1 = 加上参考实现后仍有场景没过（不能上）· 2 = 没跑完整 · 64 = 参数错
+//
+// 「参考实现」= 沙箱里写好的保护代码（6 个可靠性开关全开），不是你的项目被改了；要改你的代码是另一件事（① 的 --fix-plan 只出改法交接卡、不改文件）。
 //
 // 边界：只跑本机沙箱子进程（127.0.0.1 · 临时目录 · 虚拟数据 / 虚拟支付）。
 // 故障注入是沙箱开关模拟的表现，不是真掐网线 / 真写满磁盘；没测的东西写在报告「诚实边界」里。
@@ -74,7 +76,7 @@ if (has('--list')) {
     console.log(`    修法：${(s.fixes || []).join(' + ') || '—'}`);
   }
   console.log('');
-  console.log(`可靠性开关（基线全关 / 修复后全开）${RELIABILITY_POLICY_KEYS.length} 个：`);
+  console.log(`可靠性开关（没保护全关 / 加上参考实现全开）${RELIABILITY_POLICY_KEYS.length} 个（参考实现 = 沙箱里写好的保护代码，不是你的项目被改了）：`);
   for (const k of RELIABILITY_POLICY_KEYS) {
     const p = RELIABILITY_POLICIES[k];
     console.log(`  · ${k}  ${p.name}`);

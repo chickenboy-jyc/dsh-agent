@@ -702,3 +702,44 @@ select option { background: #0d1729; color: var(--ink); }
 .kp-msg.ok { color: var(--green-ink); }
 .kp-msg.bad { color: var(--red-ink); }
 .kp-note { margin: 8px 0 0; font-size: 11.5px; color: var(--orange-ink); line-height: 1.6; }
+
+/* ─────────── 第 0 步 · 这是什么（2026-12-18 加） ───────────
+   用户原话：「就跟挂错号一样 你明明是肚子疼 却给你腿去做CT」。
+   选完目录先给一张分诊卡：一句话这是什么 + 类型（可手改）+ 三项测试各自适用性。
+   不适用就写「不适用 + 为什么」，别让人跑完一圈才发现测的东西跟自己无关。 */
+.profile {
+  margin-top: 14px; padding: 14px 17px 13px;
+  background: var(--panel); border: 1px solid var(--line); border-radius: var(--radius);
+  box-shadow: var(--shadow), var(--glow);
+}
+.pf-head { display: flex; align-items: center; gap: 10px; flex-wrap: wrap; }
+.pf-step {
+  font-size: 10.5px; font-weight: 700; letter-spacing: .06em; color: var(--accent-ink);
+  background: var(--accent); border-radius: 99px; padding: 2px 8px; flex: none;
+}
+.pf-head h2 { margin: 0; font-size: 15px; font-weight: 650; color: var(--ink); }
+.pf-src { font-size: 11.5px; color: var(--ink-3); margin-left: auto; }
+.pf-what { margin: 9px 0 0; font-size: 13.5px; color: var(--ink); line-height: 1.7; }
+.pf-from { margin: 3px 0 0; font-size: 11.5px; color: var(--ink-3); }
+.pf-types { display: flex; align-items: center; gap: 9px; margin-top: 11px; flex-wrap: wrap; }
+.pf-types label { font-size: 12px; color: var(--ink-2); }
+.pf-types select { height: 30px; padding: 0 9px; font-size: 12px; }
+.pf-conf { font-size: 11.5px; color: var(--ink-3); }
+.pf-app { list-style: none; margin: 12px 0 0; padding: 0; display: grid; gap: 6px; }
+.pf-item { display: flex; align-items: baseline; gap: 8px; font-size: 12.5px; line-height: 1.65; }
+.pf-no { color: var(--ink-3); flex: none; width: 16px; }
+.pf-name { color: var(--ink); font-weight: 600; flex: none; min-width: 92px; }
+.pf-state { flex: none; font-size: 11px; border-radius: 99px; padding: 1px 8px; font-weight: 600; }
+.pf-item[data-state="ok"] .pf-state { color: var(--green-ink); background: var(--green-bg); }
+.pf-item[data-state="na"] .pf-state { color: var(--ink-3); background: var(--gray-bg); }
+.pf-item[data-state="unsure"] .pf-state { color: var(--orange-ink); background: var(--orange-soft); }
+.pf-why { color: var(--ink-2); flex: 1 1 240px; min-width: 0; }
+.pf-ev { margin-top: 11px; font-size: 12px; color: var(--ink-2); }
+.pf-ev summary { cursor: pointer; color: var(--ink-3); font-size: 11.5px; user-select: none; }
+.pf-ev ul { margin: 7px 0 0; padding-left: 18px; }
+.pf-ev li { font-family: var(--mono); font-size: 11.5px; color: var(--ink-2); line-height: 1.8; word-break: break-all; }
+.pf-note { margin: 9px 0 0; font-size: 11.5px; color: var(--ink-3); line-height: 1.7; }
+
+/* 「不适用」时唯一的按钮：仍要演示（打沙箱） */
+.na-act { margin: 12px 0 0; }
+.na-act .primary { height: 36px; padding: 0 16px; font-size: 12.5px; border-radius: 11px; }
