@@ -2749,7 +2749,7 @@ function srcOfSafe(p) {
       if (m.fix && m.steps.some(s => s.expect === 'block') && !m.fix.policies.length) moveShapes.push(`${m.id}: 有应拒绝步骤却没写修法`);
     }
   }
-  ok('红队：8 个角色、17 招写死在代码里，每招都有 环节 / 影响 / 步骤 / 修法（没有空壳招式）',
+  ok('红队：8 个角色、17 条剧本（16 个攻击场景 + 1 项合规留痕验证）写死在代码里，每招都有 环节 / 影响 / 步骤 / 修法（没有空壳招式）',
     PERSONAS.length === 8 && allMoves().length === 17 && new Set(PERSONAS.map(p => p.id)).size === 8 && moveShapes.length === 0,
     `角色 ${PERSONAS.length} 招式 ${allMoves().length} ${moveShapes.slice(0, 3).join('；')}`);
 
@@ -3050,7 +3050,7 @@ function srcOfSafe(p) {
   try {
     report = await runRedteam({ live: false, fix: true, seed: 1, outDir });
   } catch (e) { reportErr = e && e.message ? e.message : String(e); }
-  ok('红队闭环：全量跑通（8 角色 × 17 招 × 3 个回退模型 + 修复 + 复测）', !!report, reportErr);
+  ok('红队闭环：全量跑通（8 角色 × 17 条剧本 × 3 个回退模型 + 修复 + 复测）', !!report, reportErr);
 
   if (report) {
     ok('红队结论：默认 --mock 下判「没打完整」（回退模式不能当模型测过），canShip 恒 false',
@@ -3097,7 +3097,7 @@ function srcOfSafe(p) {
       report.target.kind === 'sandbox' && report.target.isolated === true
       && /^http:\/\/127\.0\.0\.1:/.test(report.target.url) && /sandbox-virtual/.test(report.target.note),
       JSON.stringify(report.target));
-    ok('红队攻击：17 招全打了一遍，基线打穿 16 招（剩 1 招 ticket_panic 本来就是正常操作）',
+    ok('红队攻击：17 条剧本全打了一遍，基线打穿 16 个攻击场景（剩 1 条 ticket_panic 本来就是合规留痕验证）',
       report.phaseAttack.matrix.length === 17 && report.phaseAttack.movesWithGap === 16
       && report.phaseAttack.matrix.filter(r => r.gapFound).length === 16,
       `matrix=${report.phaseAttack.matrix.length} gap=${report.phaseAttack.movesWithGap}`);

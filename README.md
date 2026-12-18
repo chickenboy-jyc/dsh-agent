@@ -9,6 +9,8 @@
 
 用 DeepSeek Harness 做底座的工程化体检 agent。给代码做"上线前体检"，回答一个问题：**这东西能不能上。**
 
+> **面试官看这份**：[`docs/面试速览.md`](docs/面试速览.md) —— 8 类用户 × 16 个攻击场景、两道防线、证据包、遇到的问题与解决、已知边界、追问应答，一份文档看完。
+
 **主干编排固定死。模型只负责三件事：拆任务域、目录外域的策略、解释结论。目录命中的域一律不调模型。中间全是确定性的。**
 
 <img src="docs/img/board.png" width="660" alt="灯板：12 盏灯分三组（会不会崩 / 出事看得见吗 / 能不能维护），每盏给绿红灰三态和一句为什么">
@@ -640,7 +642,7 @@ bin/agent.mjs         主干入口（CLI）｜ bin/server.mjs HTTP+SSE ｜ bin/r
 lib/orchestrator.mjs  五阶段编排 + 拆域校验 + 全量域保护 + 能力目录映射 + 四层对账单
 lib/guards.mjs        两层校验 + 动作分流   ｜  lib/trace.mjs NDJSON 全链路
 lib/dsh-driver.mjs    harness 调用（含 exe/asar/空格三个坑）
-lib/redteam/          红队：personas（8 角色 17 招）｜ sandbox（127.0.0.1 虚拟靶场）｜ providers（多模型选招）｜ runner（攻击→五问→修复→复测）｜ report
+lib/redteam/          红队：personas（8 角色 16 招 + 1 合规）｜ sandbox（127.0.0.1 虚拟靶场）｜ providers（多模型选招）｜ runner（攻击→五问→修复→复测）｜ report
 bin/redteam.mjs       红队 CLI（薄壳）｜ 产物在 runs/redteam-<时间戳>/
 lib/reliability/      被动故障（可靠性 · 独立测试 ③）：chaos（7 场景 6 开关）｜ target（故障注入+账本日志+状态机+队列+过载）｜ child（子进程入口）｜ runner ｜ report
 bin/reliability.mjs   可靠性 CLI（薄壳）｜ 产物在 runs/reliability-<时间戳>/（含 evidence/ 账本日志与审计）
@@ -648,7 +650,7 @@ tools/index.mjs       工具（声明 + 执行 + 出参规格）+ 能力目录
 engine/               vendored 扫描引擎（引擎 + 6 条规则 + impact），见 engine/VENDOR.md
 web/ electron/        页面（深蓝玻璃 + 暖金；底图只做氛围层，见上）｜ 便携版 exe（手工组装，不用 electron-builder）
 fixtures/             mock 剧本 + known-bugs.mjs 埋雷样本（召回率考题）+ board-sample
-docs/                 长文：红队测试 / 可靠性测试 / 改了什么 / 十条硬约束 / 它能测出什么 / 跑起来 / img
+docs/                 长文：红队测试 / 可靠性测试 / 面试速览 / 改了什么 / 十条硬约束 / 它能测出什么 / 跑起来 / img
 AUDIT.md              对照业界四坐标 + 自我审计（漂移 9 条 / 幻觉 6 条 / 缺什么）
 ```
 
