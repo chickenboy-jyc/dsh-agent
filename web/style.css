@@ -9,7 +9,7 @@
      · 所有文字都在半透明玻璃卡片上 —— 背景图隔着一层卡片，不会让字发灰
    这几条是为了"好看但不挡功能"：灯的颜色、判据原文、终端原文还是第一眼能读。
 
-   颜色语义没变：通过=绿、不通过=红、没查成/有保留=橙。换皮不换语义。 */
+   颜色语义没变：通过=绿、不通过=红、不确定因素/有保留=橙。换皮不换语义。 */
 
 :root {
   --bg0: #050b16;
@@ -130,7 +130,7 @@ body {
 .dot[data-state="running"] { background: var(--orange); box-shadow: 0 0 0 3px rgba(255, 165, 61, .18); animation: pulse 1.3s infinite; }
 .dot[data-state="ok"] { background: var(--green); box-shadow: 0 0 0 3px rgba(52, 209, 122, .18); }
 .dot[data-state="bad"] { background: var(--red); box-shadow: 0 0 0 3px rgba(255, 90, 82, .18); }
-/* 大部分判据没查成时的状态。必须跟 ok 长得不一样 ——
+/* 大部分判据不确定因素时的状态。必须跟 ok 长得不一样 ——
    这个点只有 8px，靠颜色区分；用"空心"再叠一层，色盲也能看出不是一个东西。 */
 .dot[data-state="unknown"] {
   background: transparent;
@@ -291,7 +291,7 @@ select option { background: #0d1729; color: var(--ink); }
 .tally { display: flex; gap: 6px; flex-wrap: wrap; }
 /* pill 用「不透明深底 + 一层薄色」而不是纯半透明。
    这三颗是计数，读错一个数就等于读错结论。实测：纯 12~14% 半透明压在
-   上半屏那块亮底图上，「不通过 3」只有 3.6:1、「没查成 0」只有 2.5:1。
+   上半屏那块亮底图上，「不通过 3」只有 3.6:1、「不确定因素 0」只有 2.5:1。
    所以底先铺一层不透明深蓝，色只做点缀 —— 换背景图也不会再掉下去。 */
 .pill {
   font-size: 11.5px; font-weight: 600; padding: 4px 10px; border-radius: 8px; font-variant-numeric: tabular-nums;
@@ -368,6 +368,12 @@ select option { background: #0d1729; color: var(--ink); }
 .light.open { grid-column: 1 / -1; align-items: start; }
 .light .detail { grid-column: 2 / -1; margin-top: 2px; }
 .light .why { margin: 0 0 8px; font-size: 12.5px; color: var(--ink-2); line-height: 1.65; word-break: break-word; }
+/* 「不确定因素」的口径：怎么算通过/不通过、照着做什么能把它定下来。比 why 更实，字色也更深。 */
+.light .gauge {
+  margin: 0 0 8px; padding: 6px 9px; font-size: 12.5px; color: var(--ink);
+  background: rgba(0, 0, 0, .035); border-radius: 8px; line-height: 1.6; word-break: break-word;
+}
+.light .gauge b { font-weight: 600; }
 .light .evs { display: flex; flex-direction: column; gap: 4px; margin-bottom: 9px; }
 .light .ev {
   font-family: var(--mono); font-size: 11px; color: var(--ink-2);

@@ -143,8 +143,8 @@ async function runEngineering() {
     const p = await runBoard(target);
     if (p) {
       const t = p.tally;
-      meta.textContent = `通过 ${t.green} · 不通过 ${t.red} · 没查成 ${t.gray}`;
-      // 卡片状态跟灯色一致。「没查成过半」只算有保留（warn），不算通过。
+      meta.textContent = `通过 ${t.green} · 不通过 ${t.red} · 不确定因素 ${t.gray}`;
+      // 卡片状态跟灯色一致。「不确定因素过半」只算有保留（warn），不算通过。
       btn.dataset.state = t.red > 0 ? 'bad' : (t.gray * 2 > (t.green + t.red + t.gray) ? 'warn' : 'ok');
     } else {
       meta.textContent = '没跑成';
@@ -159,7 +159,7 @@ async function runEngineering() {
 
 // ─────────────────────────── 灯板 ───────────────────────────
 
-const STATE_WORD = { green: '通过', red: '不通过', gray: '没查成', unknown: '待定' };
+const STATE_WORD = { green: '通过', red: '不通过', gray: '不确定因素', unknown: '待定' };
 
 async function runBoard(target) {
   $('#boardIdle').hidden = true;
@@ -213,12 +213,12 @@ async function runBoard(target) {
 // 标题旁那个 7px 的点，是整页最显眼的信号 —— 它必须跟灯板的诚实程度一致。
 //
 // 原来写的是 `red ? 'bad' : (gray ? 'ok' : 'ok')`，三元两支都是 ok，等于
-// **12 盏全灰（一个判据都没查成）时这个点还是绿的**。
+// **12 盏全灰（一个判据都不确定因素）时这个点还是绿的**。
 // 实测场景：拿一个 Python 项目去体检，判据一条都跑不了，灯全灰，
-// 而顶上的点绿着 —— 用户扫一眼就走，不会去数"没查成 9"。
+// 而顶上的点绿着 —— 用户扫一眼就走，不会去数"不确定因素 9"。
 // 数据层说完"这不是通过"，展示层替它说了句"通过"，等于白改。
 //
-// 判据：红优先；绿占不到一半（一半以上没查成）→ unknown（空心橙，不是绿）。
+// 判据：红优先；绿占不到一半（一半以上不确定因素）→ unknown（空心橙，不是绿）。
 // 为什么是"过半"而不是"有灰就 unknown"：11 绿 1 灰是正常情况，
 // 那种情况说 unknown 会让人以为整次体检作废，反而麻木。
 function boardDot(t) {
@@ -236,7 +236,7 @@ function renderBoard(p) {
   $('#tally').hidden = false;
   $('#pillG').textContent = `通过 ${p.tally.green}`;
   $('#pillR').textContent = `不通过 ${p.tally.red}`;
-  $('#pillX').textContent = `没查成 ${p.tally.gray}`;
+  $('#pillX').textContent = `不确定因素 ${p.tally.gray}`;
   const kl = (p.scale.lines / 1000).toFixed(1);
   $('#boardMeta').textContent = `${p.scale.files} 个文件 / ${kl} 千行 · ${p.results.length} 项判据`;
   $('#boardFoot').hidden = false;
@@ -362,6 +362,8 @@ function plainLight(r) {
   // 这种东西写进给 AI 的说明里等于没说 —— 把空间留给证据（文件:行号）和判据。
   if (say && String(say).replace(/[\s\d条个处]/g, '').length > 0) L.push(`说明：${say}`);
   if (r.state === 'gray' && r.why && r.why !== say) L.push(`原因：${r.why}`);
+  // 灰 = 不确定因素：把口径一起给出去，AI（或人）才知道照着做什么能把它定下来。
+  if (r.state === 'gray' && r.gauge) L.push(`口径（可自证）：${String(r.gauge).replace(/^口径：/, '')}`);
   for (const e of r.evidence || []) {
     const name = String(e.file || '').split(/[\\/]/).pop() || '?';
     L.push(`证据：${name}:${e.line}  ${e.message || ''}`);
@@ -375,6 +377,7 @@ function buildDetail(r) {
   const say = r.state === 'red' ? r.detail : (r.detail || r.why);
   if (say) d.appendChild(el('p', 'why', say));
   if (r.state === 'gray' && r.why && r.why !== say) d.appendChild(el('p', 'why', r.why));
+  if (r.state === 'gray' && r.gauge) d.appendChild(el('p', 'gauge', `口径（可自证）：${String(r.gauge).replace(/^口径：/, '')}`));
 
   if ((r.evidence || []).length) {
     const evs = el('div', 'evs');

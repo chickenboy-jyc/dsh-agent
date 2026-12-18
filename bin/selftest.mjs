@@ -1492,7 +1492,7 @@ if (process.platform === 'win32') {
     grayRun.code === 2 && grayPayload?.tally.red === 0 && grayPayload?.tally.gray > 0,
     `code=${grayRun.code} tally=${JSON.stringify(grayPayload?.tally)}`);
 
-  // ② 三态只能有三种，且"没查成"必须给出为什么 —— 空的灰就是黑箱
+  // ② 三态只能有三种，且"不确定因素"必须给出为什么 —— 空的灰就是黑箱
   const states = (grayPayload?.results || []).map(r => r.state);
   ok('灯板：状态只允许 green/red/gray 三种',
     states.length > 0 && states.every(s => ['green', 'red', 'gray'].includes(s)),
@@ -1500,6 +1500,21 @@ if (process.platform === 'win32') {
   const emptyGray = (grayPayload?.results || []).filter(r => r.state === 'gray' && !String(r.why || '').trim());
   ok('灯板：每一盏灰灯都说得出为什么判不了（空灰 = 黑箱）',
     emptyGray.length === 0, JSON.stringify(emptyGray.map(r => r.id)));
+
+  // ②b 2026-12-18：灰这一档改叫「不确定因素」，而且每一条必须带口径 ——
+  //     「口径：怎么算通过/不通过」「自证：照着做什么能把它定下来」。
+  //     用户原话：「不能用没查成来说 这个词带有误导 应该改成不确定因素 这个因素应该给一个口径
+  //     这个口径可以给到agent自己去查的」。没有口径的灰，就是让人盯着一个悬着的灯没法动。
+  const { LABEL: lab } = await import('../lib/checkup.mjs');
+  ok('灯板：灰这一档的公开名字是「不确定因素」（不是「没查成」）',
+    lab.gray === '不确定因素', `LABEL.gray=${lab.gray}`);
+  const noGauge = (grayPayload?.results || []).filter(r => r.state === 'gray'
+    && !(String(r.gauge || '').includes('口径：') && String(r.gauge || '').includes('自证：')));
+  ok('灯板：每一盏灰灯都带口径（口径：… 自证：…），能照着自证',
+    noGauge.length === 0, JSON.stringify(noGauge.map(r => r.id)));
+  const appSrcTxt = fs.readFileSync(path.join(path.dirname(import.meta.dirname), 'web', 'app.js'), 'utf8');
+  ok('灯板：网页版把口径渲染出来，且用「不确定因素」这个词',
+    appSrcTxt.includes('口径（可自证）') && appSrcTxt.includes('不确定因素'));
 
   // ③ 每条都要带判据原文，且标明是客观还是经验阈值 —— 否则人没法反驳这个灯
   const noRule = (grayPayload?.results || []).filter(r =>
@@ -1583,10 +1598,12 @@ if (process.platform === 'win32') {
   ok('灯板：输出目录不存在时自己建（不靠本地遗留的目录）',
     fs.existsSync(deepOut) && deep.code === 2, `code=${deep.code} exists=${fs.existsSync(deepOut)}`);
 
-  // ⑪ 落盘的灯板要自带"没查成不是通过"这句 —— 截图/转给别人时不能丢这个前提
+  // ⑪ 落盘的灯板要自带"不确定因素不是通过"这句 —— 截图/转给别人时不能丢这个前提
   const htmlText = fs.existsSync(bothOut) ? fs.readFileSync(bothOut, 'utf8') : '';
-  ok('灯板：HTML 自带"没查成不是通过"的说明',
-    /没查成.*不是通过|不是通过.*没查成/.test(htmlText), `${htmlText.length} 字节`);
+  ok('灯板：HTML 自带"不确定因素不是通过"的说明',
+    /不确定因素.*不是通过|不是通过.*不确定因素/.test(htmlText), `${htmlText.length} 字节`);
+  ok('灯板：HTML 里灰灯的卡片把口径（可自证）印出来',
+    /class="gauge"/.test(htmlText) && htmlText.includes('口径（可自证）'), `${htmlText.length} 字节`);
 
   fs.rmSync(tmpRoot, { recursive: true, force: true });
 }
@@ -1698,7 +1715,7 @@ if (process.platform === 'win32') {
   const pyGray = pyRes.results.filter(x => x.state === 'gray').length;
   // 实测值（2026-12-11）：6 绿 → 1 绿、4 灰 → 9 灰。留一点余量但不留大缝。
   ok('灯板：一个 .js/.ts/.html 都没有时，几乎不可能有"通过"', pyGreen <= 1, `实际 ${pyGreen} 绿`);
-  ok('灯板：换个语言时大量判据应该是"没查成"，不是"通过"', pyGray >= 5, `实际 ${pyGray} 灰`);
+  ok('灯板：换个语言时大量判据应该是"不确定因素"，不是"通过"', pyGray >= 5, `实际 ${pyGray} 灰`);
   ok('灯板：所有判据都给出了状态（没有悬空项）',
     pyRes.results.every(x => ['green', 'red', 'gray'].includes(x.state)));
 
@@ -1800,8 +1817,9 @@ if (process.platform === 'win32') {
     ok('判定端到端：真样本红灯 → verdict=stop（不能上）',
       pRed.verdict.code === 'stop' && pRed.verdict.canShip === false && pRed.conclusion.startsWith('不能上：'),
       `${pRed.verdict.code} | ${JSON.stringify(pRed.tally)} | ${pRed.conclusion}`);
-    ok('判定端到端：全是没查成 → verdict=incomplete（没查完）',
-      pPy.verdict.code === 'incomplete' && pPy.conclusion.startsWith('没查完：'),
+    ok('判定端到端：全是不确定因素 → verdict=incomplete（没查完），结论里写明几项不确定',
+      pPy.verdict.code === 'incomplete' && pPy.conclusion.startsWith('没查完：')
+        && pPy.conclusion.includes('不确定因素'),
       `${pPy.verdict.code} | ${JSON.stringify(pPy.tally)} | ${pPy.conclusion}`);
   } finally {
     try { fs.rmSync(dRed, { recursive: true, force: true }); } catch { /* 临时目录 */ }

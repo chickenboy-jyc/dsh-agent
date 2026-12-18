@@ -155,7 +155,7 @@ if (board && board.tally) {
       : `红=${redIds}${redFromSample ? '' : '（但证据里没有 known-bugs.mjs，红来自别处）'}`);
 
   console.log('');
-  console.log(`  灯板结果：通过 ${board.tally.green} / 不通过 ${board.tally.red} / 没查成 ${board.tally.gray}`);
+  console.log(`  灯板结果：通过 ${board.tally.green} / 不通过 ${board.tally.red} / 不确定因素 ${board.tally.gray}`);
   console.log(`  规模：${board.scale.files} 个文件 / ${(board.scale.lines / 1000).toFixed(1)} 千行`);
   if (reds.length) {
     console.log('  那盏红是 fixtures/known-bugs.mjs 里故意埋的 bug（布尔当正则用），不是打包坏了。');

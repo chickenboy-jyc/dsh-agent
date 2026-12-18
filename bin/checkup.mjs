@@ -165,7 +165,10 @@ for (const r of results) {
   const mark = r.state === 'green' ? '\x1b[32m●\x1b[0m'
     : r.state === 'red' ? '\x1b[31m○\x1b[0m' : '\x1b[90m◌\x1b[0m';
   console.log(`  ${mark} ${r.title}  ${r.detail || ''}`);
-  if (r.state === 'gray') console.log(`      ${r.why}`);
+  if (r.state === 'gray') {
+    console.log(`      ${r.why}`);
+    if (r.gauge) console.log(`      口径（可自证）：${String(r.gauge).replace(/^口径：/, '')}`);
+  }
   console.log(`      判据：${r.basis === 'absolute' ? '客观' : '经验阈值'} — ${r.rule.split('。')[0]}`);
   for (const e of (r.evidence || [])) {
     const rel = e.file ? path.relative(target, e.file) || path.basename(e.file) : '?';
@@ -174,8 +177,8 @@ for (const r of results) {
   console.log('');
 }
 
-console.log(`通过 ${tally.green} / 不通过 ${tally.red} / 没查成 ${tally.gray}`);
-if (tally.gray) console.log('**"没查成"不是通过，它需要人去处理，不计入绿灯。**');
+console.log(`通过 ${tally.green} / 不通过 ${tally.red} / 不确定因素 ${tally.gray}`);
+if (tally.gray) console.log('**"不确定因素"不是通过（这项没被判出结果），不计入绿灯；每条都带口径，照做一遍就能定下来。**');
 
 // ── 能力边界：每次都必须印，不管扫到什么 ──────────────────────────────
 //
