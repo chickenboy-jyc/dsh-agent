@@ -183,6 +183,10 @@ const appPkg = {
   description: pkg.description,
   main: 'electron/main.cjs',
   private: true,
+  // license 要跟着带上：注释里是「源码可见限制许可，不是 MIT」，包里那份副本
+  // 拿自己跑 bin/selftest.mjs 时有一条断言就是查它（PASS 540 / FAIL 1 的
+  // 唯一那条就是这个字段被精简掉了）。LICENSE 文件本来就在 COPY 里。
+  license: pkg.license,
 };
 
 // scripts 要带上，但不能原样带。
