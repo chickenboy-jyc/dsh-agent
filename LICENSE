@@ -1,21 +1,62 @@
-MIT License
+希孚之翼 源码可见许可 1.0
+Xifu Zhiyi Source-Available License 1.0
 
-Copyright (c) 2026 panyiqi
+Copyright (c) 2026 panyiqi. All rights reserved.
+版权所有 (c) 2026 panyiqi，保留所有权利。
 
-Permission is hereby granted, free of charge, to any person obtaining a copy
-of this software and associated documentation files (the "Software"), to deal
-in the Software without restriction, including without limitation the rights
-to use, copy, modify, merge, publish, distribute, sublicense, and/or sell
-copies of the Software, and to permit persons to whom the Software is
-furnished to do so, subject to the following conditions:
+本软件（含源码、规则、剧本、报告版式、文档、界面与安装包）是「源码可见」软件，不是开源软件。
+本许可取代此前适用于本仓库的 MIT 许可，自本文件提交入库之日起适用于后续版本。
+在本文件生效之前已按 MIT 许可发布的版本（v0.4.1 及更早），其已发出的副本仍受当时随附的 MIT 许可约束，见文末「五、版本与生效」。
 
-The above copyright notice and this permission notice shall be included in all
-copies or substantial portions of the Software.
+──────────────────────────────────────────
+一、允许（无需另行书面许可）
 
-THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR
-IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF MERCHANTABILITY,
-FITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT. IN NO EVENT SHALL THE
-AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER
-LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM,
-OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
-SOFTWARE.
+1. 阅读、浏览本仓库的源码、文档与报告；
+2. 为「面试 / 招聘评估 / 技术评审」目的，在本地下载并运行本软件，且不以任何方式用于商业目的；
+3. 原样（不修改）链接、转发本仓库地址。
+
+──────────────────────────────────────────
+二、禁止（未经著作权人书面许可）
+
+1. 复制、镜像、转载、打包本软件或其中任何实质性部分（源码、规则、剧本、模板、报告版式、文档、界面）；
+2. 修改、翻译、改编、反编译，或以本软件为基础创作衍生作品；
+3. 再分发、再许可、出售、出租、商用，或作为服务（SaaS、托管、代运营、企业内部平台）向第三方提供；
+4. 删除、遮蔽、篡改本软件中的版权声明、作者署名、出处链接（https://github.com/chickenboy-jyc/dsh-agent）
+   或本许可文本；引用、截图、转发本软件产出的报告或文档时，须保留出处与署名；
+5. 使用本软件的源码、文档、报告内容或产出物，训练或生成与本软件同类或替代产品的模型 / 数据集。
+
+──────────────────────────────────────────
+三、终止
+
+违反本许可任一条款，授权自动终止。终止后须立即停止使用，并删除全部副本。
+
+──────────────────────────────────────────
+四、免责声明
+
+本软件按「现状」提供，不附带任何明示或默示担保，包括但不限于适销性、特定用途适用性与不侵权担保。
+在任何情况下，作者或著作权人对因使用本软件产生的任何索赔、损害或其他责任不承担责任。
+
+──────────────────────────────────────────
+五、版本与生效
+
+- 本文件自提交入库之日起生效，适用于本仓库后续版本（含 v0.4.2 及以后）。
+- 在本文件生效前以 MIT 许可发布的版本（v0.4.1 及更早）：已发出的副本继续适用 MIT，
+  MIT 要求保留其版权声明与许可声明；此后基于本仓库新版本再发布、再分发，一律适用本许可。
+- 本许可中文本与英文本如有歧义，以中文本为准。
+
+──────────────────────────────────────────
+English summary (for readers; the Chinese text above governs):
+
+This repository is SOURCE-AVAILABLE, NOT open source. You may read the source, documentation
+and reports, and run the software locally for interview, evaluation or technical review
+purposes only, without any commercial purpose. You may NOT copy, mirror, modify, translate,
+redistribute, sublicense, sell, use commercially, offer as a service, remove or alter any
+copyright / author attribution / source link, or use the code or its outputs to train or build
+a similar or substitute product — without prior written permission from the copyright holder.
+Any permitted quoting, screenshot or forwarding of generated reports or documents must keep
+the attribution: "希孚之翼 · github.com/chickenboy-jyc/dsh-agent · (c) 2026 panyiqi".
+Violation terminates your permission automatically. The software is provided "AS IS",
+without warranty of any kind. Versions released under MIT before this file took effect
+(v0.4.1 and earlier) remain subject to MIT for copies already distributed.
+
+商业授权 / 许可咨询：via GitHub Issues at https://github.com/chickenboy-jyc/dsh-agent

@@ -194,3 +194,4 @@ if (payload.coverage) {
   }
 }
 console.log('');
+console.log('希孚之翼 · 出处 https://github.com/chickenboy-jyc/dsh-agent · © 2026 panyiqi · 源码可见许可：转载/截图请保留本行');

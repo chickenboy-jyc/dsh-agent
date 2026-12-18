@@ -128,7 +128,7 @@ const nsiLines = [
   'VIAddVersionKey /LANG=2052 "FileDescription" "希孚之翼 安装程序"',
   'VIAddVersionKey /LANG=2052 "FileVersion" "${APP_VERSION}"',
   'VIAddVersionKey /LANG=2052 "ProductVersion" "${APP_VERSION}"',
-  'VIAddVersionKey /LANG=2052 "LegalCopyright" "MIT"',
+  'VIAddVersionKey /LANG=2052 "LegalCopyright" "© 2026 panyiqi · github.com/chickenboy-jyc/dsh-agent"',
 
   // 安装包体积大头是 180MB 的 Electron exe，LZMA 比默认 zlib 小一截。
   // 顺序有讲究：SetCompressorDictSize 必须在 SetCompressor /SOLID lzma 之后，

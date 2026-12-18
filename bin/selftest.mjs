@@ -1824,6 +1824,10 @@ if (process.platform === 'win32') {
     `缺：${shorts.filter(s => !hClean.includes(s)).join('、') || '无'}`);
   ok('静态HTML：有注入形态时把形态写进去', /SQL 拼接/.test(hHit) && /人工确认/.test(hHit), '命中没写进 HTML');
   ok('静态HTML：脚注明说"没有通过这一档"', /没有「通过」这一档/.test(hClean));
+  ok('出处署名：体检灯板带标题品牌与页脚出处（转载/截图须保留），不是一份可去掉作者的报告',
+    /<title>体检灯板 · 希孚之翼 · /.test(hClean) && /class="sign"/.test(hClean)
+    && /github\.com\/chickenboy-jyc\/dsh-agent/.test(hClean) && /© 2026 panyiqi/.test(hClean)
+    && /源码可见许可/.test(hClean));
 
   // ⑥ 活页面的结论条也不许再上绿底（全绿也还有 6 类没查）
   const appSrcV = fs.readFileSync(path.join(import.meta.dirname, '..', 'web', 'app.js'), 'utf8');
@@ -3248,6 +3252,10 @@ function srcOfSafe(p) {
       && actLines.every(a => a && a.request && a.request.method && a.request.path && a.status != null),
       `lines=${actLines.length} recorded=${report.evidence && report.evidence.actionsRecorded}`);
     const sum = renderSummaryText(report);
+    ok('出处署名：红队报告 HTML 页脚 + 终端摘要开头都带作者出处（转载/截图须保留）',
+      /class="sign"/.test(html) && /github\.com\/chickenboy-jyc\/dsh-agent/.test(html) && /© 2026 panyiqi/.test(html)
+      && /源码可见许可/.test(html)
+      && /出处\s+https:\/\/github\.com\/chickenboy-jyc\/dsh-agent · © 2026 panyiqi/.test(sum));
     ok('红队报告：终端摘要含矩阵 / 五问 / 修复复测 / canShip=false',
       /角色 × 招式矩阵/.test(sum) && /① 漏洞环节/.test(sum) && /修复 → 复测/.test(sum)
       && /收口 16 \/ 仍开 0/.test(sum) && /canShip = false/.test(sum));
@@ -3559,6 +3567,10 @@ function srcOfSafe(p) {
     && /HTTP 200 不代表业务成功/.test(relHtml)
     && !/体系定位/.test(relHtml)
     && !/undefined/.test(relHtml) && !/NaN/.test(relHtml));
+  ok('出处署名：可靠性报告 HTML 页脚 + 终端摘要开头都带作者出处（转载/截图须保留）',
+    /class="sign"/.test(relHtml) && /github\.com\/chickenboy-jyc\/dsh-agent/.test(relHtml) && /© 2026 panyiqi/.test(relHtml)
+    && /源码可见许可/.test(relHtml)
+    && /出处\s+https:\/\/github\.com\/chickenboy-jyc\/dsh-agent · © 2026 panyiqi/.test(relSum));
   ok('可靠性报告 终端：开头写清「三项测试是分开跑的」/ 判据 / 口径 / 场景表 / 逐场景 / 开关与代价 / 对照组 / 证据 / 结论',
     /三项测试是分开跑的/.test(relSum) && /③ 被动故障（可靠性 · 本报告）/.test(relSum) && /这份报告就是它/.test(relSum)
     && /不在这一份里（单独跑、单独出报告）/.test(relSum)
@@ -3848,6 +3860,18 @@ function srcOfSafe(p) {
 }
 
 console.log('');
+// 许可：仓库是公开的，防不了「看一眼自己重写」，但至少不能是 MIT（允许复制/改造/商用/再分发）。
+// 这条断言只守一件事：LICENSE 是可读的限制性许可，package.json 不再写着 MIT。
+{
+  const repoRoot = path.join(import.meta.dirname, '..');
+  const lic = fs.readFileSync(path.join(repoRoot, 'LICENSE'), 'utf8');
+  const pkg = JSON.parse(fs.readFileSync(path.join(repoRoot, 'package.json'), 'utf8'));
+  ok('许可：LICENSE 是「源码可见」限制性许可（不是 MIT），写明禁止复制/改造/再分发/商用与去除署名；package.json 不再标 MIT',
+    /希孚之翼 源码可见许可/.test(lic) && /All rights reserved/.test(lic) && !/^MIT License/m.test(lic)
+    && /禁止（未经著作权人书面许可）/.test(lic)
+    && /github\.com\/chickenboy-jyc\/dsh-agent/.test(lic) && /禁止/.test(lic)
+    && pkg.license === 'SEE LICENSE IN LICENSE' && pkg.private === true);
+}
 // 为什么汇总要带条数：
 // 这套自测里有几条是**跟着环境走**的 —— 比如"外部检查器"那 3 条，机器上装了
 // oxlint 才执行，没装就整组跳过（那一组另有一条专门断言"没跑成必须说没跑成"，
