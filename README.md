@@ -24,6 +24,10 @@
 
 **这些检查的想法来自哪**：一类是标准工程常识（有没有测试、有没有锁文件、有没有 CI、有没有硬编码密钥）—— 这部分谁都会列；另一类全是**被真实代码咬过之后才写的**，而且被咬得越疼，那盏灯的档位越硬：`type-misuse` 两次假阳性（豆芽 `let msg;` 16 条、panyiqi 逗号连声明 2 条）都把"对象类类型只能报 medium、原始值才报 critical"这条线越划越清楚；`huge_function` 的文案被一次"669 行却写着超 1000 行"的假标题逼着改；`silent_density` 至今在文档里自称**经验判据**，因为它的阈值换一个代码库就该重新校准。**没有一条判据是"我觉得应该查一下"来的** —— 这就是为什么它有 13 盏而不是 50 盏。
 
+**界面和人设也逐条摊开了**（不是一句「有前端页」「有 8 个角色」）：
+- [前端页到底做了什么（12 项）](https://chickenboy-jyc.github.io/dsh-agent/frontend.html)（仓库内 [`docs/frontend.html`](docs/frontend.html)）—— 三入口分开测、第 0 步画像卡不适用就锁按钮、首屏空态先列 13 项判据、灰灯叫「不确定因素」带口径自证、跳过文件紧跟规模同行、结论条不给绿底、复制问题项、首次引导只弹一次、按模型一行一个填 key……每项写「你看到什么 → 解决什么误判 → 对应代码与自测断言」。
+- [8 个赛博畜生是谁、各打什么、有什么作用](https://chickenboy-jyc.github.io/dsh-agent/personas.html)（仓库内 [`docs/personas.html`](docs/personas.html)）—— 8 个虚构「难搞用户」+ 正常用户对照组，逐一写清他是谁、打哪几招（金额 / 次数 / 接口）、打穿了客户看到什么、对应哪个保护开关、为什么不能合并、剧本行号；人物是编的，招式全部来自 [`lib/redteam/personas.mjs`](lib/redteam/personas.mjs)。
+
 **先说不花钱的那部分**：`node bin/checkup.mjs <目录>` 3 秒出 13 盏灯，不要 key、不联网、零依赖（不用 `npm install`）；`node bin/shipcheck.mjs <目录>` 给逐条 findings + 基线（只拦新增，能进 CI）；`bin/shipcheck-mcp.mjs` 是一个 stdio MCP 服务；桌面版 / 便携版双击即用（[下载](https://github.com/chickenboy-jyc/dsh-agent/releases/latest)）。
 **模型只在可选的那条五阶段链路里出现**（要本机装 DeepSeek Harness + API key），它只做三件事：拆任务域、目录外域的策略、解释结论 —— 判定权在规则里，规则跑出来的结论不经过模型。
 
@@ -598,7 +602,7 @@ harness，换回一份 `fix-plan.json`。每条含 `file/line/evidence/before/af
 
 ## 红队对抗测试：8 个难搞的用户
 
-体检回答「代码能不能上」，红队回答「产品能不能被搞」。长文、五问明细、8 角色 17 条剧本全表在 **[`docs/红队测试.md`](docs/红队测试.md)**。八个「难搞用户」的人物小传（**虚构设定**，打法与金额来自剧本原文）在 [`docs/红队测试.md` §2.1](docs/红队测试.md)。
+体检回答「代码能不能上」，红队回答「产品能不能被搞」。长文、五问明细、8 角色 17 条剧本全表在 **[`docs/红队测试.md`](docs/红队测试.md)**。八个「难搞用户」的人物小传（**虚构设定**，打法与金额来自剧本原文）在 [`docs/红队测试.md` §2.1](docs/红队测试.md)；公开页逐人拆开「他是谁 / 他怎么打 / 打穿了客户看到什么 / 对应保护开关 / 为什么需要他」见 **[docs/personas.html](https://chickenboy-jyc.github.io/dsh-agent/personas.html)**。前端页那 12 项界面行为见 **[docs/frontend.html](https://chickenboy-jyc.github.io/dsh-agent/frontend.html)**。
 公开的红队报告样本在 [`docs/evidence/redteam-report.html`](docs/evidence/redteam-report.html)（2026-12-25 沙箱运行，三模型全为确定性回退、判定「没打完整」——口径写在报告里，别只截图结论）。
 
 **和另外两项测试的关系（三项分开跑，不合并）**：工具里是三项独立测试，各跑各的、各出各的报告、各下各的结论，不合并成一句「能不能上」——① **代码体检**（`node bin/checkup.mjs <目录>` 13 盏灯 / `node bin/agent.mjs <目录>` 五阶段：代码有没有病）；② **业务漏洞攻击**（`node bin/redteam.mjs`：恶意用户能不能钻业务规则漏洞，本文件）；③ **故障演练 / 可靠性**（`node bin/reliability.mjs`：服务器崩溃 / 数据库 / 支付 / 队列 / 磁盘出问题时业务不失控、恢复后账不错乱，判据是「故障前后账本对得上」，见下一节与 [`docs/可靠性测试.md`](docs/可靠性测试.md)）。**这份红队报告只覆盖 ②。** 交叉地带（主动攻击 → 系统故障）两边各有一条剧本、各测各的：② 里是 `crawl_burst` → `crawlRateLimit`，③ 里是 `f_load_spike`（200 并发 → 过载保护 503 + 并发上限 8），不合并结论。详见 [`docs/红队测试.md`](docs/红队测试.md) §0。

@@ -1,0 +1,182 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<meta name="robots" content="index, follow, max-image-preview:large">
+<meta name="author" content="潘一琪">
+<title>前端页到底做了什么 — 希孚之翼</title>
+<meta name="description" content="希孚之翼前端页逐项说明：三个独立测试入口、第 0 步画像卡、13 盏灯板与灰灯口径、结论条不给绿底、跳过文件提示、首屏空态、API key 弹层、复制问题项、历史运行。每项写清用户看到什么、为什么这么做、解决什么误判、对应哪条自测断言。">
+<link rel="canonical" href="https://chickenboy-jyc.github.io/dsh-agent/frontend.html">
+<meta property="og:type" content="website">
+<meta property="og:title" content="前端页到底做了什么 — 希孚之翼">
+<meta property="og:description" content="界面上每一个动作，都是为了防止你把一个「没查」读成「没问题」。">
+<meta property="og:url" content="https://chickenboy-jyc.github.io/dsh-agent/frontend.html">
+<style>
+  :root{--bg:#fff;--panel:#f7f8f6;--line:#e6e8e3;--text:#1c1f1a;--muted:#5f665c;--green:#90D12E;--green-dark:#5f9410;--red:#d9483b;--gray:#9aa096}
+  *{box-sizing:border-box}
+  body{margin:0;background:var(--bg);color:var(--text);font-family:-apple-system,BlinkMacSystemFont,"Segoe UI","PingFang SC","Hiragino Sans GB","Microsoft YaHei",sans-serif;line-height:1.75;-webkit-font-smoothing:antialiased}
+  a{color:var(--green-dark)}
+  .wrap{max-width:960px;margin:0 auto;padding:0 20px}
+  header.top{border-bottom:1px solid var(--line)}
+  .top-in{display:flex;align-items:center;justify-content:space-between;gap:16px;padding:14px 0;flex-wrap:wrap}
+  .brand{font-weight:700}.brand small{display:block;font-weight:400;color:var(--muted);font-size:12px}
+  .top-nav a{margin-left:16px;text-decoration:none;color:var(--muted);font-size:14px}
+  .top-nav a:hover{color:var(--green-dark)}
+  .hero{padding:44px 0 28px}
+  h1{font-size:32px;margin:12px 0 8px;letter-spacing:-.4px}
+  .lede{font-size:16px;color:var(--muted);max-width:780px;margin:0}
+  .tag{display:inline-block;background:var(--panel);border:1px solid var(--line);color:var(--muted);border-radius:999px;padding:4px 12px;font-size:13px}
+  h2{font-size:21px;margin:34px 0 4px;padding-top:22px;border-top:1px solid var(--line)}
+  .sub{color:var(--muted);font-size:14px;margin:0 0 18px}
+  .item{background:var(--panel);border:1px solid var(--line);border-radius:16px;padding:20px 22px;margin-bottom:14px}
+  .item h3{margin:0 0 12px;font-size:18px;display:flex;align-items:baseline;gap:10px;flex-wrap:wrap}
+  .num{display:inline-flex;align-items:center;justify-content:center;width:28px;height:28px;border-radius:9px;background:var(--green);color:#14200a;font-size:14px;font-weight:700;flex:none}
+  .row{display:grid;grid-template-columns:104px 1fr;gap:10px;padding:7px 0;border-top:1px solid var(--line);font-size:14px}
+  .row:first-of-type{border-top:none}
+  .row b{color:var(--muted);font-weight:600}
+  .row p{margin:0}
+  .now b{color:var(--green-dark)}
+  .ev{font-size:13px;color:var(--muted)}
+  code{background:#fff;border:1px solid var(--line);border-radius:6px;padding:1px 5px;font-size:13px}
+  .pill{display:inline-block;background:#fff;border:1px solid var(--line);border-radius:999px;padding:2px 9px;font-size:12px;color:var(--muted);margin-left:4px}
+  .warn{border-left:3px solid var(--red);background:var(--panel);border-radius:0 14px 14px 0;padding:14px 16px;font-size:14px;color:var(--muted);margin:16px 0}
+  table{width:100%;border-collapse:collapse;font-size:14px}
+  th,td{text-align:left;padding:10px 12px;border-bottom:1px solid var(--line);vertical-align:top}
+  th{color:var(--muted);font-weight:600;background:var(--panel)}
+  footer{border-top:1px solid var(--line);padding:24px 0 40px;color:var(--muted);font-size:13px}
+  .foot-links{display:flex;gap:16px;flex-wrap:wrap;margin-bottom:10px}
+  footer a{color:var(--muted)}
+  @media(max-width:640px){h1{font-size:26px}.row{grid-template-columns:1fr;gap:2px}}
+</style>
+</head>
+<body>
+<header class="top"><div class="wrap top-in">
+  <div class="brand">希孚之翼<small>上线前工程化体检 · dsh-agent</small></div>
+  <nav class="top-nav">
+    <a href="index.html">首页</a>
+    <a href="cases.html">真实案例</a>
+    <a href="frontend.html">前端页做了什么</a>
+    <a href="personas.html">8 个人设</a>
+    <a href="https://github.com/chickenboy-jyc/dsh-agent">GitHub</a>
+  </nav>
+</div></header>
+
+<div class="wrap hero">
+  <span class="tag">逐条对回 web/index.html / web/app.js / bin/selftest.mjs</span>
+  <h1>前端页到底做了什么</h1>
+  <p class="lede">界面上每一个动作都不是装饰。它解决的是同一个误判：<b>把「没查」读成「没问题」</b>，或者<b>把三项独立测试读成一句「能不能上」</b>。下面 12 项，每项写清「你看到什么 → 为什么这么设计 → 不这么做会怎样 → 代码与断言在哪」。</p>
+</div>
+
+<div class="wrap">
+
+<h2>一、入口与适用边界：先别把不该测的当成靶子</h2>
+<p class="sub">这一段解决的是「点一下就以为全查完了」和「拿自己的项目目录去撞业务沙箱」。</p>
+
+<div class="item">
+  <h3><span class="num">1</span>选目录下面并排三个独立测试入口 <span class="pill">① 代码体检 / ② 业务漏洞攻击 / ③ 故障演练</span></h3>
+  <div class="row"><b>你看到</b><p>顶部一个目录输入框（可手贴路径，也可点「浏览」弹目录树选），下面三张并排的按钮：① <b>代码体检</b>（13 项检查 · 3 秒 · 不要 key）、② <b>业务漏洞攻击</b>（本机沙箱 · 8 种用户 × 17 个剧本 · 几秒）、③ <b>故障演练</b>（本机沙箱 · 7 个故障 · 约 10 秒）。再下方一行明话：<b>「三项分开测：点哪个测哪个，各出各的结果，不合并成一句『能不能上』」</b>，并交代 ②③ 不看你选的目录。</p></div>
+  <div class="row"><b>解决什么</b><p>以前只有一个「体检」按钮，客户会把「代码没报红」当成「业务不会被搞、服务挂了也不丢单」。现在三件事各跑各的、各出各的报告，谁也没资格替另外两项点头。</p></div>
+  <div class="row"><b>背后</b><p>三个按钮分别调 <code>/api/checkup</code> + <code>/api/run/stream</code>、<code>/api/redteam</code>、<code>/api/reliability</code>；②③ 的请求体<b>不带 target</b>，不动顶部那个状态点（那个点只表示 ① 的灯板，不是三项综合分）。页面也不再发 <code>demo:true</code>。</p></div>
+  <div class="row"><b>证据</b><p class="ev"><code>web/index.html:72-103</code>、<code>web/app.js:559/938/987</code>；<code>bin/selftest.mjs:4129 / 4134 / 4138 / 4142 / 4149 / 4400</code>。</p></div>
+</div>
+
+<div class="item">
+  <h3><span class="num">2</span>三块结果面板互不覆盖 <span class="pill">#board / #stage · #rtPanel · #relPanel</span></h3>
+  <div class="row"><b>你看到</b><p>点 ① 出灯板和（可选）五阶段面板；点 ② 出「② 业务漏洞攻击（对抗测试 · 本机沙箱）」；点 ③ 出「③ 故障演练（故障恢复 · 本机沙箱）」。三块各自有计数、结论条、「这一项没测什么」和「完整输出（终端那份原文）」+「复制原文」+「打开完整报告」。② ③ 面板里还写明「这一份只覆盖 ②／③，另外两项是另外两块，各跑各的」。</p></div>
+  <div class="row"><b>解决什么</b><p>结果写进同一块区域，后点的会把先点的冲掉；人只记得最后一次看到的绿灯。分开摆着，三份结论可以同时对照。</p></div>
+  <div class="row"><b>证据</b><p class="ev"><code>web/index.html:126 / 203 / 249 / 270</code>、<code>web/app.js:873</code>；<code>bin/selftest.mjs:4138 / 4239</code>（③ 摘要用「没保护 / 参考实现」，不把沙箱开关写成「修复后」）。</p></div>
+</div>
+
+<div class="item">
+  <h3><span class="num">3</span>第 0 步画像卡：先判「这是什么」，不适用就当场锁按钮</h3>
+  <div class="row"><b>你看到</b><p>选完目录先出「第 0 步 · 这是什么」：一句话判型、来源、<b>类型（认错了可以改）</b>的下拉框、置信度、<b>适用性三行</b>（①／②／③ 分别适用 / 不适用 / 不确定及理由）、可展开的「依据」列表。② 或 ③ 对这个目录不适用时，对应按钮<b>直接变灰、点不动</b>，理由就写在画像卡里，不是点开后再弹一句「不适用」。</p></div>
+  <div class="row"><b>解决什么</b><p>以前给一个纯静态 H5 目录点业务漏洞攻击，跑完才告诉人「这不适用」；也怕把安装目录（asar 打包产物）当源码扫，报一堆莫名其妙的红灯。先判型、允许手改、把理由摊开，人能自己纠正工具的误判。</p></div>
+  <div class="row"><b>背后</b><p>调 <code>POST /api/profile</code>（只读文件做静态线索判断）：安装目录判桌面应用，静态页 / 单文件 H5 / 外链 script 分别判适用或不确定。</p></div>
+  <div class="row"><b>证据</b><p class="ev"><code>web/index.html:50-69</code>、<code>web/app.js:341 / 399 / 409 / 456</code>；<code>bin/selftest.mjs:4368</code> 及 <code>/api/profile</code> 相关断言。</p></div>
+</div>
+
+<h2>二、灯板：把「不确定」和「没扫到」说成一件事</h2>
+<p class="sub">这一段解决的是「一片灰灯被读成查过了」「跳过一个 2.5MB 文件却一声不吭」「全绿被截图转出去当通行证」。</p>
+
+<div class="item">
+  <h3><span class="num">4</span>首屏空态先把 13 项判据名字列出来</h3>
+  <div class="row"><b>你看到</b><p>还没点任何按钮时，灯板区不是一片空白：13 个暗灯排成一行，下面写着「还没跑。这 13 盏灯会一盏一盏亮起来 —— 点上面 ① 代码体检」「不用 key，几秒出结果。每盏灯点开都能看到判据原文和证据」，并把 13 项按四组把名字全列出来（会不会崩 / 出事看得见吗 / 会不会漏出去 / 能不能维护）。</p></div>
+  <div class="row"><b>解决什么</b><p>点之前就知道要查什么，结果出来才不会问「为什么没有注入检测」「为什么它说我能上」。这 13 个名字和 <code>lib/checkup.mjs</code> 的 <code>CHECKS.short</code> 逐一对应，不是页面自己另写一份文案。</p></div>
+  <div class="row"><b>证据</b><p class="ev"><code>web/index.html:142-184</code>；<code>bin/selftest.mjs:4638</code>。</p></div>
+</div>
+
+<div class="item">
+  <h3><span class="num">5</span>灰灯的公开名字叫「不确定因素」，每盏带「口径 + 自证」</h3>
+  <div class="row"><b>你看到</b><p>计数是「通过 N / 不通过 N / <b>不确定因素 N</b>」；板底常驻一句：「『不确定因素』不是通过 —— 它是这一项没被判出结果，不计入绿灯。每条都带『口径（可自证）』：照着做一遍，它就能变成通过或不通过。经验阈值可调，但调之前先看抽样。」点开任意一盏，能看到判据原文 + 可靠度标注（绝对 / 经验）；经验阈值的卡片里印着具体数字（如 ≤ 2.2、&gt;1000 行）。</p></div>
+  <div class="row"><b>解决什么</b><p>灰和绿的处置完全相反：红要改代码，灰要修环境或换工具，改代码一点用没有。把「没查成」压成绿，人会以为查过了；压成红，人会去改没坏的东西。给出口径和自证命令，人和 agent 都能自己把灰定下来，不用回来问人。</p></div>
+  <div class="row"><b>证据</b><p class="ev"><code>web/index.html:130-136 / 195-199</code>、<code>web/app.js:610-615</code>；<code>bin/selftest.mjs:1499 / 1507 / 1511 / 1514 / 1520 / 1525 / 1603</code>。</p></div>
+</div>
+
+<div class="item">
+  <h3><span class="num">6</span>跳过文件紧跟在「规模」同一行</h3>
+  <div class="row"><b>你看到</b><p>灯板页头不是只写「2 个文件 / 1.6 千行」，而是「2 个文件 / 1.6 千行 · 13 项判据 · <b>跳过 3 个文件（没扫，不算进结论）</b>」。「没查到的」区块里还把跳过文件和注入形态、能力边界放在同一个框里。</p></div>
+  <div class="row"><b>解决什么</b><p>「规模 0 个文件」和「规模 0 个文件（另有 1 个被跳过）」读起来是两个完全相反的意思。2.5MB 路由文件被单文件上限整份跳过、屏幕上却是一片灰灯说「也许你给的是别的语言」，就是这么来的。放在同一行、同一个框，是因为分开写会有两块「没查」，而读者只会盯着一块看。</p></div>
+  <div class="row"><b>证据</b><p class="ev"><code>web/app.js:617-620 / 708-715</code>；<code>bin/selftest.mjs:2625 / 2629 / 2637 / 2652 / 1345</code>。</p></div>
+</div>
+
+<div class="item">
+  <h3><span class="num">7</span>结论条永远不给绿底，旁边永远列「本工具不检查」</h3>
+  <div class="row"><b>你看到</b><p>结论条只有两档配色：判定「不能上」是红，其余（没查完 / 不能当通过）一律黄，<b>没有绿底态</b>。紧跟着一块「本工具不检查（这些没查，不是『查过没问题』）」，逐条列注入、并发竞态、业务逻辑错、跨文件数据流、鉴权越权、配置与依赖漏洞；扫到命令拼接形态时会单独点名文件。</p></div>
+  <div class="row"><b>解决什么</b><p>上一版页面只有一排灯和三个计数，2 个文件的样本拿到整排绿灯，代码里却有一条现成的 SQL 注入。灯没撒谎，是页面没说它能看多远。颜色跟着<b>判定</b>走，不跟着「灯绿不绿」走 —— 全绿给绿底，本身就是一句「没事」的暗示。</p></div>
+  <div class="row"><b>证据</b><p class="ev"><code>web/app.js:684-715</code>（<code>c.dataset.tone = vc === 'stop' ? 'bad' : 'warn'</code>）；<code>bin/selftest.mjs:1850</code> 钉死「结论条 dataset.tone 不出现 ok」。</p></div>
+</div>
+
+<div class="item">
+  <h3><span class="num">8</span>一盏灯一次只开一个，详情可以拖选复制；「复制问题项 N 条」一键带走</h3>
+  <div class="row"><b>你看到</b><p>点任意一盏展开判据、证据、口径；再点另一盏，前一盏自动收起。详情用 <code>&lt;div&gt;</code> 做成可聚焦的按钮，字能拖能选，选字时卡片不会啪一下收起。有红/灰灯时灯板上方出现「<b>复制问题项 N 条</b>」，一次把每条的问题、证据、判据整段复制走，末尾还带一句「这份只覆盖 ①」。</p></div>
+  <div class="row"><b>解决什么</b><p>「把这次的问题整段丢给 AI」是体检后最常见的下一步。一盏一盏点开复制太慢；用 <code>&lt;button&gt;</code> 包详情会导致字在 Chrome 里选不上；整排同时展开会把「哪盏红」冲淡。②③ 面板也各有「复制原文」按钮。</p></div>
+  <div class="row"><b>证据</b><p class="ev"><code>web/app.js:626-640 / 642-690</code>、<code>web/index.html:263 / 284</code>；<code>bin/selftest.mjs:4608</code>。</p></div>
+</div>
+
+<h2>三、key、引导、历史与排布：别把「要 key」变成第一印象</h2>
+<p class="sub">这一段解决的是「还没开始用就先被要 key 劝退」和「字躺在底图上读不清、点不动」。</p>
+
+<div class="item">
+  <h3><span class="num">9</span>首次打开的三行引导，当场能填 key、只弹一次</h3>
+  <div class="row"><b>你看到</b><p>第一次打开弹「开始使用」，三步：「① 上面选一个项目目录 → ② 点 ① 代码体检 <em>不要 key · 几秒出结果</em> → ③ ② 业务漏洞攻击、③ 故障演练 <em>也不要 key · 不碰你的目录</em>」。只有「顺带跑完整链路」才提到可选 DeepSeek key，可留空；写明「只存本机 <code>~/.xifu/keys.json</code>，不上传」。点「跳过」或「填好，开始」后用 <code>localStorage</code> 记住，只亮一次。</p></div>
+  <div class="row"><b>解决什么</b><p>把「不要 key」放在第一行之前讲完，避免用户以为这工具一步就要付费/联网。勾了「顺带跑完整链路」又缺 key/harness 时，<b>当场提示并给填 key 的入口</b>，不是等跑挂了才报错。</p></div>
+  <div class="row"><b>证据</b><p class="ev"><code>web/index.html:105-123 / 292-316</code>；<code>bin/selftest.mjs:4445 / 4449</code>。</p></div>
+</div>
+
+<div class="item">
+  <h3><span class="num">10</span>顶栏常驻「API key」入口，弹层按模型一行一个</h3>
+  <div class="row"><b>你看到</b><p>右上角常驻「填 API key」按钮 + 状态点（有 key 时显示已配置），点开后弹层里<b>按模型一行一个</b>（<code>#keyProv</code>），点「填 / 更换」才展开输入框，保存后只显示后四位；明确写着「不填也能用：② 没 key 就按剧本顺序出招，『顺带跑完整链路』不跑」。</p></div>
+  <div class="row"><b>解决什么</b><p>一坨说明文字加单个输入框，会让多个模型共用一个 key、也不知道 key 到底给谁用。常驻入口保证「可选的那条链路」找得到配置，不填时前面三项照样全可用。</p></div>
+  <div class="row"><b>证据</b><p class="ev"><code>web/index.html:28-35 / 318-331</code>、<code>web/app.js:155 / 198-204 / 292-296</code>；<code>bin/selftest.mjs:4442 / 4452</code>。</p></div>
+</div>
+
+<div class="item">
+  <h3><span class="num">11</span>五阶段面板逐步出链路、归因和「没查到的」；历史抽屉能翻旧账</h3>
+  <div class="row"><b>你看到</b><p>只有勾了「顺带跑完整链路」或点运行时才出现五阶段区：左边「决策链路」带规划 / 校验 / 工具 / 失败四种图例、逐步追加不用等跑完，步数实时计数；右边「判定」+「归因」（写明「每个归因对应一个不同的修法。先看这张表，不要先看报告」）+「没查到的」。顶栏「历史」打开右侧抽屉列历次运行。</p></div>
+  <div class="row"><b>解决什么</b><p>参数错、空结果、规划跑偏、循环调用各有不同修法；把归因和判定放在报告前面，省得对着一份长报告猜「到底是哪一层断了」。归因来自 <code>bin/selftest.mjs:113-116</code> 钉死的四类。</p></div>
+  <div class="row"><b>证据</b><p class="ev"><code>web/index.html:34 / 203-246 / 349-358</code>；<code>bin/selftest.mjs:113-116</code>。</p></div>
+</div>
+
+<div class="item">
+  <h3><span class="num">12</span>背景层不抢点击、首屏撑满一屏、底图按 image/jpeg 发</h3>
+  <div class="row"><b>你看到</b><p>底图铺满但字始终清晰压在上层；首屏占满一屏（<code>.shell</code> 是 100vh 的 flex 列，剩下高度交给 <code>.board / .board-idle</code> 吃掉，自测实测 590 → 910），不用滚动才看到 13 盏灯在哪。</p></div>
+  <div class="row"><b>解决什么</b><p>背景层必须 <code>pointer-events:none</code> + <code>position:fixed</code> + <code>z-index:0</code> + 对读屏隐藏，否则会把输入和按钮吞掉；底图接口若不声明 <code>image/jpeg</code> 会发成 <code>octet-stream</code>，图干脆不显示。这些是「看着不起眼，坏了就白屏/点不动」的那类坑，全部有断言钉住。</p></div>
+  <div class="row"><b>证据</b><p class="ev"><code>web/index.html:12-18</code>；<code>bin/selftest.mjs:4405 / 4572 / 4575 / 4621</code>。</p></div>
+</div>
+
+<div class="warn"><b>一句话收口</b>：前端页没有「一键判能不能上」的按钮，是故意的。它把「通过 / 不通过 / 不确定因素 / 没扫到 / 不检查」五件事在空间上分开摆，就是为了不让人拿着一张好看的截图替系统点头。三项测试各自的实操口径见 <a href="index.html#reports">公开报告</a>，八个攻击者是谁见 <a href="personas.html">8 个人设</a>。</div>
+
+</div>
+
+<footer>
+  <div class="wrap">
+    <div class="foot-links">
+      <a href="index.html">首页</a><a href="cases.html">真实案例</a><a href="frontend.html">前端页做了什么</a><a href="personas.html">8 个人设</a>
+      <a href="https://github.com/chickenboy-jyc/dsh-agent">GitHub 仓库</a><a href="https://github.com/chickenboy-jyc/dsh-agent/blob/master/docs/%E7%BA%A2%E9%98%9F%E6%B5%8B%E8%AF%95.md">红队长文</a>
+    </div>
+    <div>希孚之翼 · 出处 <a href="https://github.com/chickenboy-jyc/dsh-agent">github.com/chickenboy-jyc/dsh-agent</a> · © 2026 panyiqi · 源码可见许可（非开源）：转载 / 截图请保留本行。</div>
+  </div>
+</footer>
+</body>
+</html>

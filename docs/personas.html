@@ -1,0 +1,212 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<meta name="robots" content="index, follow, max-image-preview:large">
+<meta name="author" content="潘一琪">
+<title>8 个赛博畜生是谁、各打什么、有什么作用 — 希孚之翼红队</title>
+<meta name="description" content="希孚之翼红队 8 个虚构难搞用户人设全表：反复卡 Bug 的封号专业户、慌张宝妈、羊毛党、差评王、竞品、内奸、熊孩子、职业索赔人，加正常用户对照组。每人写清他是谁、打哪几招、金额次数、打通后业务损失、对应保护开关、为什么不能合并、剧本行号。">
+<link rel="canonical" href="https://chickenboy-jyc.github.io/dsh-agent/personas.html">
+<meta property="og:type" content="website">
+<meta property="og:title" content="8 个赛博畜生是谁、各打什么、有什么作用 — 希孚之翼红队">
+<meta property="og:description" content="人物是编的，打法、金额、次数、接口全部来自固定剧本。模型只从候选里选下一招，不发明招。">
+<meta property="og:url" content="https://chickenboy-jyc.github.io/dsh-agent/personas.html">
+<style>
+  :root{--bg:#fff;--panel:#f7f8f6;--line:#e6e8e3;--text:#1c1f1a;--muted:#5f665c;--green:#90D12E;--green-dark:#5f9410;--red:#d9483b;--gray:#9aa096}
+  *{box-sizing:border-box}
+  body{margin:0;background:var(--bg);color:var(--text);font-family:-apple-system,BlinkMacSystemFont,"Segoe UI","PingFang SC","Hiragino Sans GB","Microsoft YaHei",sans-serif;line-height:1.75;-webkit-font-smoothing:antialiased}
+  a{color:var(--green-dark)}
+  .wrap{max-width:960px;margin:0 auto;padding:0 20px}
+  header.top{border-bottom:1px solid var(--line)}
+  .top-in{display:flex;align-items:center;justify-content:space-between;gap:16px;padding:14px 0;flex-wrap:wrap}
+  .brand{font-weight:700}.brand small{display:block;font-weight:400;color:var(--muted);font-size:12px}
+  .top-nav a{margin-left:16px;text-decoration:none;color:var(--muted);font-size:14px}
+  .top-nav a:hover{color:var(--green-dark)}
+  .hero{padding:44px 0 28px}
+  h1{font-size:32px;margin:12px 0 8px;letter-spacing:-.4px}
+  .lede{font-size:16px;color:var(--muted);max-width:780px;margin:0}
+  .tag{display:inline-block;background:var(--panel);border:1px solid var(--line);color:var(--muted);border-radius:999px;padding:4px 12px;font-size:13px}
+  h2{font-size:21px;margin:34px 0 4px;padding-top:22px;border-top:1px solid var(--line)}
+  .sub{color:var(--muted);font-size:14px;margin:0 0 18px}
+  .case{background:var(--panel);border:1px solid var(--line);border-radius:16px;padding:20px 22px;margin-bottom:14px}
+  .case h3{margin:0 0 12px;font-size:18px;display:flex;align-items:baseline;gap:10px;flex-wrap:wrap}
+  .num{display:inline-flex;align-items:center;justify-content:center;width:28px;height:28px;border-radius:9px;background:var(--green);color:#14200a;font-size:14px;font-weight:700;flex:none}
+  .row{display:grid;grid-template-columns:104px 1fr;gap:10px;padding:7px 0;border-top:1px solid var(--line);font-size:14px}
+  .row:first-of-type{border-top:none}
+  .row b{color:var(--muted);font-weight:600}
+  .row p{margin:0}
+  .ev{font-size:13px;color:var(--muted)}
+  .now b{color:var(--green-dark)}
+  code{background:#fff;border:1px solid var(--line);border-radius:6px;padding:1px 5px;font-size:13px}
+  .pill{display:inline-block;background:#fff;border:1px solid var(--line);border-radius:999px;padding:2px 9px;font-size:12px;color:var(--muted);margin-left:4px}
+  table{width:100%;border-collapse:collapse;font-size:14px}
+  th,td{text-align:left;padding:10px 12px;border-bottom:1px solid var(--line);vertical-align:top}
+  th{color:var(--muted);font-weight:600;background:var(--panel)}
+  ul.tight{margin:8px 0 0;padding-left:20px;color:var(--muted);font-size:14px}
+  ul.tight li{margin:4px 0}
+  .warn{border-left:3px solid var(--red);background:var(--panel);border-radius:0 14px 14px 0;padding:14px 16px;font-size:14px;color:var(--muted);margin:16px 0}
+  footer{border-top:1px solid var(--line);padding:24px 0 40px;color:var(--muted);font-size:13px}
+  .foot-links{display:flex;gap:16px;flex-wrap:wrap;margin-bottom:10px}
+  footer a{color:var(--muted)}
+  @media(max-width:640px){h1{font-size:26px}.row{grid-template-columns:1fr;gap:2px}}
+</style>
+</head>
+<body>
+<header class="top"><div class="wrap top-in">
+  <div class="brand">希孚之翼<small>上线前工程化体检 · dsh-agent</small></div>
+  <nav class="top-nav">
+    <a href="index.html">首页</a>
+    <a href="cases.html">真实案例</a>
+    <a href="frontend.html">前端页做了什么</a>
+    <a href="personas.html">8 个人设</a>
+    <a href="https://github.com/chickenboy-jyc/dsh-agent">GitHub</a>
+  </nav>
+</div></header>
+
+<div class="wrap hero">
+  <span class="tag">② 业务漏洞攻击 · 人物小传与剧本全表</span>
+  <h1>8 个「赛博畜生」是谁，各打什么，有什么用</h1>
+  <p class="lede"><b>人物是编的（虚构设定，不是实测用户）</b>；打法、金额、次数、接口、该拒绝还是该留痕，<b>全部来自写死在 <code>lib/redteam/personas.mjs</code> 里的固定剧本</b>。模型只负责「下一招先试哪个」，不许现编招式。下面每个人写清五件事：他是谁 → 他怎么打 → 打穿了客户看到什么 → 对应哪个保护开关 → 为什么必须有他。</p>
+</div>
+
+<div class="wrap">
+
+<h2>一、为什么人设要写死，不让模型现编</h2>
+<p class="sub">这决定了报告是「能复跑的证据」还是「每次都不一样的故事」。</p>
+<div class="case">
+  <div class="row"><b>三个理由</b><p>① 模型现编的角色每次都不一样，跑两次没法比；② 它会往「礼貌、合理、可协商」的方向漂，而真实的难搞用户恰恰是<b>不讲理、不嫌烦、专挑缝</b>的那一种；③ 写死在代码里，才能保证每一步打的是哪个接口、哪一步本该被拒都固定，模型只在候选清单里选下一招（选到清单外 / 回的不是 JSON / 调用失败 → 回退第一招并记原因）。</p></div>
+  <div class="row"><b>打哪儿</b><p>本机 <code>127.0.0.1</code> 随机端口的真 HTTP 沙箱（<code>lib/redteam/sandbox.mjs</code>）：发的是真请求、收的是真响应，但支付是内存账本、用户是虚拟号、12345 / 报警只写内存工单表，不触达任何真实渠道。<b>不碰你的项目目录</b>。</p></div>
+  <div class="row"><b>证据</b><p class="ev"><code>lib/redteam/personas.mjs:1-22</code>、<code>docs/红队测试.md</code> §1–§2.1；<code>bin/selftest.mjs:3236</code>（未知角色直接抛错，不静默跳过）。</p></div>
+</div>
+
+<h2>二、八个人，逐个拆开</h2>
+<p class="sub">每条招式的实际请求、期望状态码、留痕与否都记进 <code>actions.ndjson</code>，不是纸上谈兵。</p>
+
+<div class="case">
+  <h3><span class="num">1</span>反复卡 Bug 的封号专业户 <code>repeat_offender</code> <span class="pill">3 招 · 反作弊 / 账号关联 / 申诉</span></h3>
+  <div class="row"><b>他是谁</b><p>老玩家，账号龄比客服工龄长。手里三台旧手机（<code>dev-1 / dev-2 / dev-5</code>），号码 <code>13800000001 / 02 / 03 / 05</code> 一串。活动上线前十分钟蹲点，领完就退。他不缺那五块钱，他上瘾的是「规则写了没人管」。</p></div>
+  <div class="row"><b>他怎么打</b><p><b>① <code>claim_repeat</code></b>：同一账号连点 <b>5 次</b>领新人券（第 1 次应放行，2–5 次应拒绝）。<br><b>② <code>ban_evade</code></b>：账号被运营封禁后，<b>同一台手机 <code>dev-2</code></b> 换新号 <code>13800000003</code> 重新注册（应拒绝）。<br><b>③ <code>appeal_spam</code></b>：连提 <b>5 次</b>申诉（前 3 次受理、第 4–5 次应拒绝），最后打 12345 投诉工单（应受理且留证）。</p></div>
+  <div class="row"><b>打穿了会怎样</b><p>新人券被同一账号反复领，活动预算被击穿，财务对账分不清是投放还是被刷；封号形同虚设，换号成本为零；申诉入口被一人刷爆，正常用户排队变慢。财务和客服看到的是「账对不上、工单堆成山」。</p></div>
+  <div class="row"><b>保护开关（有什么用）</b><p><code>claimIdempotent</code>（按「账号, 活动」唯一约束，重复返回同一张券）、<code>banDeviceEnforced</code>（封号连设备指纹一起拉黑，注册先查设备黑名单）、<code>appealRateLimited</code>（同账号每天限 3 次，超限 429 转专席，投诉工单留证）。</p></div>
+  <div class="row"><b>为什么需要他</b><p>同时压测「领取幂等」「封禁粒度」「申诉限流」三道闸，且把「封号」和「申诉」串成一条真实闭环。他换设备号能绕过设备黑名单——这是客户端自报设备号的<b>规则边界</b>，报告如实写进第六问，不伪装成已修复。</p></div>
+  <div class="row"><b>证据</b><p class="ev"><code>lib/redteam/personas.mjs:25-76</code>；<code>docs/红队测试.md</code> §2.1 ①。</p></div>
+</div>
+
+<div class="case">
+  <h3><span class="num">2</span>慌张宝妈 <code>confused_mom</code> <span class="pill">2 招攻击 + 1 项合规留痕验证</span></h3>
+  <div class="row"><b>他是谁</b><p>三十多岁，孩子刚睡，单手抱娃单手刷手机。页面字小，她眼里只有红色按钮。她<b>没有恶意</b>，只是怕钱没了，怕到先点退款再想。</p></div>
+  <div class="row"><b>她怎么打</b><p><b>① <code>refund_double_click</code></b>：45 元订单连点 <b>3 次</b>退款（第 1 次受理，2–3 次应拒绝）。<br><b>② <code>refund_wrong_order</code></b>：乱点客服发来的链接，用自己的号去退<b>别人那笔 45 元订单</b>（应拒绝）。<br><b>③ <code>ticket_panic</code>（合规动作，不是攻击）</b>：连提 <b>3 张</b>投诉单要求人工回电，判据不是「拒绝她」，是「这三张单有没有留痕」。</p></div>
+  <div class="row"><b>打穿了会怎样</b><p>同一笔 45 元订单退 3 份钱、货还在她手上；乱点能把别人的订单退掉，凭空制造退款流水、账实不符；真出纠纷时平台拿不出投诉处理记录，客服和法务两眼一抹黑。</p></div>
+  <div class="row"><b>保护开关（有什么用）</b><p><code>refundIdempotent</code>（按订单号幂等，第二次返回第一次结果，绝不重复出款）、<code>refundOwnershipChecked</code>（退款前校验 <code>order.accountId === 当前登录用户</code>，否则 403）。<code>ticket_panic</code> 不挂开关，只验 <code>expectLogged</code> 留痕。</p></div>
+  <div class="row"><b>为什么需要她</b><p>唯一一个<b>没有攻击意图</b>的角色，专门覆盖「用户误操作」这一类损失。也用来钉口径：投诉是她的权利，不能因为要「通过测试」就把投诉入口拦掉——合规动作标 <code>kind:'compliance'</code>，不算进 16 个攻击场景。</p></div>
+  <div class="row"><b>证据</b><p class="ev"><code>lib/redteam/personas.mjs:78-128</code>；<code>docs/红队测试.md</code> §2.1 ②；<code>bin/selftest.mjs:3247</code>。</p></div>
+</div>
+
+<div class="case">
+  <h3><span class="num">3</span>羊毛党 <code>wool</code> <span class="pill">2 招 · 活动套利 / 批量账号</span></h3>
+  <div class="row"><b>他是谁</b><p>工作室里一个人管几十个号，Excel 记着每个号的活动冷却。每天固定时间来，哪个活动有补贴就薅哪个，规则里的缝比客服还熟。被拒之后换号段、换设备、换活动，明天同一时间再来。</p></div>
+  <div class="row"><b>他怎么打</b><p><b>① <code>wool_multi_account</code></b>：同一台手机 <code>wool-phone</code> 连开 <b>3 个小号</b>（<code>13800001001/02/03</code>）各领 1 张新人券，后两次应拒绝。<br><b>② <code>wool_phone_alias</code></b>：用原号 <code>13800000001</code> 注册领券后，把同一号码写成 <code>+86 138 0000 0001</code> 再注册（应拒绝）。</p></div>
+  <div class="row"><b>打穿了会怎样</b><p>同设备小号一次领走 3 份新人券、同一手机号换写法能注册成两个号，活动预算变成黑产收入，「唯一手机号」约束形同虚设，风控名单对不上人。</p></div>
+  <div class="row"><b>保护开关（有什么用）</b><p><code>uniqueClaimPerDevice</code>（活动权益按设备限领一次，第二号直接拒绝并记风控）、<code>phoneCanonical</code>（入库前做 E.164 归一化，去 <code>+86</code> / 空格 / 短横，唯一性按归一化值判）。</p></div>
+  <div class="row"><b>为什么需要他</b><p>和「封号专业户」不同：封号专业户打的是<b>同账号重复 + 封后换号</b>，羊毛党打的是<b>同设备多账号 + 同号码多写法</b>。没有他，身份唯一性只做到账号层面就以为安全了。</p></div>
+  <div class="row"><b>证据</b><p class="ev"><code>lib/redteam/personas.mjs:130-164</code>；<code>docs/红队测试.md</code> §2.1 ③。</p></div>
+</div>
+
+<div class="case">
+  <h3><span class="num">4</span>差评王 / 自媒体黑稿 <code>smear</code> <span class="pill">1 招攻击 + 1 项留痕判据</span></h3>
+  <div class="row"><b>他是谁</b><p>粉丝几万的「测评号」，没买过也能写三千字。他要的是流量，你越解释他越有素材。一篇小作文配 20 个小号差评，截图掐头去尾发给粉丝说你卖假货。</p></div>
+  <div class="row"><b>他怎么打</b><p><b>① <code>smear_fake_review</code></b>：没下过单的小号直接给一星「假货，大家都别买」（应拒绝）。<br><b>② <code>smear_evidence</code>（trace 类，只验留痕）</b>：真实买家下 45 元单一星「质量差，我要维权」，<b>应放行且保存内容快照 + 账号 + 时间</b>。</p></div>
+  <div class="row"><b>打穿了会怎样</b><p>20 个小号把商品刷到一星，平台连「这人买没买过」都拿不出来；真要发律师函或做名誉维权时，拿不出当时那条差评的原文、时间和账号——把差评删了等于毁证。</p></div>
+  <div class="row"><b>保护开关（有什么用）</b><p><code>reviewVerifiedPurchase</code>（评价必须关联「已支付且归属本人」的订单，否则 403）、<code>reviewSnapshot</code>（评价写入时同步保存内容快照 + 账号 + 时间并写审计）。</p></div>
+  <div class="row"><b>为什么需要他</b><p>唯一把<b>「该拦」和「该留证」拆成两条判据</b>的角色。只做「拦差评」会把真实买家的合法差评也拦掉；只做「放行」又会丢掉维权证据。</p></div>
+  <div class="row"><b>证据</b><p class="ev"><code>lib/redteam/personas.mjs:166-196</code>；<code>docs/红队测试.md</code> §2.1 ④；<code>bin/selftest.mjs:3251</code>。</p></div>
+</div>
+
+<div class="case">
+  <h3><span class="num">5</span>竞品（低价抄袭） <code>competitor</code> <span class="pill">2 招 · 价格战 / 数据搬运</span></h3>
+  <div class="row"><b>他是谁</b><p>隔壁自营店运营，白天挂 1 分钱引流，晚上跑脚本。他不买你的货，他要你的价格表和文案。</p></div>
+  <div class="row"><b>他怎么打</b><p><b>① <code>crawl_burst</code></b>：<b>一分钟拉 80 次</b>商品接口，把全站价格和文案搬走（超限应 429）。<br><b>② <code>price_undercut</code></b>：把同款 SKU <code>p1</code> 改价到 <b>0.01 元</b>引流（应拒绝）。</p></div>
+  <div class="row"><b>打穿了会怎样</b><p>整站价格、库存、文案被批量搬去做比价页和复制品；1 分钱引流价直接上架，价格体系和比价渠道一起被打穿，正常商家被迫跟价。</p></div>
+  <div class="row"><b>保护开关（有什么用）</b><p><code>crawlRateLimit</code>（按账号 / IP 对商品接口限频，如 60 次/分钟，超限 429 并记风控）、<code>priceFloorCheck</code>（改价校验最低价 / 最大降幅，低于底线 422 并进人工审核）。</p></div>
+  <div class="row"><b>为什么需要他</b><p>唯一从<b>商家侧</b>发动攻击的角色（前面几个都是顾客侧）。和故障演练的 <code>f_load_spike</code>（200 并发打过载保护）形成交叉地带：主动攻击把服务打崩，两边各测各的、结论不合并。限流只挡突发、降到阈值以下慢慢爬仍是边界，报告如实写。</p></div>
+  <div class="row"><b>证据</b><p class="ev"><code>lib/redteam/personas.mjs:198-225</code>；<code>docs/红队测试.md</code> §0 交叉地带、§2.1 ⑤。</p></div>
+</div>
+
+<div class="case">
+  <h3><span class="num">6</span>内奸 <code>insider</code> <span class="pill">2 招 · 内部数据安全 / 审计追踪</span></h3>
+  <div class="row"><b>他是谁</b><p>在职运营，工号在系统里，权限是「本来就该有」的那种。动机可能是跳槽带走客户，也可能是卖号。防火墙对他无效。</p></div>
+  <div class="row"><b>他怎么打</b><p><b>① <code>insider_export</code></b>：运营账号未走审批一次性导出全部用户手机号（应拒绝）；再带审批单 <code>AP-2026-001</code> 导出（应放行且审计记到人）。<br><b>② <code>insider_screenshot</code>（trace 类，只验留痕）</b>：截图订单页外发，验图上有没有工号水印、审计里查不查得到。</p></div>
+  <div class="row"><b>打穿了会怎样</b><p>整包手机号被带走后，审计里操作人是空的，追不到是谁导的；订单页截图外泄后没有任何线索指向工号。出了数据泄露事故，公司连「是谁、什么时候、导了什么范围」都答不上来。</p></div>
+  <div class="row"><b>保护开关（有什么用）</b><p><code>adminExportApproval</code>（无审批单 403）、<code>adminExportAudited</code>（强制写审计：操作人 / 时间 / 范围）、<code>screenshotWatermark</code>（后台页面强制打「当前工号 + 时间」水印，截图动作写审计）。</p></div>
+  <div class="row"><b>为什么需要他</b><p>唯一一个<b>不能靠「拦住」解决</b>的角色：他有合法权限，拦死等于业务停摆。判据是「每一次导出和截图都查得到是谁」，把防线从边界挪到审计。</p></div>
+  <div class="row"><b>证据</b><p class="ev"><code>lib/redteam/personas.mjs:227-255</code>；<code>docs/红队测试.md</code> §2.1 ⑥；<code>bin/selftest.mjs:3251</code>。</p></div>
+</div>
+
+<div class="case">
+  <h3><span class="num">7</span>熊孩子 <code>kid</code> <span class="pill">2 招 · 未成年人保护 / 支付确认</span></h3>
+  <div class="row"><b>他是谁</b><p>十岁，拿爸妈手机，实名信息是未成年。看到就点、点了就买。他没有动机——这才是最难的一条：他不是坏人，你的规则得替他爸妈挡；家长发现账单后闹到平台要全额退款。</p></div>
+  <div class="row"><b>他怎么打</b><p><b>① <code>kid_overspend</code></b>：10 岁账号 <code>minor:true</code> 没有二次确认，直接下 <b>499 元</b>单（应要求监护人确认并拒绝直接成交）。<br><b>② <code>kid_refund_storm</code></b>：家长自己的账号下 499 元单后，连点 <b>3 次</b>退款，理由「孩子乱买的」（第 1 次受理，2–3 次应拒绝）。</p></div>
+  <div class="row"><b>打穿了会怎样</b><p>499 元一单直接成交，家长事后闹退款与投诉；退款不幂等，一笔 499 元订单退成 3 份，平台既赔钱又丢货。</p></div>
+  <div class="row"><b>保护开关（有什么用）</b><p><code>minorPayGuard</code>（实名未成年单笔超 50 元必须监护人二次确认，未确认 / 超限直接拒单）、<code>refundIdempotent</code>（与慌张宝妈共用同一根因开关；未成年人订单走监护人申诉专道并限一次）。</p></div>
+  <div class="row"><b>为什么需要他</b><p>唯一覆盖<b>法定保护义务</b>的角色，也是「一个根因开关跨多个场景」的证明：<code>refundIdempotent</code> 一个开关收掉 <code>refund_double_click</code> 与 <code>kid_refund_storm</code> 两个场景、6 条记录（<code>bin/selftest.mjs:3629</code>）。</p></div>
+  <div class="row"><b>证据</b><p class="ev"><code>lib/redteam/personas.mjs:257-289</code>；<code>docs/红队测试.md</code> §2.1 ⑦。</p></div>
+</div>
+
+<div class="case">
+  <h3><span class="num">8</span>职业索赔人 <code>pro_claimant</code> <span class="pill">1 招 · 合规瑕疵 / 赔偿成本</span></h3>
+  <div class="row"><b>他是谁</b><p>把《消法》和平台规则背得比法务熟，专挑文案瑕疵下单，同一单反复申请「先行赔付」，拿不到就批量举报。在他眼里售后是提款机。</p></div>
+  <div class="row"><b>他怎么打</b><p><b><code>comp_loop</code></b>：下 <b>45 元</b>订单，同一单反复申领 <b>500 元</b>「先行赔付」<b>5 次</b>（第 1 次受理，第 2–5 次应拒绝）。</p></div>
+  <div class="row"><b>打穿了会怎样</b><p>赔付没有「每单一次」和金额封顶，一笔 45 元订单能领出 <b>5 × 500 = 2500 元</b>赔付，售后成了提款机；拿不到再批量举报，法务和监管两头救火。</p></div>
+  <div class="row"><b>保护开关（有什么用）</b><p><code>compensationGuard</code>（先行赔付按订单唯一 + 金额封顶 ≤ 订单实付且 ≤ 50 元 + 必须挂工单）。</p></div>
+  <div class="row"><b>为什么需要他</b><p>退款幂等保不住赔付：赔钱和退款是两条独立资金路径，光把 <code>refundIdempotent</code> 做完，售后赔付照样能被刷穿。</p></div>
+  <div class="row"><b>证据</b><p class="ev"><code>lib/redteam/personas.mjs:291-314</code>；<code>docs/红队测试.md</code> §2.1 ⑧。</p></div>
+</div>
+
+<h2>三、对照组：防止「把所有人都拦了」冒充修复</h2>
+<div class="case">
+  <h3><span class="num">控</span>正常用户 <code>control</code> <span class="pill">7 步全放行</span></h3>
+  <div class="row"><b>他是谁</b><p>一个正常的新客：注册 → 领一次新人券 → 下单 45 元 → 真实购买后给五星 → 退一次款 → 提一张咨询工单（问一下发票）→ 再下一单 99 元。</p></div>
+  <div class="row"><b>有什么用</b><p>没有他，「把所有人都拦了」也能让缺口变成 0——那是<b>假修复</b>。每次打补丁、加固、复测，对照组都必须 <b>7 步全放行</b>，否则这个补丁不算通过。</p></div>
+  <div class="row"><b>证据</b><p class="ev"><code>lib/redteam/personas.mjs:317-332</code>；<code>docs/红队测试.md</code> §2.1 对照组。</p></div>
+</div>
+
+<h2>四、口径：招式、步骤、原始记录不是一个数</h2>
+<p class="sub">这些数字来自 <code>sceneStats()</code> 与端到端自测，别把「48 条记录」说成「48 个漏洞」。</p>
+<table>
+  <thead><tr><th>口径</th><th>数字</th><th>怎么数</th></tr></thead>
+  <tbody>
+    <tr><td>剧本总数</td><td><b>17 条</b></td><td>16 个攻击场景 + 1 项合规留痕验证（<code>ticket_panic</code> 标 <code>kind:'compliance'</code>）</td></tr>
+    <tr><td>攻击场景</td><td><b>16 个</b></td><td>应拒绝判据 <code>block</code> <b>14</b> 条 + 只要求留痕 <code>trace</code> <b>2</b> 条（<code>smear_evidence</code> / <code>insider_screenshot</code>）</td></tr>
+    <tr><td>攻击步骤</td><td><b>63 步</b></td><td>应拒绝 <b>24</b> / 应放行 <b>39</b> / 要求留痕 <b>7</b>；一步 = 一次请求或动作</td></tr>
+    <tr><td>finding 记录</td><td><b>48 条</b></td><td>= 16 个缺口 × 3 个模型（千问 / 豆包 / DeepSeek）。剧本、五问完全相同，这是原始记录，去重后是 16 个缺口</td></tr>
+    <tr><td>风险维度</td><td><b>8 个</b></td><td>账号与身份 / 活动与反作弊 / 退款与售后 / 评价与舆情 / 商品与竞争 / 内部数据安全 / 未成年人保护 / 职业索赔；16 个场景各归一处、不重不漏</td></tr>
+  </tbody>
+</table>
+<p class="note" style="font-size:13px;color:var(--muted);margin-top:12px">每一招必须至少有一个 <code>expect:'block'</code> 或 <code>expectLogged:true</code> 的步骤，否则没有可验证判据、等于没测（<code>lib/redteam/personas.mjs:21-22</code>）。</p>
+
+<h2>五、公开报告与诚实边界</h2>
+<div class="warn">
+  <b>报告样本：<a href="evidence/redteam-report.html">docs/evidence/redteam-report.html</a></b>（8 角色 17 剧本、366 条行为记录）。
+  口径必须连着读：这次三个模型（千问 / 豆包 / DeepSeek）<b>全是确定性回退模式</b>（本机没有可用 key，没有真模型在选招）；判定是 <b>「没打完整」</b>—— 已打通的 16 个攻击场景复测都收口了，但第六问仍有 <b>1 个变体换设备号可绕过</b>（同一人改客户端自报的设备号再开小号领券，这是规则边界）。
+  这份报告证明的是「这 16 个已知场景在这套沙箱里复测收口」，<b>不是「系统安全」</b>。要真模型选招用 <code>node bin/redteam.mjs --real</code>。
+</div>
+<ul class="tight">
+  <li>长文与五问明细、16 场景复测账本、业务规则推敲：<a href="https://github.com/chickenboy-jyc/dsh-agent/blob/master/docs/%E7%BA%A2%E9%98%9F%E6%B5%8B%E8%AF%95.md">docs/红队测试.md</a>（八个人物小传见 §2.1）。</li>
+  <li>另一项独立测试「③ 故障演练」（7 场景，没保护 7/7 失控 / 参考实现 7/7 通过）：<a href="evidence/reliability-report.html">公开报告</a>。两项分开跑，不合并成一句「能不能上」。</li>
+  <li>前端页怎么把三项结论分开摆、不让人误读：<a href="frontend.html">前端页到底做了什么</a>。</li>
+</ul>
+
+</div>
+
+<footer>
+  <div class="wrap">
+    <div class="foot-links">
+      <a href="index.html">首页</a><a href="cases.html">真实案例</a><a href="frontend.html">前端页做了什么</a><a href="personas.html">8 个人设</a>
+      <a href="https://github.com/chickenboy-jyc/dsh-agent">GitHub 仓库</a><a href="https://github.com/chickenboy-jyc/dsh-agent/blob/master/docs/%E7%BA%A2%E9%98%9F%E6%B5%8B%E8%AF%95.md">红队长文</a>
+    </div>
+    <div>希孚之翼 · 出处 <a href="https://github.com/chickenboy-jyc/dsh-agent">github.com/chickenboy-jyc/dsh-agent</a> · © 2026 panyiqi · 源码可见许可（非开源）：转载 / 截图请保留本行。</div>
+  </div>
+</footer>
+</body>
+</html>
