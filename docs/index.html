@@ -63,7 +63,7 @@
     {
       "@type": "Question",
       "name": "为什么叫「希孚之翼」？",
-      "acceptedAnswer": { "@type": "Answer", "text": "名字借自《皇牌空战8》里「虚假的羽翼」那个设定：一只被造出来的、虚假的希望，去把软件从坑里救出来；真救成了，虚假的飞翼也就变成真的。本工具与万代南梦宫的游戏没有任何关系，也不是开源软件（源码可见，仅授权阅读与面试/评审目的的本地运行）。" }
+      "acceptedAnswer": { "@type": "Answer", "text": "名字借自《皇牌空战8》里「虚假的羽翼」那个设定：一只被造出来的、虚假的希望，去把软件从坑里救出来；真救成了，虚假的飞翼也就变成真的。本工具与万代南梦宫的游戏没有任何关系，也不是开源软件（源码可见，仅授权阅读与本地评估 / 技术评审目的的本地运行，非商业）。" }
     }
   ]
 }
@@ -283,7 +283,7 @@
     <div class="kv">
       <div><b>13</b><span>盏灯 · 3 秒 · 不要 key</span></div>
       <div><b>609</b><span>条逻辑断言（CI：Node 20.11 / 22，Windows）</span></div>
-      <div><b>70 / 26.3k</b><span>自扫规模：文件数 / 千行，跳过 0</span></div>
+      <div><b>74 / 27.3k</b><span>自扫规模：文件数 / 千行，跳过 0（<code>node bin/checkup.mjs . --json</code>）</span></div>
       <div><b>4</b><span>个真靶子实测（豆芽安装目录 / 豆芽源码 / 中齿云彩前端 / panyiqi.com）</span></div>
     </div>
     <p class="sub" style="margin-top:18px">自扫是 13 盏全绿，但结论仍然是<b>「不能当通过」</b>——因为扫到 3 处命令拼接形态，而注入与竞态本工具不覆盖。<b>全绿不算好消息，得看它是怎么绿的</b>：<code>silent_density</code> 是 21 条 / 16.9 千行 = 1.24，阈值 2.2，那 21 条空 catch 一条都没消失，只是没超过我自己定的线。</p>
@@ -365,7 +365,7 @@ node bin/envcheck.mjs</pre>
     <details><summary>13 盏全绿能不能上？</summary><p>不能这么推。全绿只说明这 13 类没报问题，上面那 6 类一次都没查。所以结论句永远是「不能当通过 / 没查完」，页面也不给绿底。</p></details>
     <details><summary>会改我的代码吗？</summary><p>不会。体检只读不写；红队与故障演练打的是本机沙箱，「修复 / 参考实现」都是沙箱开关，落到你的代码上还得开发自己改。</p></details>
     <details><summary>为什么叫「希孚之翼」？</summary><p>名字借自《皇牌空战8》里「虚假的羽翼」那个设定：一只被造出来的、虚假的希望，去把软件从坑里救出来；真救成了，虚假的飞翼也就变成真的。<b>本工具与万代南梦宫的游戏没有任何关系。</b></p></details>
-    <details><summary>是开源软件吗？</summary><p>不是。源码可见，仅授权<b>阅读</b>与<b>面试 / 评审目的的本地运行</b>；禁止复制、修改、衍生、再分发、商用、去除署名。转载报告或截图请保留出处：希孚之翼 · github.com/chickenboy-jyc/dsh-agent · © 2026 panyiqi。</p></details>
+    <details><summary>是开源软件吗？</summary><p>不是。源码可见，仅授权<b>阅读</b>与<b>本地评估 / 技术评审目的的本地运行（非商业）</b>；禁止复制、修改、衍生、再分发、商用、去除署名。转载报告或截图请保留出处：希孚之翼 · github.com/chickenboy-jyc/dsh-agent · © 2026 panyiqi。</p></details>
   </div>
 </section>
 

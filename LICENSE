@@ -12,7 +12,7 @@ Copyright (c) 2026 panyiqi. All rights reserved.
 一、允许（无需另行书面许可）
 
 1. 阅读、浏览本仓库的源码、文档与报告；
-2. 为「面试 / 招聘评估 / 技术评审」目的，在本地下载并运行本软件，且不以任何方式用于商业目的；
+2. 为「本地评估 / 技术评审 / 非商业使用」目的，在本地下载并运行本软件，且不以任何方式用于商业目的；
 3. 原样（不修改）链接、转发本仓库地址。
 
 ──────────────────────────────────────────
@@ -48,8 +48,8 @@ Copyright (c) 2026 panyiqi. All rights reserved.
 English summary (for readers; the Chinese text above governs):
 
 This repository is SOURCE-AVAILABLE, NOT open source. You may read the source, documentation
-and reports, and run the software locally for interview, evaluation or technical review
-purposes only, without any commercial purpose. You may NOT copy, mirror, modify, translate,
+and reports, and run the software locally for evaluation, technical review or other
+non-commercial purposes only, without any commercial purpose. You may NOT copy, mirror, modify, translate,
 redistribute, sublicense, sell, use commercially, offer as a service, remove or alter any
 copyright / author attribution / source link, or use the code or its outputs to train or build
 a similar or substitute product — without prior written permission from the copyright holder.

@@ -31,9 +31,9 @@
 **先说不花钱的那部分**：`node bin/checkup.mjs <目录>` 3 秒出 13 盏灯，不要 key、不联网、零依赖（不用 `npm install`）；`node bin/shipcheck.mjs <目录>` 给逐条 findings + 基线（只拦新增，能进 CI）；`bin/shipcheck-mcp.mjs` 是一个 stdio MCP 服务；桌面版 / 便携版双击即用（[下载](https://github.com/chickenboy-jyc/dsh-agent/releases/latest)）。
 **模型只在可选的那条五阶段链路里出现**（要本机装 DeepSeek Harness + API key），它只做三件事：拆任务域、目录外域的策略、解释结论 —— 判定权在规则里，规则跑出来的结论不经过模型。
 
-> **面试官看这份**：[`docs/面试速览.md`](docs/面试速览.md) —— 8 类用户 × 16 个攻击场景、两道防线、证据包、遇到的问题与解决、已知边界、追问应答，一份文档看完。
+> **技术细节看这份**：[`docs/技术总览.md`](docs/技术总览.md) —— 8 类用户 × 16 个攻击场景、两道防线、证据包、遇到的问题与解决、已知边界、常见问题与口径，一份文档看完；文末「数字速查」逐个标了复算命令与文件行号。
 >
-> **许可（不是开源）**：源码可见，仅授权**阅读**与**面试 / 评审目的的本地运行**；禁止复制、修改、衍生、再分发、商用、去除署名。转载报告或截图请保留出处 `希孚之翼 · github.com/chickenboy-jyc/dsh-agent · © 2026 panyiqi`。详见 [`LICENSE`](LICENSE) 与文末「许可与转载」。
+> **许可（不是开源）**：源码可见，仅授权**阅读**与**本地评估 / 技术评审目的的本地运行（非商业）**；禁止复制、修改、衍生、再分发、商用、去除署名。转载报告或截图请保留出处 `希孚之翼 · github.com/chickenboy-jyc/dsh-agent · © 2026 panyiqi`。详见 [`LICENSE`](LICENSE) 与文末「许可与转载」。
 
 **主干编排固定死。模型只负责三件事：拆任务域、目录外域的策略、解释结论。目录命中的域一律不调模型。中间全是确定性的。**
 
@@ -44,10 +44,10 @@
 > **这张图是 2026-12-22 的一次运行（扫的是 `fixtures/board-sample` 埋雷样本，所以 11 绿 1 红），别拿它当结论。** 数字以你自己跑出来的为准 ——
 > 截图是自述，不是证据，包括我这三张。
 
-自扫（`node bin/checkup.mjs .`，2026-12-25）是 **13 盏全绿**：
+自扫（`node bin/checkup.mjs . --json`，2026-12-25 公开页补齐后实测）是 **13 盏全绿**：
 
 ```
-规模   70 个文件 / 26.3 千行
+规模   74 个文件 / 27.3 千行（27253 行）
 跳过   0 个文件
 tally  green 13 / red 0 / gray 0
 判定   verdict.code = suspect，canShip = false
@@ -823,7 +823,7 @@ README 只留结论，证据在 **[`docs/改了什么.md`](docs/改了什么.md)
 | 可以（不用问） | 不可以（要书面许可） |
 |---|---|
 | 阅读仓库里的源码、文档与报告 | 复制 / 镜像 / 转载 / 打包其中任何实质性部分（源码、规则、剧本、报告版式、文档、界面） |
-| 为面试、招聘评估、技术评审在本地运行（非商业） | 修改、翻译、改编、基于它做衍生作品 |
+| 为本地评估、技术评审在本地运行（非商业） | 修改、翻译、改编、基于它做衍生作品 |
 | 原样链接本仓库地址 | 再分发、再许可、出售、商用，或作为服务（SaaS / 托管 / 代运营 / 内部平台）提供 |
 | 引用报告内容时附出处 | 删掉 / 改掉版权声明、作者署名、出处链接 |
 | | 用它的源码、文档、报告或产出物训练 / 生成同类或替代产品 |
@@ -856,7 +856,7 @@ engine/               扫描引擎（引擎 + 6 条规则 + impact + external-re
                       原 shipcheck 仓库 2026-12-18 已并入并归档，不再有"副本"这回事
 web/ electron/        页面（深蓝玻璃 + 暖金；底图只做氛围层，见上）｜ 便携版 exe（手工组装，不用 electron-builder）｜ electron/splash.html + splash.jpg 启动画面 ｜ electron/installer-welcome.bmp + installer-side.bmp 安装器两张图
 fixtures/             mock 剧本 + known-bugs.mjs 埋雷样本（召回率考题）+ board-sample + bug-sample/clean-sample（扫描器对照样本）
-docs/                 长文：红队测试 / 可靠性测试 / shipcheck-CLI / 面试速览 / 改了什么 / 十条硬约束 / 它能测出什么 / 跑起来 / img
+docs/                 长文：红队测试 / 可靠性测试 / shipcheck-CLI / 技术总览 / 改了什么 / 十条硬约束 / 它能测出什么 / 跑起来 / img
 docs/evidence/        真靶子实测报告（2026-12-18 三个，路径已脱敏）：live-douya-checkup / live-douya-asar-checkup / live-frontend-checkup；panyiqi-checkup（2026-12-25 自己的站）
                       另两份公开样本：redteam-report（业务漏洞攻击）/ reliability-report（故障演练），均 2026-12-25 沙箱运行
 AUDIT.md              对照业界四坐标 + 自我审计（漂移 9 条 / 幻觉 6 条 / 缺什么）
