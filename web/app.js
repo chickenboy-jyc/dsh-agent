@@ -615,7 +615,11 @@ function renderBoard(p) {
   $('#pillR').textContent = `不通过 ${p.tally.red}`;
   $('#pillX').textContent = `不确定因素 ${p.tally.gray}`;
   const kl = (p.scale.lines / 1000).toFixed(1);
-  $('#boardMeta').textContent = `${p.scale.files} 个文件 / ${kl} 千行 · ${p.results.length} 项判据`;
+  // 跳过数跟在规模后面：这两句必须在同一行，因为"规模 0 个文件"和
+  // "规模 0 个文件（另有 1 个被跳过）"读起来是两个完全相反的意思。
+  const nSkip = (p.skipped || []).length;
+  $('#boardMeta').textContent = `${p.scale.files} 个文件 / ${kl} 千行 · ${p.results.length} 项判据`
+    + (nSkip ? ` · 跳过 ${nSkip} 个文件（没扫，不算进结论）` : '');
   $('#boardFoot').hidden = false;
   renderConclusion(p);
 
@@ -701,12 +705,37 @@ function renderConclusion(p) {
 
   const hits = cov.hits || [];
   const box = $('#scopeHits');
-  if (hits.length) {
-    const kinds = [...new Set(hits.map(h => h.kind))].join(' / ');
-    const files = [...new Set(hits.map(h => h.file))].slice(0, 6).join('、');
+  const skip = (p && Array.isArray(p.skipped)) ? p.skipped : [];
+  // 跳过的文件和"注入形态"、"不检查清单"是同一类信息：都属"这次没看"。
+  // 放在同一个框里，是因为分开写会有两块"没查"，而读者只会盯着一块看。
+  if (hits.length || skip.length) {
+    const parts = [];
+    if (hits.length) {
+      const kinds = [...new Set(hits.map(h => h.kind))].join(' / ');
+      const files = [...new Set(hits.map(h => h.file))].slice(0, 6).join('、');
+      parts.push(`另外扫描到 ${kinds} 形态（${hits.length} 处，${files}）——`
+        + '静态证不了会不会被利用，请人工确认。它不产生红灯，所以别因为这里没红就跳过。');
+    }
+    if (skip.length) {
+      // 按原因归组（理由同 lib/checkup.mjs 的 groupSkipped）：
+      // 本仓库自扫 148 条里 145 条是"静态 HTML 没有内嵌 script"，
+      // 平铺出来会把真正该看的"超上限"淹掉。
+      const gmap = new Map();
+      for (const s of skip) {
+        const key = String(s.reason || '').replace(/\d+(\.\d+)?/g, 'N');
+        const g = gmap.get(key) || { reason: String(s.reason || ''), count: 0, files: [] };
+        g.count++;
+        if (g.files.length < 3) g.files.push(s.file);
+        gmap.set(key, g);
+      }
+      const parts2 = [...gmap.values()].sort((a, b) => b.count - a.count).map(g =>
+        `${g.count} 个「${g.reason}」${g.files.length ? `（${g.files.join('、')}${g.count > g.files.length ? ' 等' : ''}）` : ''}`);
+      parts.push(`另有 ${skip.length} 个文件被跳过、没扫到：${parts2.join('；')}`
+        + ' —— 这些文件里的问题一条都没看。超体积上限的可以拆开/缩小文件后重跑；'
+        + '压缩产物和备份文件（.bak_*）本来就不该算进结论。');
+    }
     box.hidden = false;
-    box.textContent = `另外扫描到 ${kinds} 形态（${hits.length} 处，${files}）——`
-      + '静态证不了会不会被利用，请人工确认。它不产生红灯，所以别因为这里没红就跳过。';
+    box.textContent = parts.join(' ');
   } else {
     box.hidden = true;
   }

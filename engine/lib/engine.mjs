@@ -109,11 +109,21 @@ export function extractHtmlScripts(html) {
 
 // 忽略清单：默认值 + .shipcheckignore + --ignore
 // 默认值不是"审美"，是"这些路径里的问题不该算进这次判断"：
-// 依赖、构建产物、备份目录、压过的文件。
+// 依赖、构建产物、备份文件、压过的文件。
+//
+// `.bak` 那条原来是 `/\.bak$/` —— 只认"名字正好以 .bak 结尾"。实测（2026-12-24，
+// AIkefu staging 的 routes/ 目录）撞上的是另一种备份命名：
+//     ai-guide.js.bak_p395_ai-guide.js
+// 结尾是 .js 不是 .bak，于是它被当成源码收进扫描：一份 2.5MB 的旧副本，
+// huge_function 那盏红的 3 条证据全来自它 —— 人照着去改，改的是已经不跑的那份文件。
+// 备份命名是"作者各自的习惯"：.bak / .bak_xxx / .bak-2 / .bak.old。
+// 所以判"文件名里有没有 .bak 这一段"，而不是"是不是正好以它结尾"。
+// 只认 `.bak` 这个段，不扩大到 `*.old` / `*.orig`：那两类在真项目里
+// 偶尔是真的源码（比如 old/ 目录下的实现），收紧了会静默漏扫。
 const DEFAULT_IGNORE = [
   /(^|[\\/])node_modules([\\/]|$)/, /(^|[\\/])\.git([\\/]|$)/,
   /(^|[\\/])out([\\/]|$)/, /(^|[\\/])dist([\\/]|$)/,
-  /(^|[\\/])_bak_/, /\.bak$/, /\.min\.js$/,
+  /(^|[\\/])_bak_/, /\.bak([._-]|$)/, /\.min\.js$/,
 ];
 
 // 同一份"不该算进结论的目录"，要交给**外部检查器**一份。
@@ -129,10 +139,15 @@ const DEFAULT_IGNORE = [
 const IGNORE_DIR_NAMES = ['node_modules', '.git', 'out', 'dist'];
 
 // 转成外部工具认的 glob（oxlint/eslint 的 --ignore-pattern 语义）。
-// 只给目录形态：`**/dist/**` 这种。文件级的（.bak / .min.js）外部工具本来也不看，
-// 多传反而可能因为版本差异报"未知参数"。
+// 目录形态给 `**/dist/**` 这种；文件级只补了 `.bak*` 一类 ——
+// 原注释说"文件级的（.bak / .min.js）外部工具本来也不看"，实测不成立：
+// oxlint 按后缀收文件，`ai-guide.js.bak_p395_ai-guide.js` 结尾是 `.js`，
+// 它照样去 lint 一份备份副本（自研规则这边现在按 DEFAULT_IGNORE 跳过它，
+// 两边不一致就又回到 2026-12-11 那个"一半灯算自己代码、一半算别人"的坑）。
+// 其余文件级（.min.js）仍不传：压缩文件本来不该 lint，多传只会多一个
+// 老版本 oxlint 不认的参数（见 external.mjs 里那个"未知参数就退回不传"的兜底）。
 export function externalIgnoreGlobs() {
-  return IGNORE_DIR_NAMES.map(d => `**/${d}/**`);
+  return [...IGNORE_DIR_NAMES.map(d => `**/${d}/**`), '**/*.bak*'];
 }
 
 export function makeIgnore(root, extra = []) {
@@ -167,7 +182,21 @@ const SEV_RANK = { critical: 0, high: 1, medium: 2, low: 3 };
 //
 // 跳过必须**带理由报出来**（进 skipped，再由工具交到报告里），
 // 不许悄悄少扫 —— 那正是这条工具自己抓的那类毛病。
-const MAX_FILE_BYTES = 2 * 1024 * 1024;
+//
+// ── 2026-12-24：2MB → 4MB，以及"报出来"这一半以前只做了一半 ──────────
+//
+// 两件事一起被抓出来（同一个案例）：
+//   ① 上限本身定小了。AIkefu 的 src/routes/ai-guide.js 是 **2.5MB / 39509 行**，
+//      一个真实的、正在跑的核心路由文件，超过 2MB 就被整份跳过 ——
+//      灯板上"规模 0 个文件 / 0.0 千行"，人只会以为目录选错了。
+//      实测代价：2.5MB 单文件扫 2.3s、5MB 扫 9.9s，线性 —— 4MB 那档 3～4s，
+//      付得起。上限是给 10MB 的 e2e 转储用的护栏，不是给"大一点的源码"设的门。
+//   ② 引擎老老实实把跳过塞进了 `skipped`，但 checkup 灯板**从来不读它** ——
+//      注释写着"不许悄悄少扫"，实际就是悄悄少扫。灯板这一侧已补（见
+//      lib/checkup.mjs 的 skipped 字段 + 终端/HTML/页面三处出口）。
+//
+// 要更大就传 opts.maxBytes（scan 的选项；lib/checkup.mjs 会把 opts.maxBytes 透传下来）。
+export const MAX_FILE_BYTES = 4 * 1024 * 1024;
 
 // targets: 文件或目录数组
 // opts: { only: string[], baseline: object|null, maxBytes }

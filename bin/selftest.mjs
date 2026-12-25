@@ -2551,6 +2551,102 @@ function srcOfSafe(p) {
   }
 }
 
+// ---------- 灯板：跳过 / 忽略（2026-12-24）----------
+//
+// 一次真实案例（AIkefu staging 的 src/routes/ai-guide.js，2.5MB / 39509 行）撞出两件事：
+//   ① 单文件上限 2MB 把一个正在跑的核心路由**整份跳过** —— 屏幕上只剩
+//      "规模 0 个文件 / 11 盏灰灯"，而灰灯理由写的是"也许你给的是 Python 项目"；
+//   ② 引擎从头到尾把跳过记在 scanRes.skipped 里（理由都写好了），
+//      灯板的四个出口（终端 / --json / HTML / 页面）一个都不读 ——
+//      engine.mjs 的注释写着"不许悄悄少扫"，实际就是悄悄少扫。
+// 同一次还发现 routes/ 目录里躺着 `ai-guide.js.bak_p395_ai-guide.js`：
+//   结尾是 .js，`/\.bak$/` 拦不住 → 被当源码收进来，huge_function 那盏红的
+//   3 条证据全来自这份旧副本（人照着去改，改的是已经不跑的那份文件）。
+// 下面 7 条把这三件事都钉住：忽略、默认上限、四个出口里的三个（--json 由 payload 覆盖）。
+{
+  const { runCheckup: rcSkip, renderHtml: rhSkip } = await import('../lib/checkup.mjs');
+  const skEng = await import(pathToFileURL(path.join(ENGINE_ROOT, 'lib', 'engine.mjs')).href);
+  const CHECKUP = path.join(import.meta.dirname, 'checkup.mjs');
+  const tmp = fs.mkdtempSync(path.join(os.tmpdir(), 'dsh-skip-see-'));
+
+  // ① 备份副本不许进扫描
+  const bakDir = path.join(tmp, 'bak');
+  fs.mkdirSync(bakDir);
+  fs.writeFileSync(path.join(bakDir, 'app.js'), 'export const a = 1;\n');
+  fs.writeFileSync(path.join(bakDir, 'app.js.bak_p395_app.js'),
+    'export function f() {\n  try {\n    return g();\n  } catch (e) {\n  }\n}\n');
+  const picked = skEng.collectFiles(bakDir, [], skEng.makeIgnore(bakDir)).map(f => path.basename(f));
+  ok('忽略：`.bak_xxx` 备份副本不被当成源码收集（名字结尾是 .js 也不行）',
+    picked.length === 1 && picked[0] === 'app.js', JSON.stringify(picked));
+  const bakScan = await skEng.scan([bakDir]);
+  ok('忽略：备份副本里的空 catch 一条都不报（旧副本不是"问题"，也不该占红灯）',
+    bakScan.summary.total === 0, JSON.stringify((bakScan.findings || []).map(f => `${path.basename(f.file)}:${f.line}`)));
+
+  // ② 默认上限要盖得住"真实的大路由文件"
+  ok('上限：默认单文件上限 ≥ 2.5MB（AIkefu 那份 ai-guide.js 就是 2.5MB，以前整份被跳过）',
+    skEng.MAX_FILE_BYTES >= 2.5 * 1024 * 1024, `MAX_FILE_BYTES=${skEng.MAX_FILE_BYTES}`);
+
+  // ③ 真超限的文件：跳过要写进 payload，理由要说清上限是多少
+  const bigDir = path.join(tmp, 'big');
+  fs.mkdirSync(bigDir);
+  fs.writeFileSync(path.join(bigDir, 'real.js'), 'export function ok(a) { return a + 1; }\n');
+  fs.writeFileSync(path.join(bigDir, 'dump.cjs'), 'const x = 1;\n'.repeat(400_000));   // ≈5.2MB
+  const pBig = await rcSkip(bigDir);
+  const skList = pBig.skipped || [];
+  const limText = `${(skEng.MAX_FILE_BYTES / 1048576).toFixed(1)}MB`;
+  ok('灯板：被跳过的文件写进 payload.skipped（相对路径 + 理由），理由里写明上限是多少',
+    skList.length === 1 && skList[0].file === 'dump.cjs'
+    && /上限/.test(skList[0].reason) && skList[0].reason.includes(limText),
+    JSON.stringify(skList));
+  ok('灯板 HTML：页头写明"另有 1 个文件被跳过、没扫到"并带上文件名',
+    /另有 1 个文件被跳过/.test(rhSkip(pBig)) && /dump\.cjs/.test(rhSkip(pBig)));
+
+  // ④ 0 个文件被扫到时，灰灯的理由必须说"被跳过" —— 不许说成"也许你给的是别的语言"
+  const allBig = path.join(tmp, 'allbig');
+  fs.mkdirSync(allBig);
+  fs.writeFileSync(path.join(allBig, 'huge.js'), 'const a = 1;\n'.repeat(400_000));
+  const pAll = await rcSkip(allBig);
+  ok('灯板：文件全被跳过时，灰灯理由说「被跳过」，不说「也许你给的是 Python 项目」',
+    (pAll.skipped || []).length === 1
+    && (pAll.results || []).some(r => /跳过/.test(String(r.why || '')))
+    && !(pAll.results || []).some(r => /Python|别的语言/.test(String(r.why || ''))),
+    JSON.stringify((pAll.results || []).filter(r => /跳过|Python/.test(String(r.why || ''))).map(r => r.id)));
+
+  // ⑤ 终端：跳过那一行要印在"规模"下面，带文件名和理由
+  //    用生成物（单行压缩特征）当靶子而不是 5MB 转储 —— 这一条测的是"印没印出来"，
+  //    不是"多大算大"，没必要让 CLI 顺带再读一个 5MB 文件。
+  const genDir = path.join(tmp, 'gen');
+  fs.mkdirSync(genDir);
+  fs.writeFileSync(path.join(genDir, 'real.js'), 'export function ok(a) { return a + 1; }\n');
+  fs.writeFileSync(path.join(genDir, 'bundle.js'), 'var a=1;' + 'function b(c){return c+1};'.repeat(30) + '\n');
+  const cliOut = spawnSync(process.execPath, [CHECKUP, genDir], { encoding: 'utf8', timeout: 180_000 });
+  const cliTxt = `${cliOut.stdout || ''}${cliOut.stderr || ''}`;
+  ok('终端：CLI 在「规模」下面印出「跳过 1 个文件（没扫，不算进结论）」+ 文件名 + 理由',
+    /跳过 1 个文件/.test(cliTxt) && /bundle\.js/.test(cliTxt) && /(压缩特征|构建产物)/.test(cliTxt),
+    cliTxt.split('\n').slice(0, 6).join(' | '));
+
+  try { fs.rmSync(tmp, { recursive: true, force: true }); } catch { /* 删不掉不影响结论 */ }
+}
+
+// ---------- 外部检查器：npx 失败不许顺手丢掉忽略清单（2026-12-25 抓到）----------
+//
+// 上面那一轮自测在这里红过一条：`外部检查器：node_modules 里的语法错不算进你这盏灯 — red 2 条 error`。
+// 追下去不是被测代码的问题，也不只是"这台机器 npm 缓存 EBUSY"：external.mjs 判
+// "老版本 oxlint 不认识 --ignore-pattern" 时，用的是"stderr 里有没有出现 --ignore-pattern"。
+// 而 npx 起不来时会把整条命令行（含 --ignore-pattern=**/node_modules/**）回显在 stderr 里 ——
+// 于是**任何**一次 npm 失败都被误判成"它不认这个参数"，退回重跑时把忽略清单整个丢掉，
+// 那一次恰好跑成了就扫进 node_modules。丢掉过滤 + 给出确定结论，是最坏的一种。
+// 这两条把判据钉成"不认识的词要和参数在同一行"。
+{
+  const exMod = await import(pathToFileURL(path.join(ENGINE_ROOT, 'lib', 'external.mjs')).href);
+  ok('外部检查器：npx 失败时回显的命令行里带着 --ignore-pattern，不算「它不认识这个参数」',
+    exMod.ignoreFlagUnsupported(
+      'npm error code EBUSY\ncmd=npx.cmd --yes oxlint@latest --ignore-pattern=**/node_modules/** C:\\p') === false);
+  ok('外部检查器：真的报「不认识这个参数」时才退回不传（clap 老版本的原文）',
+    exMod.ignoreFlagUnsupported("error: unexpected argument '--ignore-pattern' found") === true
+    && exMod.ignoreFlagUnsupported("error: invalid option '--ignore-pattern'") === true);
+}
+
 // ---------- 修复方案（fix-plan）：给下游 agent 的交接卡 ----------
 // 这一组全是纯函数断言，不调 harness —— 能离线跑，也能在没 key 的机器上报出真问题。
 {
@@ -2766,11 +2862,15 @@ function srcOfSafe(p) {
 // AUDIT.md 原话：「只靠体积上限兜住，没测过'上限以内但很大'的文件」。
 // 上一轮两个性能 bug 都是用户撞出来才发现的，所以这里要有一条会自己红的线。
 //
-// 真实基准（2026-12-14 实测本机）：356KB → 41ms，1.9MB → 185ms，单文件上限 2MB。
-// 上限设 3000ms，留 15 倍以上余量：目的是抓"某次改动让复杂度上了个量级"，
-// 不是抓"这台机器有点慢"。定太紧会在慢机器上假红 —— 那是把断言变成噪声。
+// 真实基准（2026-12-14 实测本机）：356KB → 41ms，1.9MB → 185ms，当时的单文件上限是 2MB。
+// 2026-12-24 上限改成 4MB（2.5MB 的 ai-guide.js 被整份跳过那次），这两条跟着抬：
+// 上限以内取 3.6MB，超限取 4.1MB —— 数值从引擎的 MAX_FILE_BYTES 算，不写死，
+// 否则改一次上限就要来改一次断言（改错方向就是"测试说对、产品说错"）。
+// 时长阈值仍设 3000ms：目的是抓"复杂度上了个量级"，不是抓"这台机器有点慢"。
 {
   const { TOOLS } = await import('../tools/index.mjs');
+  const perfEng = await import(pathToFileURL(path.join(ENGINE_ROOT, 'lib', 'engine.mjs')).href);
+  const LIMIT = perfEng.MAX_FILE_BYTES;
   const scanTool = TOOLS.find(t => t.id === 'scan_rules');
   const tmpP = fs.mkdtempSync(path.join(os.tmpdir(), 'dsh-perf-'));
   // 多行写法：确认规则真的命中了，否则测出来的只是"读文件多快"
@@ -2785,24 +2885,24 @@ function srcOfSafe(p) {
     return p;
   };
 
-  const big = makeAt('big.js', 1.9 * 1024 * 1024);
+  const big = makeAt('big.js', LIMIT - 0.4 * 1024 * 1024);
   const bigSize = fs.statSync(big).size;
   const t0 = Date.now();
   const rBig = await scanTool.run({ path: big, only: ['silent-catch'] });
   const ms = Date.now() - t0;
   const nHit = Array.isArray(rBig.data) ? rBig.data.length : -1;
   ok(`性能：上限内的 ${(bigSize / 1048576).toFixed(2)}MB 文件真的扫完了，且不超过 3000ms（实测 ${ms}ms）`,
-    bigSize < 2 * 1024 * 1024 && ms < 3000 && nHit > 0,
+    bigSize < LIMIT && ms < 3000 && nHit > 0,
     `体积 ${bigSize} 字节，耗时 ${ms}ms，命中 ${nHit} 条`);
 
   // 超限必须被拒，而且说得出为什么。
   // "悄悄少扫"正是这工具自己抓的那类毛病，所以跳过必须带理由。
-  const over = makeAt('over.js', 2.1 * 1024 * 1024);
+  const over = makeAt('over.js', LIMIT + 0.1 * 1024 * 1024);
   const overSize = fs.statSync(over).size;
   const rOver = await scanTool.run({ path: over, only: ['silent-catch'] });
   const reasons = Object.keys(rOver.meta?.skippedByReason || {});
-  ok(`性能：超 2MB 的文件被跳过并给出理由（${(overSize / 1048576).toFixed(2)}MB）`,
-    overSize > 2 * 1024 * 1024 && (rOver.meta?.skippedFiles || 0) >= 1 && reasons.length > 0,
+  ok(`性能：超 ${(LIMIT / 1048576).toFixed(0)}MB 的文件被跳过并给出理由（${(overSize / 1048576).toFixed(2)}MB）`,
+    overSize > LIMIT && (rOver.meta?.skippedFiles || 0) >= 1 && reasons.length > 0,
     `skipped=${rOver.meta?.skippedFiles} 理由=${JSON.stringify(reasons)}`);
 
   try { fs.rmSync(tmpP, { recursive: true, force: true }); } catch { /* 删不掉不影响结论 */ }

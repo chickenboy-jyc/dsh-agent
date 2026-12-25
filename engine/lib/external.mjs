@@ -435,6 +435,27 @@ function writeProbe(dir) {
   return { ...target, control, dir };
 }
 
+// 判"这个检查器不认识 --ignore-pattern 参数"。
+//
+// 为什么不能只看"stderr 里有没有出现 --ignore-pattern"（原来的写法，实测翻过车）：
+// npx 起不来时会把**整条命令行回显**在 stderr 里，而我们的命令行里就带着
+// `--ignore-pattern=**/node_modules/**`。于是任何一次 npx 失败（npm 缓存 EBUSY、
+// EPERM、断网）都被误判成"老版本不认识这个参数" → 退回重跑时把忽略清单**整个丢掉**
+// → 那一次恰好跑成了，就扫进 node_modules，把别人包的语法错算成"你这盏灯红 2 条 error"
+// （2026-12-25 自测实跑抓到：`外部检查器：node_modules 里的语法错不算进你这盏灯 — red 2 条 error`）。
+// 丢掉过滤还给出一个指向错误方向的确定结论，比"这盏灯没跑成"坏得多。
+//
+// 现在要求"不认识 / 非法 / 不支持"这类词和这个参数出现在**同一行**：
+//   clap 老版本：error: unexpected argument '--ignore-pattern' found   → 算
+//   oxlint 报错：invalid option '--ignore-pattern'                      → 算
+//   npm EBUSY：  npm error ... cmd=... --ignore-pattern=**/...         → 不算（这行没有"不认识"）
+// 导出给自测：真实老版本 oxlint 在这台机器上装不出来，只能把两种 stderr 喂进来断言。
+export function ignoreFlagUnsupported(text) {
+  return String(text || '').split('\n').some(l =>
+    /unexpected argument|unknown argument|unrecognized|invalid option|not supported|不支持|wasn't expected|was not expected/i.test(l)
+    && /--ignore-pattern/i.test(l));
+}
+
 // 有些失败在 stderr 里写得很清楚，但"退出码 1 + npm error…"这种原文对着改不动。
 // 这里只翻**实测撞过**的几种，每一种都必须落到一个具体动作上；
 // 认不出来就一个字都不说，不许硬猜（硬猜就是这次要修的病）。
@@ -564,8 +585,7 @@ function runExternalOnce(name, dir, opts = {}) {
   // 退回时的结论必须标出来（ignored:false），不能悄悄少掉过滤还让人以为过滤过了。
   let ignoreDropped = false;
   if (fatal && opts.ignoreGlobs && opts.ignoreGlobs.length
-      && /unexpected argument|unknown argument|unrecognized|invalid option|--ignore-pattern/i
-        .test(`${stderr}${fatal.message || ''}`)) {
+      && ignoreFlagUnsupported(`${stderr}\n${fatal.message || ''}`)) {
     const bare = buildArgv(a.probe[0], a.build(dir, { ...opts, ignoreGlobs: [] }).slice(1));
     if (bare.argv) {
       ({ fatal, raw, stderr, route } = run(bare.argv));

@@ -12,7 +12,7 @@
 import path from 'node:path';
 import fs from 'node:fs';
 import { pathToFileURL } from 'node:url';
-import { runCheckup, renderHtml, exitCodeOf, ICON, LABEL } from '../lib/checkup.mjs';
+import { runCheckup, renderHtml, exitCodeOf, ICON, LABEL, groupSkipped } from '../lib/checkup.mjs';
 
 // 基线版本号从 engine 取，不在这里写死一个 2 —— 写死就又多一套口径，
 // 而改引擎时忘了改这里，恰好会表现成"所有基线都被拒"。
@@ -134,6 +134,25 @@ if (asJson) {
 // 终端渲染
 console.log(`目标 ${payload.target}`);
 console.log(`规模 ${payload.scale.files} 个文件 / ${(payload.scale.lines / 1000).toFixed(1)} 千行`);
+// 跳过的文件必须在"规模"下面一行就说出来。
+//
+// 实测（2026-12-24，AIkefu 的 ai-guide.js 2.5MB）：它被引擎按体积上限跳过，
+// 屏幕上只剩"规模 0 个文件 / 0.0 千行"，而 12 盏灯全是"不确定因素"，
+// 理由还写成"也许你给的是别的语言"。跳过这件事在引擎里一直有记录，
+// 是这条 CLI 从来没读 —— 人只会以为目录选错了或工具不认这门语言。
+// 没扫到 ≠ 没问题，所以这里把它印在规模旁边，不等读者翻到底。
+if (payload.skipped && payload.skipped.length) {
+  console.log(`跳过 ${payload.skipped.length} 个文件（没扫，不算进结论）：`);
+  // 按原因归组（理由见 lib/checkup.mjs 的 groupSkipped）：
+  // 本仓库自扫是 148 条，其中 145 条是"doc 里的静态 HTML 没有内嵌 script" ——
+  // 平铺出来会把真正该看的"超上限"淹掉，而那一类才是"里面有问题却一条没看"。
+  for (const g of groupSkipped(payload.skipped)) {
+    const eg = g.files.length
+      ? `（${g.files.join('、')}${g.count > g.files.length ? ` 等 ${g.count} 个` : ''}）` : '';
+    console.log(`  · ${g.count} 个：${g.reason}${eg}`);
+  }
+  console.log('  完整清单看 --json 的 skipped 字段');
+}
 // 用了基线就必须在显眼处说出来。否则人看到"0 条"会当成"没有"，
 // 而实际是"全被基线压掉了" —— 那是最容易骗过自己的一行输出。
 if (payload.baseline) {
