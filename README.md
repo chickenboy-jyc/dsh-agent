@@ -93,6 +93,8 @@ tally  green 13 / red 0 / gray 0
 
 **清单列在下面不叫说了，写进判定句才叫说了。** `canShip` 四档恒为 `false`：这工具从来没资格点头；退出码仍只跟灯板走（0/1/2），那是给 CI 当闸门用的另一件事。
 
+**公开介绍页（GitHub Pages）：<https://chickenboy-jyc.github.io/dsh-agent/>** —— 由本仓库 `docs/index.html` 直接发布，三份报告样本在 `docs/evidence/`。
+
 **[下载安装包 / 便携包](https://github.com/chickenboy-jyc/dsh-agent/releases/latest)**（`xifu-zhiyi-Setup-v*.exe` 双击装、带快捷方式和卸载；`xifu-zhiyi-v*-win32-x64.zip` 解压即用；都不用装 Node。GitHub 资产名不收中文，本地构建产物叫 `希孚之翼-Setup-v*.exe`，是同一个文件）· [浏览器界面](#三十秒它是干什么的) · [命令行](#三十秒它是干什么的)
 
 ---

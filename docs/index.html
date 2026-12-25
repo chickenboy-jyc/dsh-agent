@@ -1,0 +1,350 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<meta name="robots" content="index, follow, max-image-preview:large, max-snippet:-1">
+<meta name="referrer" content="strict-origin-when-cross-origin">
+<meta name="author" content="潘一琪">
+<title>希孚之翼 · 上线前工程化体检 — 3 秒 13 盏灯，零依赖，不要 API key</title>
+<meta name="description" content="希孚之翼（dsh-agent）是潘一琪做的上线前工程化体检工具：3 秒出 13 盏灯，零依赖、不联网、不要 API key。它不替你下「能上」的结论，只把后果指出来——会崩的地方、出事时你看不见的地方、没扫到却不说一声的文件、前端页注释里带出去的内部信息。Windows 安装包与便携版可直接下载。">
+<meta name="keywords" content="希孚之翼,上线前工程化体检,代码体检,静态扫描,零依赖,便携版,shipcheck,dsh-agent,潘一琪,业务漏洞攻击,故障演练,页面注释泄露">
+<link rel="canonical" href="https://chickenboy-jyc.github.io/dsh-agent/">
+<meta property="og:type" content="website">
+<meta property="og:site_name" content="Maple Buddy">
+<meta property="og:title" content="希孚之翼 · 上线前工程化体检">
+<meta property="og:description" content="3 秒 13 盏灯，零依赖、不要 key。不替你下「能上」的结论，只把后果指出来。">
+<meta property="og:url" content="https://chickenboy-jyc.github.io/dsh-agent/">
+<meta property="og:locale" content="zh_CN">
+<script type="application/ld+json">
+{
+  "@context": "https://schema.org",
+  "@type": "SoftwareApplication",
+  "name": "希孚之翼",
+  "alternateName": ["dsh-agent", "上线前工程化体检"],
+  "applicationCategory": "DeveloperApplication",
+  "operatingSystem": "Windows 10/11 x64",
+  "softwareVersion": "0.4.6",
+  "description": "上线前工程化体检：3 秒 13 盏灯（绿/红/灰三态），零依赖、不联网、不要 API key。判定只到「不能上 / 没查完 / 不能当通过」，没有「可以上」这一档。",
+  "url": "https://chickenboy-jyc.github.io/dsh-agent/",
+  "downloadUrl": "https://github.com/chickenboy-jyc/dsh-agent/releases/latest",
+  "sameAs": "https://github.com/chickenboy-jyc/dsh-agent",
+  "author": { "@type": "Person", "name": "潘一琪", "url": "https://panyiqi.com/" },
+  "offers": { "@type": "Offer", "price": "0", "priceCurrency": "CNY" },
+  "featureList": [
+    "13 项固定判据：类型误用 / 数据丢失 / 外部 lint / 静默失败密度 / 异步失败被吞 / 无界缓存 / 巨型函数 / 测试 / 锁文件 / 敏感文件提交 / 硬编码密钥 / CI / 页面泄露内部信息",
+    "灰灯 = 不确定因素，每盏带「口径 + 自证命令」",
+    "被跳过的文件必须报出来，不静默",
+    "三项独立测试：代码体检 / 业务漏洞攻击（8 角色 17 剧本）/ 故障演练（7 场景）",
+    "结论四档恒不说「可以上」，canShip 恒为 false"
+  ]
+}
+</script>
+<script type="application/ld+json">
+{
+  "@context": "https://schema.org",
+  "@type": "FAQPage",
+  "mainEntity": [
+    {
+      "@type": "Question",
+      "name": "用希孚之翼要 API key 吗？要联网吗？",
+      "acceptedAnswer": { "@type": "Answer", "text": "不要。node bin/checkup.mjs <目录> 3 秒出 13 盏灯，零依赖（不用 npm install）、不联网、不要 key。模型只在可选的五阶段链路里出现，判定权在确定性规则里。" }
+    },
+    {
+      "@type": "Question",
+      "name": "13 盏灯全绿，是不是就能上线了？",
+      "acceptedAnswer": { "@type": "Answer", "text": "不是。这个工具的结论只有四档：不能上 / 没查完 / 不能当通过（两种），没有「可以上」这一档，canShip 恒为 false。全绿只说明这 13 类没报问题，注入、并发竞态、业务逻辑错、跨文件数据流、鉴权越权、配置与依赖漏洞这 6 类它一次都没查。" }
+    },
+    {
+      "@type": "Question",
+      "name": "它会改我的代码吗？",
+      "acceptedAnswer": { "@type": "Answer", "text": "不会。体检只读不写；红队与故障演练打的是本机 127.0.0.1 沙箱，报告里的「参考实现」是沙箱里写好的保护代码，不是你的项目被改了。" }
+    },
+    {
+      "@type": "Question",
+      "name": "为什么叫「希孚之翼」？",
+      "acceptedAnswer": { "@type": "Answer", "text": "名字借自《皇牌空战8》里「虚假的羽翼」那个设定：一只被造出来的、虚假的希望，去把软件从坑里救出来；真救成了，虚假的飞翼也就变成真的。本工具与万代南梦宫的游戏没有任何关系，也不是开源软件（源码可见，仅授权阅读与面试/评审目的的本地运行）。" }
+    }
+  ]
+}
+</script>
+<style>
+  :root{
+    --bg:#ffffff; --panel:#f7f8f6; --line:#e6e8e3; --text:#1c1f1a; --muted:#5f665c;
+    --green:#90D12E; --green-dark:#5f9410; --red:#d9483b; --gray:#9aa096;
+    --radius:16px; --shadow:0 1px 2px rgba(20,25,15,.04),0 8px 24px rgba(20,25,15,.06);
+  }
+  *{box-sizing:border-box}
+  body{margin:0;background:var(--bg);color:var(--text);
+    font-family:-apple-system,BlinkMacSystemFont,"Segoe UI","PingFang SC","Hiragino Sans GB","Microsoft YaHei",sans-serif;
+    line-height:1.75;-webkit-font-smoothing:antialiased}
+  a{color:var(--green-dark)}
+  .wrap{max-width:960px;margin:0 auto;padding:0 20px}
+  header.top{border-bottom:1px solid var(--line);background:var(--bg)}
+  .top-in{display:flex;align-items:center;justify-content:space-between;gap:16px;padding:14px 0;flex-wrap:wrap}
+  .brand{font-weight:700;letter-spacing:.2px}
+  .brand small{display:block;font-weight:400;color:var(--muted);font-size:12px;letter-spacing:.4px}
+  .top-nav a{margin-left:16px;text-decoration:none;color:var(--muted);font-size:14px}
+  .top-nav a:hover{color:var(--green-dark)}
+  .hero{padding:52px 0 36px}
+  .tag{display:inline-block;background:var(--panel);border:1px solid var(--line);color:var(--muted);
+    border-radius:999px;padding:4px 12px;font-size:13px}
+  h1{font-size:34px;line-height:1.3;margin:16px 0 10px;letter-spacing:-.4px}
+  .lede{font-size:18px;color:var(--muted);max-width:720px;margin:0 0 8px}
+  .lede b{color:var(--text)}
+  .btns{display:flex;gap:12px;flex-wrap:wrap;margin:26px 0 10px}
+  .btn{display:inline-flex;flex-direction:column;gap:2px;min-width:220px;padding:14px 20px;border-radius:14px;
+    text-decoration:none;border:1px solid var(--line);background:var(--panel);color:var(--text);box-shadow:var(--shadow)}
+  .btn strong{font-size:16px}
+  .btn span{font-size:12px;color:var(--muted)}
+  .btn.primary{background:var(--green);border-color:var(--green);color:#14200a}
+  .btn.primary span{color:#2c3d13}
+  .btn:hover{transform:translateY(-1px)}
+  .note{font-size:13px;color:var(--muted)}
+  section{padding:34px 0;border-top:1px solid var(--line)}
+  h2{font-size:22px;margin:0 0 6px;letter-spacing:-.2px}
+  .sub{color:var(--muted);margin:0 0 20px;font-size:15px}
+  .cards{display:grid;grid-template-columns:repeat(auto-fit,minmax(260px,1fr));gap:14px}
+  .card{background:var(--panel);border:1px solid var(--line);border-radius:var(--radius);padding:18px}
+  .card h3{margin:0 0 8px;font-size:16px}
+  .card p{margin:0;font-size:14px;color:var(--muted)}
+  .card .now{display:block;margin-top:10px;font-size:14px;color:var(--text)}
+  .card .now b{color:var(--green-dark)}
+  table{width:100%;border-collapse:collapse;font-size:14px}
+  th,td{text-align:left;padding:10px 12px;border-bottom:1px solid var(--line);vertical-align:top}
+  th{color:var(--muted);font-weight:600;background:var(--panel)}
+  td code{background:var(--panel);border:1px solid var(--line);border-radius:6px;padding:1px 6px;font-size:13px}
+  .dot{display:inline-block;width:9px;height:9px;border-radius:50%;margin-right:6px;vertical-align:middle}
+  .g{background:var(--green)} .r{background:var(--red)} .y{background:var(--gray)}
+  pre{background:#1c1f1a;color:#e9efe2;border-radius:14px;padding:16px 18px;overflow:auto;font-size:13.5px;line-height:1.7}
+  pre .c{color:#9fb08a}
+  .kv{display:grid;grid-template-columns:repeat(auto-fit,minmax(180px,1fr));gap:14px;margin-top:8px}
+  .kv div{background:var(--panel);border:1px solid var(--line);border-radius:14px;padding:14px 16px}
+  .kv b{display:block;font-size:24px;letter-spacing:-.5px}
+  .kv span{font-size:13px;color:var(--muted)}
+  details{background:var(--panel);border:1px solid var(--line);border-radius:14px;padding:14px 16px;margin-bottom:10px}
+  summary{cursor:pointer;font-weight:600}
+  details p{margin:10px 0 0;color:var(--muted);font-size:14px}
+  ul.tight{margin:8px 0 0;padding-left:20px;color:var(--muted);font-size:14px}
+  ul.tight li{margin:4px 0}
+  .warn{border-left:3px solid var(--red);background:var(--panel);border-radius:0 14px 14px 0;padding:14px 16px;font-size:14px;color:var(--muted)}
+  footer{border-top:1px solid var(--line);padding:26px 0 40px;color:var(--muted);font-size:13px}
+  footer a{color:var(--muted)}
+  .foot-links{display:flex;gap:16px;flex-wrap:wrap;margin-bottom:10px}
+  @media (max-width:640px){ h1{font-size:27px} .btn{min-width:100%} }
+</style>
+</head>
+<body>
+
+<header class="top">
+  <div class="wrap top-in">
+    <div class="brand">希孚之翼<small>上线前工程化体检 · dsh-agent</small></div>
+    <nav class="top-nav">
+      <a href="#why">解决什么</a>
+      <a href="#lights">13 盏灯</a>
+      <a href="#reports">公开报告</a>
+      <a href="#use">怎么用</a>
+      <a href="https://panyiqi.com/">作者作品站</a>
+    </nav>
+  </div>
+</header>
+
+<div class="wrap hero">
+  <span class="tag">Maple Buddy · 开发者工具 · v0.4.6</span>
+  <h1>上线前，先让它把后果指出来</h1>
+  <p class="lede">一个前端页带着 <b>91 段开发注释</b>（内部编号、字段名、接口、踩坑记录、运营数字）发给了客户，旧的 12 项检查一条都没抓到。一个 2.5MB 的路由文件被单文件上限<b>静默跳过</b>，屏幕上却是一片灰灯说「也许你给的是别的语言」。</p>
+  <p class="lede">希孚之翼不替你下「能上」的结论。它只做一件事：<b>3 秒，13 盏灯，把「会崩的地方 / 出事时你看不见的地方 / 没扫到却不说一声的文件 / 页面里带出去的内部信息」摆到你面前</b>。零依赖、不联网、不要 API key。</p>
+  <div class="btns">
+    <a class="btn primary" href="https://github.com/chickenboy-jyc/dsh-agent/releases/download/v0.4.6/xifu-zhiyi-Setup-v0.4.6.exe">
+      <strong>下载 Windows 安装包</strong><span>xifu-zhiyi-Setup-v0.4.6.exe · 77.8 MB · 双击装，不用装 Node</span>
+    </a>
+    <a class="btn" href="https://github.com/chickenboy-jyc/dsh-agent/releases/download/v0.4.6/xifu-zhiyi-v0.4.6-win32-x64.zip">
+      <strong>下载便携版（解压即用）</strong><span>xifu-zhiyi-v0.4.6-win32-x64.zip · 184.8 MB · 被 SmartScreen 拦时用这个</span>
+    </a>
+    <a class="btn" href="https://github.com/chickenboy-jyc/dsh-agent">
+      <strong>看源码与文档</strong><span>github.com/chickenboy-jyc/dsh-agent · 609 条断言上了 CI</span>
+    </a>
+  </div>
+  <p class="note">校验值（SHA-256）：安装包 <code>640bb1df…b3b4ec</code> · 便携版 <code>301b487b…9708e916e</code>，完整值见 <a href="https://github.com/chickenboy-jyc/dsh-agent/releases/tag/v0.4.6">Release 页</a>。命令行用法要 Node ≥ 20.11。</p>
+</div>
+
+<section id="why">
+  <div class="wrap">
+    <h2>它解决过什么（不是「加过什么功能」）</h2>
+    <p class="sub">每一条都是先被真实代码咬了一口，再回头写的判据。</p>
+    <div class="cards">
+      <div class="card">
+        <h3>页面把内部信息发给客户</h3>
+        <p>91 段开发注释跟着 HTML 一起发出去：内部编号、字段名、接口路径、踩坑记录、运营数字。右键「查看源代码」的人一个字都能看到。</p>
+        <span class="now">现在：第 13 盏灯 <b>page_leak</b> 上线前就把这些数出来，按 8 类分级。</span>
+      </div>
+      <div class="card">
+        <h3>没扫到，却不说一声</h3>
+        <p>2.5MB 的路由文件超过单文件上限被整份跳过，报告上只有一片灰灯，看起来像「查过了没问题」。</p>
+        <span class="now">现在：<b>跳过必须报出来</b>，终端 / 网页 / JSON / 静态 HTML 四个出口都印「跳过 N 个文件 + 理由」。</span>
+      </div>
+      <div class="card">
+        <h3>「下载后变蠢」查不出原因</h3>
+        <p>一个 agent 装了之后明显变笨，76 轮里 72 轮引擎根本没起来，每一轮都悄悄退回旧模式。</p>
+        <span class="now">现在：<b>node bin/envcheck.mjs</b> 3 秒回答「是引擎没起来，不是模型变笨」。</span>
+      </div>
+      <div class="card">
+        <h3>两条出口，两种说法</h3>
+        <p>同一份扫描，一条出口说「可以上」，另一条说「不能当通过」。人会信前者。</p>
+        <span class="now">现在：<b>没有「可以上」这一档</b>，四个出口都从同一个 verdict 派生，canShip 恒为 false。</span>
+      </div>
+      <div class="card">
+        <h3>拿自己的站试的第一遍</h3>
+        <p>panyiqi.com 的 <code>maple-open.html</code>：81 段注释里 <b>22 段带内部信息</b>（固件字段名、内部日期、踩坑记录）。</p>
+        <span class="now">同一屏里它也交出了自己报的 <b>2 条假 critical</b>（逗号连声明被读串）——已修，断言钉住。<a href="evidence/panyiqi-checkup.html">看那次的报告</a></span>
+      </div>
+      <div class="card">
+        <h3>假红灯比红灯更贵</h3>
+        <p>它会让人为一个不存在的问题改代码。所以「对象类类型只报 medium、原始值才报 critical」这条线，是被两次假阳性划清楚的。</p>
+        <span class="now">现在：灰灯单独一态，<b>每盏带「口径 + 自证命令」</b>，人和 agent 都能自己把它定下来。</span>
+      </div>
+    </div>
+  </div>
+</section>
+
+<section id="lights">
+  <div class="wrap">
+    <h2>13 盏灯，分四组</h2>
+    <p class="sub"><span class="dot g"></span>绿 = 这类没报问题　<span class="dot r"></span>红 = 改代码　<span class="dot y"></span>灰 = <b>不确定因素</b>（这项没被判出结果，不是通过；处置是修环境或换工具，改代码没用）</p>
+    <table>
+      <thead><tr><th>组</th><th>灯</th><th>它判什么</th></tr></thead>
+      <tbody>
+        <tr><td rowspan="2">会不会崩</td><td><code>type_crash</code></td><td>静态可证必崩的类型误用（布尔当 <code>.test</code> 用这类）</td></tr>
+        <tr><td><code>data_loss</code></td><td>读失败当空值，又把空值覆盖写回同一个文件</td></tr>
+        <tr><td rowspan="4">出事看得见吗</td><td><code>lint_error</code></td><td>外部检查器（oxlint）没有 error 级问题，warning 不计</td></tr>
+        <tr><td><code>silent_density</code></td><td>静默失败密度（high 条数 ÷ 千行有效代码 ≤ 2.2，<b>经验判据</b>）</td></tr>
+        <tr><td><code>silent_promise</code></td><td>异步失败被吞掉（没 await 的 Promise 上的空 catch）</td></tr>
+        <tr><td><code>cache_ttl</code></td><td>会随请求增长的模块级缓存</td></tr>
+        <tr><td rowspan="6">能不能维护</td><td><code>huge_function</code></td><td>规模失控的函数（&gt;1000 行，或 &gt;60 个 return，<b>经验判据</b>）</td></tr>
+        <tr><td><code>has_test</code></td><td>有自动化测试，且说得清怎么跑</td></tr>
+        <tr><td><code>lockfile</code></td><td>依赖可复现（有锁文件；零依赖项目直接绿）</td></tr>
+        <tr><td><code>no_secret_commit</code></td><td>敏感文件没被提交（<code>.env</code>、密钥、私钥）</td></tr>
+        <tr><td><code>no_hardcoded_secret</code></td><td>代码里没有硬编码的密钥（只认四种形态可证的）</td></tr>
+        <tr><td><code>has_ci</code></td><td>有 CI 或一键体检脚本</td></tr>
+        <tr><td>会不会漏出去</td><td><code>page_leak</code></td><td>发给浏览器的页面（<code>.html/.htm/.vue</code>）注释里没带内部信息：工单号 / 内部日期 / 字段名 / 接口 / 踩坑 / 运营数字 / 开发理由；像密钥的判 critical</td></tr>
+      </tbody>
+    </table>
+    <div class="warn" style="margin-top:18px">
+      <b>「依据」比灯本身重要</b>：绝对判据是「有就是有，没有就是没有」，谁跑都一样；经验判据是「我按阈值划的线」，换个代码库就该重新校准。把两者混在一起念，等于拿钟表当尺子。
+    </div>
+  </div>
+</section>
+
+<section id="numbers">
+  <div class="wrap">
+    <h2>数字当证据</h2>
+    <p class="sub">全部可以自己跑一遍复核，命令在下面。</p>
+    <div class="kv">
+      <div><b>13</b><span>盏灯 · 3 秒 · 不要 key</span></div>
+      <div><b>609</b><span>条逻辑断言（CI：Node 20.11 / 22，Windows）</span></div>
+      <div><b>70 / 26.3k</b><span>自扫规模：文件数 / 千行，跳过 0</span></div>
+      <div><b>4</b><span>个真靶子实测（豆芽安装目录 / 豆芽源码 / 中齿云彩前端 / panyiqi.com）</span></div>
+    </div>
+    <p class="sub" style="margin-top:18px">自扫是 13 盏全绿，但结论仍然是<b>「不能当通过」</b>——因为扫到 3 处命令拼接形态，而注入与竞态本工具不覆盖。<b>全绿不算好消息，得看它是怎么绿的</b>：<code>silent_density</code> 是 21 条 / 16.9 千行 = 1.24，阈值 2.2，那 21 条空 catch 一条都没消失，只是没超过我自己定的线。</p>
+  </div>
+</section>
+
+<section id="reports">
+  <div class="wrap">
+    <h2>三项分开测，各出各的报告</h2>
+    <p class="sub">不合并成一句「能不能上」。下面三份是公开样本，口径跟着报告一起给。</p>
+    <div class="cards">
+      <div class="card">
+        <h3>① 代码体检</h3>
+        <p>13 盏灯，只读不写。样本是拿本站 panyiqi.com 跑的第一遍：扫 2 个文件、跳过 3 个压缩单行页，5 过 / 3 红 / 5 灰。</p>
+        <span class="now"><a href="evidence/panyiqi-checkup.html">打开报告 →</a>（其中 2 条 critical 是工具自己的假阳性，已修）</span>
+      </div>
+      <div class="card">
+        <h3>② 业务漏洞攻击</h3>
+        <p>8 个「难搞用户」× 17 条剧本（16 攻击 + 1 合规留痕），打本机 127.0.0.1 沙箱。模型只选招，不发明招。</p>
+        <span class="now"><a href="evidence/redteam-report.html">打开报告 →</a> 判定「没打完整」：三模型全为确定性回退，16 场景复测收口，第六问仍有 1 个变体可绕过</span>
+      </div>
+      <div class="card">
+        <h3>③ 故障演练</h3>
+        <p>7 个故障场景（写库前失败 / 回包丢 / 支付超时 / 磁盘满 / 队列重复 / 并发打满 / 进程真退出），判据是故障前后账本对得上。</p>
+        <span class="now"><a href="evidence/reliability-report.html">打开报告 →</a> 没保护 7/7 失控、参考实现 7/7 通过，判定「不能当通过」</span>
+      </div>
+    </div>
+    <p class="note" style="margin-top:14px">「参考实现」= 沙箱里写好的保护代码，<b>不是你的项目被改了</b>。八个人物小传与 17 条剧本全表见 <a href="https://github.com/chickenboy-jyc/dsh-agent/blob/master/docs/%E7%BA%A2%E9%98%9F%E6%B5%8B%E8%AF%95.md">docs/红队测试.md</a>。</p>
+  </div>
+</section>
+
+<section id="use">
+  <div class="wrap">
+    <h2>怎么用</h2>
+    <p class="sub">双击即用，或者三条命令。都不联网、不要 key。</p>
+<pre><span class="c"># ① 代码体检：3 秒 13 盏灯（零依赖，不用 npm install）</span>
+node bin/checkup.mjs &lt;你的目录&gt;
+node bin/checkup.mjs &lt;你的目录&gt; --html report.html   <span class="c"># 出一份能转出去的静态报告</span>
+
+<span class="c"># ② 逐条 findings + 基线（只拦新增，能进 CI）</span>
+node bin/shipcheck.mjs &lt;你的目录&gt; --baseline base.json --quiet
+
+<span class="c"># ③ 业务漏洞攻击 / 故障演练（打本机沙箱，不碰你的目录）</span>
+node bin/redteam.mjs
+node bin/reliability.mjs
+
+<span class="c"># 引擎没起来？先问这一句，别急着怀疑模型</span>
+node bin/envcheck.mjs</pre>
+    <ul class="tight">
+      <li>Windows 安装包 / 便携版：双击即用，不用装 Node；便携版解压后跑 <code>希孚之翼.exe</code>。</li>
+      <li>命令行要 <b>Node ≥ 20.11</b>（代码里 56 处 <code>import.meta.dirname</code> 是 20.11 才有的，写在 20.0 上会在很靠里的位置炸）。</li>
+      <li>退出码跟灯板走：0 = 没红没灰 / 1 = 有红 / 2 = 有灰，可以直接当 CI 闸门；但 <code>canShip</code> 四档恒为 false。</li>
+    </ul>
+  </div>
+</section>
+
+<section id="limits">
+  <div class="wrap">
+    <h2>它不查什么（这一节比上面都重要）</h2>
+    <p class="sub">这些没查，不是「查过没问题」。</p>
+    <ul class="tight">
+      <li>SQL 注入 / 命令注入（只做有限的拼接形态提示，不做污点追踪）</li>
+      <li>并发竞态（读-改-写之间隔着 await、双花、超卖）</li>
+      <li>业务逻辑错（会员反而更贵、第一页跳过 items[0]、金额正负号）</li>
+      <li>跨文件数据流（A 文件读失败当空值，B 文件拿它覆盖写回）</li>
+      <li>鉴权与越权（谁能调这个接口、ID 能不能猜）</li>
+      <li>配置与依赖漏洞（CVE、过期依赖、密钥是否泄漏到仓库外）</li>
+    </ul>
+    <div class="warn" style="margin-top:16px">
+      结论只有四档：<b>不能上 / 没查完 / 不能当通过（两种）</b>。没有「可以上」。这工具从来没资格点头——它只负责让你知道该先看哪。
+    </div>
+  </div>
+</section>
+
+<section id="faq">
+  <div class="wrap">
+    <h2>常见问题</h2>
+    <details><summary>要 API key 吗？要联网吗？</summary><p>不要。13 盏灯是确定性规则，3 秒跑完，零依赖、不联网。模型只在可选的五阶段链路里出现，只做三件事：拆任务域、目录外域的策略、解释结论；判定不经过模型。</p></details>
+    <details><summary>13 盏全绿能不能上？</summary><p>不能这么推。全绿只说明这 13 类没报问题，上面那 6 类一次都没查。所以结论句永远是「不能当通过 / 没查完」，页面也不给绿底。</p></details>
+    <details><summary>会改我的代码吗？</summary><p>不会。体检只读不写；红队与故障演练打的是本机沙箱，「修复 / 参考实现」都是沙箱开关，落到你的代码上还得开发自己改。</p></details>
+    <details><summary>为什么叫「希孚之翼」？</summary><p>名字借自《皇牌空战8》里「虚假的羽翼」那个设定：一只被造出来的、虚假的希望，去把软件从坑里救出来；真救成了，虚假的飞翼也就变成真的。<b>本工具与万代南梦宫的游戏没有任何关系。</b></p></details>
+    <details><summary>是开源软件吗？</summary><p>不是。源码可见，仅授权<b>阅读</b>与<b>面试 / 评审目的的本地运行</b>；禁止复制、修改、衍生、再分发、商用、去除署名。转载报告或截图请保留出处：希孚之翼 · github.com/chickenboy-jyc/dsh-agent · © 2026 panyiqi。</p></details>
+  </div>
+</section>
+
+<footer>
+  <div class="wrap">
+    <div class="foot-links">
+      <a href="https://panyiqi.com/">Maple Buddy · 作品站</a>
+      <a href="https://github.com/chickenboy-jyc/dsh-agent">GitHub 仓库</a>
+      <a href="https://github.com/chickenboy-jyc/dsh-agent/releases/latest">下载最新版</a>
+      <a href="mailto:panyiqi911@gmail.com">panyiqi911@gmail.com</a>
+    </div>
+    <div style="margin-bottom:8px">本页由 GitHub Pages 从仓库 <code>docs/</code> 目录直接发布，内容与仓库同步；报告样本在 <a href="https://github.com/chickenboy-jyc/dsh-agent/tree/master/docs/evidence">docs/evidence/</a>。</div>
+    <div>希孚之翼 · 出处 <a href="https://github.com/chickenboy-jyc/dsh-agent">github.com/chickenboy-jyc/dsh-agent</a> · © 2026 panyiqi · 源码可见许可（非开源）：转载 / 截图请保留本行。</div>
+    <div style="margin-top:8px">
+      <a href="https://beian.miit.gov.cn" target="_blank" rel="noopener">浙ICP备2026033915号-1</a>
+      <span style="margin:0 8px">|</span>
+      <a href="http://www.beian.gov.cn/portal/registerSystemInfo?recordcode=33011002019806" target="_blank" rel="noopener">浙公网安备 33011002019806号</a>
+    </div>
+  </div>
+</footer>
+
+</body>
+</html>
