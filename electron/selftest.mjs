@@ -116,13 +116,13 @@ try {
 }
 
 if (board && board.tally) {
-  ok('灯板有 12 项判据', (board.results || []).length === 12, String((board.results || []).length));
+  ok('灯板有 13 项判据', (board.results || []).length === 13, String((board.results || []).length));
   ok('每项都有 state 且只有三种值',
     (board.results || []).every(r => ['green', 'red', 'gray'].includes(r.state)));
   ok('每项都带判据原文', (board.results || []).every(r => String(r.rule || '').length > 10));
   ok('每盏灰灯都说得出为什么',
     (board.results || []).filter(r => r.state === 'gray').every(r => String(r.why || '').trim()));
-  // 不能 12 盏全灰：那说明"跑起来了但什么都没判"，等于没测
+  // 不能整排全灰：那说明"跑起来了但什么都没判"，等于没测
   ok('不是整排灰（至少判成了几项）',
     (board.results || []).filter(r => r.state !== 'gray').length >= 6,
     JSON.stringify(board.tally));
@@ -154,11 +154,20 @@ if (board && board.tally) {
   const SAMPLE_FILES = ['fixtures/known-bugs.mjs', 'fixtures/bug-sample.mjs'];
   const redFromSample = reds.every(r => (r.evidence || []).every(e =>
     e && SAMPLE_FILES.some(s => e.rel === s || String(e.file || '').endsWith(s))));
-  ok('唯一允许的红是"样本里故意埋的 type_crash"，且来自埋雷样本（known-bugs.mjs / bug-sample.mjs）',
-    redIds === 'type_crash' && redFromSample,
-    reds.length === 0
-      ? '一盏红都没有 —— 夹具可能没进包，那样 bin/selftest.mjs 会 ENOENT 崩栈'
-      : `红=${redIds}${redFromSample ? '' : '（但证据不来自埋雷样本，红来自别处）'}`);
+  // 2026-12-25：`.shipcheckignore` 现在跟着进包（web/_uicheck.html 是探针页，包里自扫
+  // 不该把它当「前端页泄露」报红），而它的第一条就是 `fixtures/` —— 埋雷样本在包里被排除，
+  // 所以那盏 type_crash 的红**不会出现**。两种情形都合法，但必须能对上号：
+  //   · 排除清单在场、且排掉了 fixtures/ → 红 = 0，但夹具必须还在包里（否则 bin/selftest 会 ENOENT）
+  //   · 没有排掉 fixtures/ → 红只能是来自埋雷样本的 type_crash（老行为）
+  const ignPath = path.join(APP, '.shipcheckignore');
+  const ignSrc = fs.existsSync(ignPath) ? fs.readFileSync(ignPath, 'utf8') : '';
+  const fixturesIgnored = /^\s*fixtures\/?\s*$/m.test(ignSrc);
+  const fixturesPacked = SAMPLE_FILES.every(s => fs.existsSync(path.join(APP, ...s.split('/'))));
+  ok('唯一允许的红：排除清单在场时 0 红（埋雷样本被 fixtures/ 那条排掉），否则只能是来自埋雷样本的 type_crash',
+    fixturesPacked && (fixturesIgnored ? redIds === '' : (redIds === 'type_crash' && redFromSample)),
+    fixturesIgnored
+      ? `fixtures/ 已排除 · 红=${redIds || '(无)'} · 夹具${fixturesPacked ? '在包里' : '不在包里'}`
+      : `红=${redIds || '(无)'}${redFromSample ? '' : '（但证据不来自埋雷样本，红来自别处）'}`);
 
   // ── 启动画面：至少停 3 秒，且和进度线的动画时长是同一个数 ──
   // 两处各写一个"3"是刻意的（一处 JS 一处 CSS），所以钉一条断言防它们漂开：

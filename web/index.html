@@ -9,8 +9,7 @@
 </head>
 <body>
 
-<!-- 背景层：底图 + 遮罩。只做氛围，不接任何点击（pointer-events:none），
-     所有文字都在这层之上的玻璃卡片里 —— 图再好看也不许把字压灰。 -->
+<!-- 背景层 -->
 <div class="bg" aria-hidden="true">
   <div class="bg-img"></div>
   <div class="bg-scrim"></div>
@@ -28,10 +27,7 @@
     </div>
     <div class="bar-right">
       <span class="dot" id="dot" data-state="idle"></span>
-      <!-- API key 的常驻入口（2026-12-18 加）。
-           原话：「进去后首页没有填写 api 的地方」。
-           事实是 ①②③ 都不要 key，只有 ① 里勾「顺带跑完整链路」才要 ——
-           但"要的地方在哪"原来页面上一个字都没说，第一次打开的人只会觉得「少了东西」。 -->
+      <!-- 右上角：API key 入口 -->
       <button class="quiet keybtn" id="btnKey" type="button">
         <i class="kdot" id="keyDot" data-on="0"></i><span id="keyLabel">填 API key</span>
       </button>
@@ -50,10 +46,7 @@
     </div>
   </section>
 
-  <!-- 第 0 步 · 这是什么（2026-12-18 加）。
-       用户原话：「就跟挂错号一样 你明明是肚子疼 却给你腿去做CT」。
-       选完目录先判类型（静态页 / 后端 / 小程序 / 桌面…），再决定 ②③ 对它有没有意义。
-       判错可以手改；②③ 判「不适用」时下面那个按钮直接变灰、点不动（理由写在这张卡里）。 -->
+  <!-- 第 0 步：先判项目类型 -->
   <section class="profile" id="profile" hidden>
     <div class="pf-head">
       <span class="pf-step">第 0 步</span>
@@ -75,20 +68,14 @@
     <p class="pf-note" id="pfNote"></p>
   </section>
 
-  <!-- 三个测试入口：三项是**分开的**测试，点哪个测哪个。
-       曾经只有一个「体检」按钮，把三件不同的事塞进一次点击：
-         ① 代码有没有病（扫你选的目录）
-         ② 恶意用户能不能钻业务规则漏洞（打本机沙箱）
-         ③ 服务器/数据库/支付出问题时业务会不会失控（跑本机沙箱子进程）
-       塞在一起有两个后果：替用户决定了要跑什么；三份互不相干的结论被折叠成一句「能不能上」。
-       所以摆成三个并列的按钮，各自写清楚测什么、在哪跑、要不要 key。 -->
+  <!-- 三个测试入口 -->
   <section class="tests" id="tests" aria-label="选一项测试">
     <button class="test" id="btnRun" type="button">
       <span class="trow">
         <span class="tno">①</span>
         <span class="tname">代码体检</span>
       </span>
-      <span class="tmeta" id="stEngineering">12 项检查 · 3 秒 · 不要 key</span>
+      <span class="tmeta" id="stEngineering">13 项检查 · 3 秒 · 不要 key</span>
       <span class="tdesc">扫上面选的目录：会不会崩、出错看不看得见、好不好维护。</span>
     </button>
     <button class="test" id="btnRedteam" type="button">
@@ -131,14 +118,11 @@
         <option value="mock-faults.json">注入四类故障</option>
       </select>
     </div>
-    <!-- 勾了「顺带跑完整链路」又缺 key / 缺 harness 时才出现：
-         不提前拦你（灯板先跑照样出结果），但跑之前就告诉你五阶段会缺什么。 -->
+    <!-- 深链路缺 key 时的提示 -->
     <span class="deep-warn" id="deepWarn" hidden></span>
   </div>
 
-  <!-- 灯板：首屏主体。
-       放这里不是因为好看，是因为它是这个工具里唯一"3 秒出结果、不要 key"的部分。
-       五阶段要几分钟还得配 key —— 那不能是第一次打开的人看到的第一个东西。 -->
+  <!-- 灯板 -->
   <section class="board" id="board">
     <div class="board-head">
       <h2>① 代码体检 · 灯板</h2>
@@ -152,21 +136,17 @@
       </div>
     </div>
 
-    <!-- 结论条：一句话说清"这次到底看了什么"。
-         放在灯板**上方**而不是底部 —— "通过 12 / 不通过 0"最容易被读成"没事"，
-         而那句话必须立刻被它下一行的限定语修正。实际踩过：
-         2 个文件的样本拿到 12 盏绿灯，里面有现成的 SQL 注入。 -->
+    <!-- 结论条 -->
     <div class="conclusion" id="conclusion" hidden></div>
 
     <div class="board-idle" id="boardIdle">
       <div class="idle-lights" aria-hidden="true">
-        <i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i>
+        <i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i>
       </div>
-      <p>还没跑。这 12 盏灯会一盏一盏亮起来 —— 点上面 <b>① 代码体检</b>。</p>
+      <p>还没跑。这 13 盏灯会一盏一盏亮起来 —— 点上面 <b>① 代码体检</b>。</p>
       <p class="sub">不用 key，几秒出结果。每盏灯点开都能看到判据原文和证据。</p>
-      <!-- 点之前先说清查什么。这 12 个名字和 lib/checkup.mjs 的 CHECKS 一一对应
-           （自测逐条核对；哪天判据改了名而对不上，自测会红，不会悄悄漂走）。 -->
-      <div class="idle-rules" aria-label="12 项固定判据会查什么">
+      <!-- 点之前先说清查什么 -->
+      <div class="idle-rules" aria-label="13 项固定判据会查什么">
         <div class="ir-col">
           <div class="ir-h">会不会崩</div>
           <ul>
@@ -181,6 +161,12 @@
             <li>静默失败密度</li>
             <li>没有"异步失败被吞掉"</li>
             <li>无界缓存</li>
+          </ul>
+        </div>
+        <div class="ir-col">
+          <div class="ir-h">会不会漏出去</div>
+          <ul>
+            <li>页面泄露内部信息</li>
           </ul>
         </div>
         <div class="ir-col">
@@ -199,9 +185,7 @@
 
     <div class="lights" id="lights" hidden></div>
 
-    <!-- 能力边界：这个工具**不查**什么。每次都给，不折叠 ——
-         折叠就等于没写，而"没写"正是它上一版最大的毛病：
-         灯板全绿，代码里一条现成的 SQL 注入，报告里一个字都没提。 -->
+    <!-- 能力边界：不查什么 -->
     <div class="scope" id="scope" hidden>
       <p class="scope-h">本工具不检查（这些没查，不是「查过没问题」）</p>
       <ul id="scopeList"></ul>
@@ -261,8 +245,7 @@
     </div>
   </section>
 
-  <!-- ② 业务漏洞攻击 的结果。跟 ① 的灯板、③ 的账本分开显示 ——
-       三块互不覆盖、互不引用，这里不写「综合结论」。 -->
+  <!-- ② 业务漏洞攻击 -->
   <section class="result" id="rtPanel" hidden>
     <div class="board-head">
       <h2>② 业务漏洞攻击（对抗测试 · 本机沙箱）</h2>
@@ -306,8 +289,7 @@
 
 </div>
 
-<!-- 第一次打开的引导：三行说完，不写小作文。
-     只弹一次（localStorage 记）；之后想再看：右上角「API key」。 -->
+<!-- 第一次打开的三行引导 -->
 <div class="modal" id="guide" hidden>
   <div class="modal-mask" id="guideMask"></div>
   <div class="modal-body card guide-body">
@@ -333,8 +315,7 @@
   </div>
 </div>
 
-<!-- API key 弹层：一行一个模型，只显示「已填 后四位 / 未填」，点「填 / 更换」才出输入框。
-     绝不回显完整 key。 -->
+<!-- API key 弹层 -->
 <div class="modal" id="keyModal" hidden>
   <div class="modal-mask" id="keyMask"></div>
   <div class="modal-body card">
@@ -349,7 +330,7 @@
   </div>
 </div>
 
-<!-- 目录选择（浏览器模式下用；Electron 里走系统原生对话框，不会出现这一层） -->
+<!-- 目录选择 -->
 <div class="modal" id="picker" hidden>
   <div class="modal-mask" id="pickerMask"></div>
   <div class="modal-body card">

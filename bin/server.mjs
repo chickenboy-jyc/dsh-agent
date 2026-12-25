@@ -439,7 +439,7 @@ function handleReplay(req, res, url) {
 
 // ─────────────────────────── 灯板 ───────────────────────────
 //
-// 这是页面上最快能出结果的那一层：3 秒、不要 key、12 个判据。
+// 这是页面上最快能出结果的那一层：3 秒、不要 key、13 个判据。
 // 五阶段要几分钟还要 key，所以灯必须是首屏，不然第一次打开的人
 // 不知道这个工具到底在干什么。
 //
@@ -484,7 +484,7 @@ async function handleCheckup(req, res) {
 
   const abs = path.resolve(target);
   // 路径必须存在，而且必须是目录（灯板是扫一个工程，不是扫一个文件）。
-  // 这里如果放任，runCheckup 会在不存在的路径上扫出 0 个文件 → 12 盏灯全绿 ——
+  // 这里如果放任，runCheckup 会在不存在的路径上扫出 0 个文件 → 整排灯全绿 ——
   // "什么都没扫"显示成"全通过"，是这套东西最不能犯的错。
   let st;
   try { st = fs.statSync(abs); } catch { return json(res, 400, { error: `路径不存在：${abs}` }); }

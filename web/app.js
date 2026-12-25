@@ -9,7 +9,7 @@
 //
 // 为什么灯板是 ① 的主体而不是"附加功能"：
 // 它存在的意义是回答"这个项目本身有没有病"最快的路径不是让模型读一遍代码
-// （要 key、几分钟、还可能跑偏），是 12 条固定判据。链路那部分是"为什么"，灯板是"什么"。
+// （要 key、几分钟、还可能跑偏），是 13 条固定判据。链路那部分是"为什么"，灯板是"什么"。
 
 const $ = (s) => document.querySelector(s);
 const el = (tag, cls, text) => {
@@ -543,9 +543,9 @@ async function runBoard(target) {
   $('#lights').hidden = false;
   $('#lights').innerHTML = '';
   $('#boardMeta').textContent = '检查中…';
-  // 先把 12 个"待定"骨架画出来：3 秒的等待也需要进度感，
+  // 先把 13 个"待定"骨架画出来（和 lib/checkup.mjs 的 CHECKS 同数）：3 秒的等待也需要进度感，
   // 否则点了没反应，人会以为按钮坏了再点一次。
-  for (let i = 0; i < 12; i++) {
+  for (let i = 0; i < 13; i++) {
     const sk = el('div', 'light');
     sk.style.opacity = '.35';
     sk.appendChild(el('span', 'led'));
@@ -564,7 +564,7 @@ async function runBoard(target) {
     p = await r.json();
     if (!r.ok) throw new Error(p.error || `HTTP ${r.status}`);
   } catch (e) {
-    // 灯板失败必须显式说出来。悄悄留 12 个骨架，看起来像"还在跑"。
+    // 灯板失败必须显式说出来。悄悄留 13 个骨架，看起来像"还在跑"。
     $('#lights').innerHTML = '';
     $('#boardMeta').textContent = '没跑成';
     // 上一次的结论条和能力边界必须一起清掉 —— 留着就是拿上一次的结论
@@ -590,7 +590,7 @@ async function runBoard(target) {
 // 标题旁那个 7px 的点，是整页最显眼的信号 —— 它必须跟灯板的诚实程度一致。
 //
 // 原来写的是 `red ? 'bad' : (gray ? 'ok' : 'ok')`，三元两支都是 ok，等于
-// **12 盏全灰（一个判据都不确定因素）时这个点还是绿的**。
+// **整排全灰（一个判据都不确定因素）时这个点还是绿的**。
 // 实测场景：拿一个 Python 项目去体检，判据一条都跑不了，灯全灰，
 // 而顶上的点绿着 —— 用户扫一眼就走，不会去数"不确定因素 9"。
 // 数据层说完"这不是通过"，展示层替它说了句"通过"，等于白改。
@@ -649,7 +649,7 @@ function renderBoard(p) {
 
     const flip = () => {
       const open = card.classList.contains('open');
-      // 一次只开一个：12 盏灯同时展开会把"哪盏红"这个信息冲淡。
+      // 一次只开一个：整排灯同时展开会把"哪盏红"这个信息冲淡。
       [...box.children].forEach((c) => {
         c.classList.remove('open');
         c.querySelector('.detail')?.remove();
@@ -676,9 +676,9 @@ function renderBoard(p) {
 
 // 结论条 + 能力边界。
 //
-// 这两块补的是同一个洞：上一版页面只有 12 盏灯和三个计数，
-// 于是"通过 12 / 不通过 0"被读成"这个项目没问题" —— 而实测里
-// 2 个文件的样本拿到 12 盏绿灯，代码里就有一条现成的 SQL 注入。
+// 这两块补的是同一个洞：上一版页面只有一排灯和三个计数，
+// 于是"全绿 / 不通过 0"被读成"这个项目没问题" —— 而实测里
+// 2 个文件的样本拿到整排绿灯，代码里就有一条现成的 SQL 注入。
 // 灯没撒荒，是页面**没说它能看多远**。
 function renderConclusion(p) {
   const c = $('#conclusion');

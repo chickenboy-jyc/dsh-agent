@@ -133,6 +133,11 @@ const COPY_FILE = [
   // bug-sample 是"该报的"，clean-sample 是"不该报的（0 处）"。
   // 少任一，包里跑 bin/selftest.mjs 会 ENOENT 崩栈 —— 同上，自测崩比少一条严重。
   'fixtures/bug-sample.mjs', 'fixtures/clean-sample.mjs',
+  // 体检的排除清单要跟着进包（2026-12-25 实测）：不带它的话，包里自扫会把
+  // web/_uicheck.html（探针页，不参与产品）当成"前端页带内部信息"报红 ——
+  // 打包自检于是多出一盏"不是埋雷样本的红"，自检挂。
+  // 包里自扫和仓库自扫必须是同一套名单，否则同一个工具在包里和仓库里说法不一样。
+  '.shipcheckignore',
 ];
 const SKIP_DIR = new Set(['node_modules', '.git', 'runs', 'logs', 'out', 'dist']);
 

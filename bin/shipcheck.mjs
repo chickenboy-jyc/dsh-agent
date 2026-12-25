@@ -7,7 +7,7 @@
 // 退出码：0 无阻断 / 1 有阻断（critical）/ 64 参数或配置错误（基线读不出来、版本不对）。
 //
 // 和 bin/checkup.mjs 的分工（都调 engine/lib/engine.mjs 同一份 scan，不是两套结论）：
-//   · checkup.mjs  → 12 盏灯（绿/红/不确定因素），回答"先看哪"
+//   · checkup.mjs  → 13 盏灯（绿/红/不确定因素），回答"先看哪"
 //   · shipcheck.mjs → 逐条 findings + 基线只拦新增 + 退出码，回答"哪几行、能不能进 CI"
 //   基线文件不能混用：两边读的都是 engine 的基线，但只有这条 CLI 负责写它。
 

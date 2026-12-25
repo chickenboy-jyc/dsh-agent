@@ -2051,6 +2051,19 @@ function srcOfSafe(p) {
     }
     produced.set(rid, top);
   }
+  // 页面级规则（page-leak）读的是整页原文（第三个参数 ctx.raw）+ 只认 .html/.vue：
+  // 拿上面那套 `.js` + 无 ctx 的探针去跑它只会得到 []，会把一盏真能亮的灯误判成死灯。
+  // 所以它单独给样本：一段 HTML 注释，里面 P 编号 / 字段名 / 踩坑 / 运营数字齐全。
+  {
+    const r = byId.get('page-leak');
+    if (r) {
+      let top = null;
+      for (const f of r.run('probe.html', '', { raw: '<!DOCTYPE html>\n<!-- P445 这里读 TaskState，踩过坑，转化率 94.7% -->\n<p>x</p>\n' })) {
+        if (!top || SEV_RANK[f.severity] > SEV_RANK[top]) top = f.severity;
+      }
+      produced.set('page-leak', top);
+    }
+  }
 
   const gated = CHECKS.filter(c => c.gate);
   ok('灯板对账：至少有几盏灯声明了 gate（不声明就没法对账）', gated.length >= 6, String(gated.length));
@@ -2650,7 +2663,7 @@ function srcOfSafe(p) {
 // ---------- 运行环境体检（2026-12-25）：换了个环境，agent 变蠢的那一类 ----------
 //
 // 这一档的来历是用户的一句话：「douya3.0 下载后环境变了，导致 AGENT 直接变蠢」——
-// 12 盏灯扫它的源码扫不出来（那 12 盏查的是代码），病在运行环境上：
+// 灯板扫它的源码扫不出来（灯板查的是代码），病在运行环境上：
 // dsh-health.jsonl 76 条真实记录里 72 条是 `degrade_fallback | child_exit | code=5 | prepare`
 // （退回旧版技能模式 = 没有工具能力）。所以它是第二条板子（bin/envcheck.mjs），
 // 不是给 checkup 加第 13 盏灯 —— 拿代码目录问「引擎装没装」本来就没有答案。
@@ -2760,6 +2773,132 @@ function srcOfSafe(p) {
     `status=${cliRun.status} want=${wantCode} keys=${cliJson ? Object.keys(cliJson).join(',') : 'null'} tally=${cliJson ? JSON.stringify(cliJson.tally) : '?'}`);
 
   try { fs.rmSync(tmpE, { recursive: true, force: true }); } catch { /* 删不掉不影响结论 */ }
+}
+
+// ---------- 第 13 盏灯 page_leak：前端页有没有把内部信息带出去（2026-12-25）----------
+//
+// 来历是一句真话：「前端页带着 91 段开发注释，包含内部 P 编号、TaskState、字段名、
+// 接口逻辑、测试踩坑记录和运营数据」。旧 12 盏灯一条都抓不到，原因有两个：
+//   ① 规则看的是 maskSource 屏蔽后的代码 —— 注释对它们"不存在"；
+//   ② 引擎把「没有内嵌 <script> 的 HTML」整份跳过 —— 注释恰恰在跳过的地方。
+//
+// 下面盯五件事：
+//   ① 分类器：工单号 / 字段名 / 日期 / 接口 / 踩坑 / 运营数字 / 密钥 → high / critical；
+//      分区标题不算；多句说明只算 medium（不点亮红灯）
+//   ② 误报：`JavaScript` 这种技术词不算字段名；`走到 100%` 这种进度不算运营数字
+//   ③ 注释抽取：HTML 注释 / <script> 里 // 与 /* */ / <style> 里 /* */ 都拿得到，字符串里的 // 不算
+//   ④ 引擎：有页面级规则时，没有内嵌 script 的 HTML 不再整份跳过；只跑代码规则时行为不变
+//   ⑤ 灯板：没 HTML → 灰且带口径；只有分区注释 → 绿；带内部信息 → 红且说清几段
+{
+  const pl = await import('../engine/rules/page-leak.mjs');
+  const { scan: scanPl } = await import(pathToFileURL(path.join(ENGINE_ROOT, 'lib', 'engine.mjs')).href);
+  const { runCheckup: rcPl } = await import('../lib/checkup.mjs');
+  const cls = (s) => pl.classifyComment(s);
+  const catsOf = (s) => (cls(s) || { cats: [] }).cats;
+
+  // ① 字段名识别：只认"只该在代码里出现的名字"
+  ok('page-leak：字段名识别认 snake_case / camelCase / PascalCase / _私有，普通英文词不算',
+    pl.identHits('TaskState').includes('TaskState')
+    && pl.identHits('repeat_guard').includes('repeat_guard')
+    && pl.identHits('agentEngine').includes('agentEngine')
+    && pl.identHits('_p445Fixed').includes('_p445Fixed')
+    && pl.identHits('uses JavaScript here').length === 0
+    && pl.identHits('普通的一句话 hello world').length === 0,
+    JSON.stringify(pl.identHits('TaskState uses JavaScript here')));
+
+  // ② 分类器
+  ok('page-leak：六类内部信息各自标出是哪一类，且判 high',
+    catsOf('P445 这里改过').includes('ticket')
+    && catsOf('2026-12-18 加的这个').includes('date')
+    && catsOf('调 /api/orders 拿的').includes('api')
+    && catsOf('踩过两次坑').includes('pitfall')
+    && catsOf('转化率 94.7%').includes('ops')
+    && catsOf('用户原话是这么说的').includes('why')
+    && catsOf('这里读 TaskState').includes('ident')
+    && cls('P445 这里改过').severity === 'high');
+  ok('page-leak：像密钥的判 critical（删注释不够，还得轮换）',
+    cls('key: sk-' + 'a'.repeat(24)).severity === 'critical'
+    && cls('Authorization: Bearer ' + 'b'.repeat(24)).severity === 'critical'
+    && catsOf('key: sk-' + 'a'.repeat(24)).includes('secret'));
+  ok('page-leak：分区标题不算，多句说明只算 medium（不点亮红灯）',
+    cls('灯板') === null && cls('结论条') === null && cls('01 问题') === null
+    && cls('这三个按钮是分开的测试，点哪个测哪个，互不影响。塞在一起会分不清哪一项出了问题。').severity === 'medium'
+    && catsOf('这三个按钮是分开的测试，点哪个测哪个，互不影响。塞在一起会分不清哪一项出了问题。').includes('note'));
+  ok('page-leak：误报修过两处 —— 技术词 JavaScript 不算字段名，「走到 100%」不算运营数字',
+    !catsOf('这一页只用 JavaScript 写成').includes('ident')
+    && !catsOf('进度线走到 100% 后只换文字').includes('ops')
+    && catsOf('转化率 94.7%').includes('ops')
+    && catsOf('562 单').includes('ops'));
+
+  // ③ 注释抽取
+  const sample = [
+    '<!DOCTYPE html>',
+    '<!-- 首屏 -->',
+    '<style>/* 底色 */ body{color:#000}</style>',
+    '<script>',
+    'const u = "https://example.com/a"; // 行尾注释',
+    '/* 块注释 */',
+    '</script>',
+  ].join('\n');
+  const cmts = pl.pageComments(sample);
+  ok('page-leak：HTML 注释 / <style> 里的 /* */ / <script> 里的 // 与 /* */ 都抽得到，字符串里的 // 不算',
+    cmts.length === 4 && cmts.filter(c => c.kind === 'html').length === 1
+    && cmts.filter(c => c.kind === 'css').length === 1 && cmts.filter(c => c.kind === 'js').length === 2
+    && !cmts.some(c => /example\.com/.test(c.text)),
+    JSON.stringify(cmts.map(c => [c.kind, c.text.trim().slice(0, 12)])));
+  const lineRun = pl.run('a.html', '', { raw: '<!-- 灯板 -->\n<p>hi</p>\n<!-- P445 这里改过 -->\n' });
+  ok('page-leak：偏移量能换出行号（证据要指到行，不能只说"这一页有"）',
+    lineRun.length === 1 && lineRun[0].line === 3, JSON.stringify(lineRun.map(f => f.line)));
+  ok('page-leak：单独的 .js 不查（分不清是发给浏览器的包还是后端代码）',
+    pl.run('a.js', '', { raw: '// P445 TaskState 踩过 94.7%' }).length === 0);
+
+  // ④ 引擎
+  const tmpPl = fs.mkdtempSync(path.join(os.tmpdir(), 'wb-pageleak-'));
+  fs.writeFileSync(path.join(tmpPl, 'blank.html'), '<!DOCTYPE html>\n<!-- 首屏 -->\n<p>hello</p>\n');
+  fs.writeFileSync(path.join(tmpPl, 'leak.html'), '<!DOCTYPE html>\n<!-- P445 这里 TaskState 踩过坑 94.7% -->\n<p>hi</p>\n');
+  const rPl = await scanPl([tmpPl], {});
+  ok('page-leak：没有内嵌 <script> 的 HTML 不再被整份跳过（留下 kind=html-page 给页面级规则看）',
+    !rPl.skipped.some(s => /blank\.html|leak\.html/.test(s.file || String(s)))
+    && rPl.fileMeta.some(m => /leak\.html$/.test(m.file) && m.kind === 'html-page'),
+    JSON.stringify(rPl.skipped).slice(0, 160));
+  ok('page-leak：规则在整页原文里找到那一段，报 high 且指到第 2 行（分区标题那页不报）',
+    rPl.all.filter(f => f.rule === 'page-leak' && /leak\.html$/.test(f.file) && f.severity === 'high' && f.line === 2).length === 1
+    && rPl.all.filter(f => f.rule === 'page-leak' && /blank\.html$/.test(f.file)).length === 0,
+    JSON.stringify(rPl.all.filter(f => f.rule === 'page-leak').map(f => [f.file, f.line, f.severity])));
+  const rOnly = await scanPl([tmpPl], { only: ['silent-catch'] });
+  ok('page-leak：只跑代码规则（--only silent-catch）时，没有 script 的 HTML 照旧被跳过（旧行为不变）',
+    rOnly.skipped.some(s => /blank\.html/.test(s.file || String(s))), JSON.stringify(rOnly.skipped).slice(0, 120));
+
+  // ⑤ 灯板
+  const pRed = await rcPl(tmpPl);
+  const lightRed = pRed.results.find(r => r.id === 'page_leak');
+  ok('page_leak 灯：页面上有带内部信息的注释 → 红，详情说清「几段带内部信息」和分类',
+    lightRed?.state === 'red' && /段带内部信息/.test(lightRed.detail || '')
+    && /内部编号|内部字段名|踩坑记录/.test(lightRed.detail || ''),
+    JSON.stringify(lightRed).slice(0, 220));
+
+  const cleanDir = fs.mkdtempSync(path.join(os.tmpdir(), 'wb-pageleak-clean-'));
+  fs.writeFileSync(path.join(cleanDir, 'ok.html'), '<!DOCTYPE html>\n<!-- 首屏 -->\n<p>hello</p>\n<script>// 初始化\nconst a=1;</script>\n');
+  const pGreen = await rcPl(cleanDir);
+  const lightGreen = pGreen.results.find(r => r.id === 'page_leak');
+  ok('page_leak 灯：只有分区 / 标签注释 → 绿，并说清扫了几个页面',
+    lightGreen?.state === 'green' && /1 个页面/.test(lightGreen.detail || ''), JSON.stringify(lightGreen).slice(0, 220));
+
+  const noPage = fs.mkdtempSync(path.join(os.tmpdir(), 'wb-pageleak-none-'));
+  fs.writeFileSync(path.join(noPage, 'a.js'), 'export const a = 1;\n');
+  const pGray = await rcPl(noPage);
+  const lightGray = pGray.results.find(r => r.id === 'page_leak');
+  ok('page_leak 灯：目录里没有 HTML / Vue → 灰（不是绿），且口径可自证',
+    lightGray?.state === 'gray' && /没有/.test(lightGray.why || '')
+    && /口径：/.test(lightGray.gauge || '') && /自证：/.test(lightGray.gauge || ''),
+    JSON.stringify(lightGray).slice(0, 220));
+
+  // 自己先过自己的灯：仓库首页的注释只剩分区标题
+  const ownHtml = fs.readFileSync(path.join(import.meta.dirname, '..', 'web', 'index.html'), 'utf8');
+  const ownHi = pl.pageComments(ownHtml)
+    .filter(c => ['high', 'critical'].includes((cls(c.text) || {}).severity));
+  ok('自己先过自己的灯：web/index.html 的注释里没有内部信息（不再把用户原话 / 日期 / 踩坑写在页面里）',
+    ownHi.length === 0, ownHi.map(c => c.text.trim().slice(0, 40)).join(' | '));
 }
 
 // ---------- 引擎报告的口径：medium 那一档不许说「可以上」（2026-12-25）----------
@@ -4469,7 +4608,7 @@ function srcOfSafe(p) {
     && /\.board \{[^}]*flex: 1 1 auto/.test(css)
     && /\.board-idle \{[^}]*flex: 1 1 auto/.test(css));
 
-  // 空态里列的那 12 个名字必须和真判据一一对应 —— 写死在 HTML 里可以，但名字漂了要被抓到。
+  // 空态里列的那 13 个名字必须和真判据一一对应 —— 写死在 HTML 里可以，但名字漂了要被抓到。
   const { CHECKS, SHORT } = await import('../lib/checkup.mjs');
   {
     // 实测踩到：豆芽的 html2pptx.js 报「669 行 / 77 个 return」，红灯详情却写「1 个函数超 1000 行」——
@@ -4481,8 +4620,8 @@ function srcOfSafe(p) {
   }
   const shortOf = (c) => SHORT[c.id] || c.title;
   const missing = CHECKS.filter((c) => !html.includes(shortOf(c))).map((c) => shortOf(c));
-  ok('首屏空态把 12 项判据的名字都列出来了（点之前就知道查什么），且和 lib/checkup.mjs 的 CHECKS.short 逐一对应',
-    CHECKS.length === 12 && missing.length === 0 && /idle-rules/.test(html) && /aria-label="12 项固定判据会查什么"/.test(html),
+  ok('首屏空态把 13 项判据的名字都列出来了（点之前就知道查什么），且和 lib/checkup.mjs 的 CHECKS.short 逐一对应',
+    CHECKS.length === 13 && missing.length === 0 && /idle-rules/.test(html) && /aria-label="13 项固定判据会查什么"/.test(html),
     `CHECKS=${CHECKS.length} 缺=${JSON.stringify(missing)}`);
 }
 

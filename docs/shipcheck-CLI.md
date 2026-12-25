@@ -8,7 +8,7 @@
 
 | 入口 | 回答什么 | 用什么 |
 |---|---|---|
-| `bin/checkup.mjs`（12 盏灯 / 页面） | **先看哪** —— 绿 / 红 / 不确定因素 | `lib/checkup.mjs` + `engine/lib/engine.mjs` |
+| `bin/checkup.mjs`（13 盏灯 / 页面） | **先看哪** —— 绿 / 红 / 不确定因素 | `lib/checkup.mjs` + `engine/lib/engine.mjs` |
 | `bin/shipcheck.mjs`（逐条 findings） | **哪几行、能不能进 CI** —— 基线只拦新增 + 退出码 | `engine/lib/engine.mjs` + `engine/lib/report.mjs` |
 | `bin/shipcheck-mcp.mjs`（stdio MCP） | 让 agent 调 `shipcheck_scan` / `shipcheck_rules` | 同上，一个结论 |
 
@@ -61,7 +61,7 @@
 （现在都在 `bin/selftest.mjs` 的「shipcheck CLI / MCP / 外部检查器隔离」那一块，39 条）：
 
 ```bash
-node bin/selftest.mjs                       # 全量 591 条
+node bin/selftest.mjs                       # 全量 606 条
 node bin/shipcheck.mjs fixtures/bug-sample.mjs    # 该报的：8 处（阻断 1 / 高危 3 / 提示 2 / 参考 2）
 node bin/shipcheck.mjs fixtures/clean-sample.mjs  # 不该报的：0 处
 ```

@@ -1,7 +1,7 @@
 #!/usr/bin/env node
 // 给 README 出截图。
 //
-// 为什么单独写一个：这个工具的价值全在页面上——12 盏灯、链路、归因面板、缺口面板。
+// 为什么单独写一个：这个工具的价值全在页面上——灯板、链路、归因面板、缺口面板。
 // 而 README 里全是用文字描述这些，等于让人凭想象。面试官不会 `node bin/server.mjs --open`，
 // 他只会看。一张截图抵三百行"我们的界面长这样"。
 //
@@ -46,7 +46,7 @@ const OUT = (() => {
 
 // 两个被测对象，不是一个 —— 这不是疏漏。
 //
-// 灯板扫的是**工程目录**（12 项判据里有锁文件、有 CI、有测试，单文件答不了），
+// 灯板扫的是**工程目录**（13 项判据里有锁文件、有 CI、有测试，单文件答不了），
 // 而链路扫的可以是单个文件。原来两处都用 known-bugs.mjs，于是灯板那一步
 // 直接报"不是一个目录"，截出来是一张空板子 —— 而且看起来像页面坏了。
 const TARGET_BOARD = path.join(ROOT, 'fixtures', 'board-sample');
@@ -158,7 +158,7 @@ console.log(`输出目录 ${OUT}`);
 console.log(`灯板对象 ${TARGET_BOARD}`);
 console.log(`链路对象 ${TARGET_CHAIN}\n`);
 
-// ---------- ① 灯板：不勾 deep，只跑 12 盏灯 ----------
+// ---------- ① 灯板：不勾 deep，只跑灯板（13 项判据） ----------
 console.log('① 灯板');
 await until('主界面骨架', "!!(document.getElementById('btnRun') && document.getElementById('deep'))");
 // 2026-12-18：第一次打开会弹一次引导（#guide，盖住整页）。截图脚本用的是全新浏览器配置，
@@ -176,10 +176,10 @@ await evalJs(`
 `);
 await evalJs("document.getElementById('btnRun').click(); true");
 
-// 不能只等"#lights 有孩子"：那个容器一开始就画了 12 个半透明骨架，
+// 不能只等"#lights 有孩子"：那个容器一开始就画了 13 个半透明骨架，
 // 等它非空等于在骨架阶段就放行，截出来是一片灰白的空板子。
 // 所以等的是**骨架退场**：标题不再是"检查中…"，或者灯的状态词已经填上。
-await until('灯板真正渲染出来（不是 12 个骨架）',
+await until('灯板真正渲染出来（不是 13 个骨架）',
   "(() => { const m = document.getElementById('boardMeta'); const l = document.getElementById('lights');"
   + " if (!m || !l || l.hidden) return false;"
   + " const t = (m.textContent || '').trim();"

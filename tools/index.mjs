@@ -283,6 +283,9 @@ export const CATALOG = [
   { id: 'runaway_function',title: '函数失控',   what: '函数长到无法人工验证',                        rule: 'runaway-function' },
   { id: 'unbounded_cache', title: '缓存无界',   what: '模块级缓存没有 TTL 或上限，可能永远是旧数据',  rule: 'unbounded-cache' },
   { id: 'no_guard',        title: '调用无校验', what: '外部调用之后没有对结果做校验',                 rule: 'no-guard' },
+  // 第 13 盏灯对应的域（2026-12-25）：页面发给客户 = 源码也发出去。
+  // 不加这条的话，灯板有灯、能力目录没有 —— 自测的「每条规则都要有出口」会红。
+  { id: 'page_leak',       title: '页面泄露',   what: '发给浏览器的页面（.html/.vue）注释里带着内部信息：工单号 / 字段名 / 接口 / 踩坑 / 运营数字', rule: 'page-leak' },
   { id: 'change_impact',   title: '改动影响面', what: '这次改的行落在多大的函数里',                   tool: 'impact_of_change' },
 ];
 

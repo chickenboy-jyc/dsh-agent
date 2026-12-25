@@ -32,7 +32,7 @@ export async function loadRules(only) {
 //
 // 原来的清单只有 .js 系。实测代价（2026-12-11）：拿一个真实交付物跑 ——
 // 桌面上的单文件 H5 小游戏，226 行，其中 104 行是 <script> 里的 JS ——
-// 一个源文件都没收到，12 盏灯全判"没查成"。对使用者来说这和"工具坏了"没区别。
+// 一个源文件都没收到，整排灯全判"没查成"。对使用者来说这和"工具坏了"没区别。
 // 而单文件 HTML 是最常见的交付形态之一（活动页、小游戏、演示页都是）。
 //
 // 所以把 .html/.htm/.vue 也收进来，但**不能整份喂给规则**：
@@ -163,8 +163,12 @@ export function makeIgnore(root, extra = []) {
     // 结尾的 `/` 视为"整个目录"，去掉后再拼 `(?:[\\/].*)?$`，
     // 否则 `fixtures/` 只能匹配 `fixtures/` 这一条路径本身，匹配不到里面的文件。
     const clean = s.replace(/[\\/]+$/, '');
+    // 清单里的 `/` 要同时认 Windows 的 `\`：实测（2026-12-25）写 `web/_uicheck.html` 时，
+    // 生成的正则要求字面 `/`，而 path.relative 在 Windows 给的是 `web\_uicheck.html` ——
+    // 清单那一行等于没写（不报错，只是永远匹配不上）。
     const re = new RegExp('^' + clean
       .replace(/[.+^${}()|[\]\\]/g, '\\$&')
+      .replace(/\//g, '[\\\\/]')
       .replace(/\*/g, '[^\\\\/]*') + '(?:[\\\\/].*)?$');
     pats.push(re);
   }
@@ -250,6 +254,15 @@ export async function scan(targets, opts = {}) {
     for (let i = before; i < files.length; i++) rootOf.set(files[i], root);
   }
 
+  // 页面级规则（2026-12-25 加）：规则模块上写了 `htmlPage = true` 的，读的是整页 HTML
+  // （不是抽出来的内联脚本），比如 page-leak（注释里有没有把内部信息带出去）。
+  //
+  // 它带来一个必须一起改的东西：没有内嵌 <script> 的静态页**不能再整份跳过**——
+  // 注释恰恰就在那个"没东西可查"的地方（本仓库 web/index.html 就是这么被漏掉的：
+  // 17 段注释，全是「用户原话」「实际踩过」，而它一直在 skipped 里躺着）。
+  // 没有页面级规则时（比如 --only silent-catch）保持旧行为，理由照旧报出来。
+  const pageRules = rules.filter(r => r.htmlPage);
+
   // 先分拣再跑规则：产物上的命中没有意义，跑了纯属浪费并污染结论。
   const kept = [];
   const skipped = [];
@@ -268,6 +281,10 @@ export async function scan(targets, opts = {}) {
       src = fs.readFileSync(f, 'utf8');
     } catch { continue; }
 
+    // 原始内容要留一份：HTML 会被下面替换成"只含内联脚本"的 src，
+    // 页面级规则（page-leak）要看的却是整页 —— 注释在标签里、在 <style> 里、在脚本里。
+    const raw = src;
+
     // HTML / Vue：抽出内嵌脚本再往下走。行号已对齐，后面的流程不用知道这件事。
     let kind = 'js';
     let scripts = null;
@@ -278,6 +295,13 @@ export async function scan(targets, opts = {}) {
     if (HTML_EXT.test(f)) {
       const ex = extractHtmlScripts(src);
       if (!ex.scripts.length) {
+        if (pageRules.length) {
+          // 没有 JS 可查，但页面本身要查（注释）。src 给空串：JS 规则在空串上跑出 0 条，
+          // codeLines 记 0，不往密度分母里掺水；页面级规则读的是 raw。
+          kept.push({ file: f, src: '', raw, kind: 'html-page' });
+          fileMeta.push({ file: f, kind: 'html-page', scripts: [], codeLines: 0 });
+          continue;
+        }
         // 没有脚本的页面（纯静态页 / 只有外链）不该算"查过了"。
         // 收了它会让 checkup 的除零和分母都变味，所以明确报出来。
         skipped.push({ file: f, reason: 'HTML 里没有内嵌 <script>（或只有外链 / 非 JS 块），没东西可查' });
@@ -291,17 +315,17 @@ export async function scan(targets, opts = {}) {
 
     const why = opts.includeGenerated ? null : looksGenerated(f, src);
     if (why) { skipped.push({ file: f, reason: why }); continue; }
-    kept.push({ file: f, src });
+    kept.push({ file: f, src, raw, kind });
     fileMeta.push({ file: f, kind, scripts, codeLines });
   }
 
   let findings = [];
   const ruleErrors = [];
-  for (const { file: f, src } of kept) {
+  for (const { file: f, src, raw, kind: k } of kept) {
     for (const r of rules) {
       let got = [];
       try {
-        got = r.run(f, src) || [];
+        got = r.run(f, src, { raw, kind: k }) || [];
       } catch (e) {
         // 规则自己崩了要吵出来。一个静默失败的检查工具，等于没有检查工具。
         ruleErrors.push({ rule: r.id, file: f, message: e.message });
