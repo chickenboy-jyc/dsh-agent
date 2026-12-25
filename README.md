@@ -9,6 +9,8 @@
 
 给代码做「上线前体检」，回答一个问题：**这东西能不能上。**
 
+**它解决过什么（不是加过什么功能）**：一个 2.5MB 的路由文件被单文件上限静默跳过，屏幕上 11 盏灰灯却说「也许你给的是别的语言」→ 现在跳过会自己报出来；一个 agent「下载后变蠢」，查出来是 76 轮里 72 轮引擎没起来、每一轮都退回旧模式 → 现在 `node bin/envcheck.mjs` 3 秒回答「是引擎没起来，不是模型变笨」；同一份扫描两条出口一条说「可以上」一条说「不能当通过」→ 现在没有「可以上」这一档。
+
 **先说不花钱的那部分**：`node bin/checkup.mjs <目录>` 3 秒出 12 盏灯，不要 key、不联网、零依赖（不用 `npm install`）；`node bin/shipcheck.mjs <目录>` 给逐条 findings + 基线（只拦新增，能进 CI）；`bin/shipcheck-mcp.mjs` 是一个 stdio MCP 服务；桌面版 / 便携版双击即用（[下载](https://github.com/chickenboy-jyc/dsh-agent/releases/latest)）。
 **模型只在可选的那条五阶段链路里出现**（要本机装 DeepSeek Harness + API key），它只做三件事：拆任务域、目录外域的策略、解释结论 —— 判定权在规则里，规则跑出来的结论不经过模型。
 
