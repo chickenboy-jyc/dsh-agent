@@ -61,7 +61,7 @@
 （现在都在 `bin/selftest.mjs` 的「shipcheck CLI / MCP / 外部检查器隔离」那一块，39 条）：
 
 ```bash
-node bin/selftest.mjs                       # 全量 576 条
+node bin/selftest.mjs                       # 全量 591 条
 node bin/shipcheck.mjs fixtures/bug-sample.mjs    # 该报的：8 处（阻断 1 / 高危 3 / 提示 2 / 参考 2）
 node bin/shipcheck.mjs fixtures/clean-sample.mjs  # 不该报的：0 处
 ```

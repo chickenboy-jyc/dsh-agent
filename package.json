@@ -1,6 +1,6 @@
 {
   "name": "xifu-zhiyi",
-  "version": "0.4.4",
+  "version": "0.4.5",
   "description": "上线前代码体检 agent：主干五阶段固定编排 + 两层工具防护 + 四层覆盖对账单。给代码回答\"能不能上\"。",
   "type": "module",
   "repository": {
@@ -38,7 +38,8 @@
     "mcp": "node bin/shipcheck-mcp.mjs",
     "redteam": "node bin/redteam.mjs",
     "redteam:real": "node bin/redteam.mjs --real",
-    "reliability": "node bin/reliability.mjs"
+    "reliability": "node bin/reliability.mjs",
+    "envcheck": "node bin/envcheck.mjs"
   },
   "engines": {
     "node": ">=20.11"

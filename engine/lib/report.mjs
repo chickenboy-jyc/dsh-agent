@@ -106,11 +106,22 @@ export function summarize(findings) {
 // 一句话结论：能上线 / 不能上线 / 有条件
 // critical 的含义固定为"静态可证必错"，所以只有它才拦发布；
 // high 是"会吞掉失败"，它影响的是出事之后你能不能查。
+//
+// ── 2026-12-25：medium 那一档不许再说「可以上」─────────────────────
+//
+// 原来这里是 `可以上：${N} 处是已知的技术债，不阻断发布`。同一台机器上的灯板
+// （lib/checkup.mjs 的 verdictOf）写的是「**没有「通过」这一档**，canShip 恒 false」——
+// 两条出口对着同一份扫描结果，一条说「可以上」、一条说「没资格点头」。
+// 实测就是这么撞上的（2026-12-24）：拿 checkup 扫 AIkefu staging，灯板说「不能当通过」，
+// 同一次扫描的 shipcheck 说「结论 可以上：7 处是已知的技术债」。人只会信那句更好听的。
+//
+// 措辞不是小事：`--quiet` 下整份输出就这一行字，CI 里贴出来的也是它。
+// 所以改成和灯板同一套口径 —— 判定词只说「没扫出阻断级问题」，绝不说「可以上」。
 export function verdict(s) {
   if (s.critical > 0) return { ok: false, line: `不能上线：${s.critical} 处可证必错，部署后必然抛异常或被静默吞掉` };
   if (s.high > 0) return { ok: true, line: `不阻断发布，但 ${s.high} 处会让失败不留痕 —— 出事时你查不到是哪一段出的错` };
-  if (s.medium > 0) return { ok: true, line: `可以上：${s.medium} 处是已知的技术债，不阻断发布` };
-  return { ok: true, line: '没扫出问题（注意：只代表这几类问题没有，不代表没问题）' };
+  if (s.medium > 0) return { ok: true, line: `没有「可以上」这一档：${s.medium} 处是 medium 级技术债，不阻断发布 —— 但没扫出阻断级问题不等于能上` };
+  return { ok: true, line: '没扫出问题（注意：只代表这几类问题没有，不代表没问题；本工具没有「可以上」这一档）' };
 }
 
 export function renderText(findings, meta = {}) {

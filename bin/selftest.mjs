@@ -2647,6 +2647,140 @@ function srcOfSafe(p) {
     && exMod.ignoreFlagUnsupported("error: invalid option '--ignore-pattern'") === true);
 }
 
+// ---------- 运行环境体检（2026-12-25）：换了个环境，agent 变蠢的那一类 ----------
+//
+// 这一档的来历是用户的一句话：「douya3.0 下载后环境变了，导致 AGENT 直接变蠢」——
+// 12 盏灯扫它的源码扫不出来（那 12 盏查的是代码），病在运行环境上：
+// dsh-health.jsonl 76 条真实记录里 72 条是 `degrade_fallback | child_exit | code=5 | prepare`
+// （退回旧版技能模式 = 没有工具能力）。所以它是第二条板子（bin/envcheck.mjs），
+// 不是给 checkup 加第 13 盏灯 —— 拿代码目录问「引擎装没装」本来就没有答案。
+//
+// 下面 12 条盯四件事：
+//   ① 三态/四档的口径和灯板一致（canShip 恒 false、灰必带口径、判定词不许出现「可以上」）
+//   ② 演练记录（reason 以 sim_ 开头）必须剔掉 —— 混进去会算出「降级率 100%」
+//   ③ 失败日志的判据是「有没有一句能照着查的错」，被截断的半句判红
+//   ④ 判不了的时候是灰（没有 config.json / 选的是 legacy / 没有日志），不是绿
+{
+  const ec = await import('../lib/envcheck.mjs');
+  const tmpE = fs.mkdtempSync(path.join(os.tmpdir(), 'dsh-envcheck-'));
+
+  // ① 六盏灯的形状：id/group/title/basis/rule 齐、state 只三种
+  const ids = ec.ENV_CHECKS.map(c => c.id);
+  ok('环境体检：六盏灯都有 id / group / title / basis / rule（判据原文不许空着）',
+    ec.ENV_CHECKS.length === 6
+    && ec.ENV_CHECKS.every(c => c.id && c.group && c.title && c.basis && c.rule && typeof c.judge === 'function'),
+    JSON.stringify(ids));
+
+  // ② 一个「什么都判不了」的目录：不许给绿，整排灰，而且灰灯都带口径（口径：… 自证：…）
+  const emptyDir = path.join(tmpE, 'empty');
+  fs.mkdirSync(emptyDir);
+  const pEmpty = await ec.runEnvCheck({ dataDir: emptyDir, noProbe: true, programsDir: path.join(tmpE, 'noprog'), tmpDir: path.join(tmpE, 'notmp') });
+  ok('环境体检：空目录没有 config.json → 整排灰、退出码是「没查完」那一档（灰不许当绿）',
+    pEmpty.tally.green === 0 && pEmpty.tally.gray === 6 && pEmpty.verdict.code === 'incomplete',
+    JSON.stringify(pEmpty.tally));
+  ok('环境体检：每一盏灰灯都带口径（口径：… 自证：…），能照着自证',
+    pEmpty.checks.every(c => /口径：/.test(String(c.gauge || '')) && /自证：/.test(String(c.gauge || ''))),
+    JSON.stringify(pEmpty.checks.filter(c => !c.gauge).map(c => c.id)));
+  ok('环境体检：判定词里没有「可以上」这一档，canShip 恒 false',
+    pEmpty.verdict.canShip === false && !/可以上/.test(String(pEmpty.verdict.label)),
+    JSON.stringify(pEmpty.verdict));
+
+  // ③ 演练记录必须剔掉：只有 sim_* 的日志 → 不能算成真实降级
+  const simDir = path.join(tmpE, 'sim-only');
+  fs.mkdirSync(simDir, { recursive: true });
+  fs.writeFileSync(path.join(simDir, 'config.json'), JSON.stringify({ agentEngine: 'legacy' }));
+  const simRows = [];
+  for (let i = 0; i < 10; i++) {
+    simRows.push({ ts: '2026-12-20T00:00:00.000Z', event: 'degrade_fallback', code: 5, stage: 'prepare', reason: 'sim_exit5', action: 'fallback_legacy' });
+  }
+  simRows.push({ ts: '2026-12-21T00:00:00.000Z', event: 'turn_ok', ok: true });
+  fs.writeFileSync(path.join(simDir, 'dsh-health.jsonl'), simRows.map(r => JSON.stringify(r)).join('\n') + '\n');
+  const pSim = await ec.runEnvCheck({ dataDir: simDir, noProbe: true, programsDir: path.join(tmpE, 'noprog'), tmpDir: path.join(tmpE, 'notmp') });
+  const degradeLight = pSim.checks.find(c => c.id === 'degrade_rate');
+  ok('环境体检：reason 以 sim_ 开头的是演练记录，必须剔掉（否则「从没真降级」会被算成 100%）',
+    degradeLight.state === 'green' && /0\/1 条降级（0\.0%）/.test(String(degradeLight.detail)),
+    `${degradeLight.state} ${degradeLight.detail}`);
+  ok('环境体检：config.json 里 agentEngine 不是 dsh → 那一项判灰（不适用），不是绿也不是红',
+    pSim.checks.find(c => c.id === 'engine_selected').state === 'gray',
+    pSim.checks.find(c => c.id === 'engine_selected').state);
+
+  // ④ 失败日志的判据：不是「有没有文件」，是「有没有一句人能照着查的错」
+  const cutTail = 'dshClient: 服务器进程退出 code=5 signal=null\nstderr 尾部:\n'
+    + '[douya-skills] douya-skills 桥已启动，技能目录: C:\\x\\resources\\skills\n'
+    + '[llm-deepseek-account] model listing fro';
+  const evCut = ec.judgeEvidence(cutTail);
+  ok('环境体检：stderr 只有启动横幅 + 断在半句上 → 判红，并认出「断在半句」（这是 12-21 那份的真实样子）',
+    evCut.ok === false && evCut.cut === true && /fro$/.test(evCut.last), JSON.stringify(evCut));
+  ok('环境体检：stderr 里有一句 Error / Cannot find 之类的错 → 判绿（留痕了就是留痕了）',
+    ec.judgeEvidence('boot…\nError: Cannot find module \'@deepseek-ai/dsh/lib/bin.js\'').ok === true);
+
+  // ⑤ 真实降级占比超阈值 → 红；阈值是导出的常量，不写死数字
+  const realDir = path.join(tmpE, 'real-degrade');
+  fs.mkdirSync(realDir, { recursive: true });
+  fs.writeFileSync(path.join(realDir, 'config.json'), JSON.stringify({ agentEngine: 'legacy' }));
+  const realRows = [
+    { ts: '2026-12-21T08:01:00.000Z', event: 'degrade_fallback', code: 5, stage: 'prepare', action: 'fallback_legacy' },
+    { ts: '2026-12-21T08:02:00.000Z', event: 'degrade_fallback', code: 5, stage: 'prepare', action: 'fallback_legacy' },
+    { ts: '2026-12-21T08:03:00.000Z', event: 'turn_ok', ok: true },
+    { ts: '2026-12-21T08:04:00.000Z', event: 'turn_ok', ok: true },
+  ];
+  fs.writeFileSync(path.join(realDir, 'dsh-health.jsonl'), realRows.map(r => JSON.stringify(r)).join('\n') + '\n');
+  fs.writeFileSync(path.join(realDir, 'sessions.events.jsonl'),
+    JSON.stringify({ ts: '2026-12-21T08:01:00.000Z', text: '本轮降级：dsh 引擎没起来（exit code=5），已退回旧版技能模式' }) + '\n');
+  const pReal = await ec.runEnvCheck({ dataDir: realDir, noProbe: true, programsDir: path.join(tmpE, 'noprog'), tmpDir: path.join(tmpE, 'notmp') });
+  const dr = pReal.checks.find(c => c.id === 'degrade_rate');
+  ok(`环境体检：真实降级 2/4 = 50% 超过阈值 ${ec.DEGRADE_MAX * 100}% → 红，并在理由里写明条数/百分比/按天`,
+    dr.state === 'red' && /2\/4 条是降级（50\.0%）/.test(String(dr.detail)) && /按天：12-21×2/.test(String(dr.why)),
+    `${dr.state} ${dr.detail} | ${String(dr.why).slice(0, 80)}`);
+  ok('环境体检：降级了而且在 sessions.events.jsonl 里告知过 → 「有没有瞒着人」那一盏是绿',
+    pReal.checks.find(c => c.id === 'user_notice').state === 'green',
+    pReal.checks.find(c => c.id === 'user_notice').state);
+  ok('环境体检：判红了也不说「可以上」—— verdict.code=stop、label 里没有那句、canShip 仍是 false',
+    pReal.verdict.code === 'stop' && pReal.verdict.canShip === false && !/可以上/.test(pReal.verdict.label) && /不通过/.test(pReal.conclusion),
+    JSON.stringify(pReal.verdict));
+
+  // ⑥ CLI：真要作为命令跑得起来（参数错 64、正常出 JSON 带 checks/tally/verdict）
+  const ENVC = path.join(import.meta.dirname, 'envcheck.mjs');
+  const badFlag = spawnSync(process.execPath, [ENVC, emptyDir, '--nope'], { encoding: 'utf8', timeout: 60_000 });
+  ok('环境体检 CLI：未知参数直接报错（退出码 64），不静默忽略', badFlag.status === 64, `status=${badFlag.status}`);
+  const cliRun = spawnSync(process.execPath, [ENVC, emptyDir, '--no-probe', '--json'], { encoding: 'utf8', timeout: 120_000 });
+  let cliJson = null;
+  try { cliJson = JSON.parse(cliRun.stdout); } catch { /* 下面断言会红 */ }
+  // 退出码要跟 tally 走：有红 1 / 只有灰 2 / 全绿 0。
+  // 不断言"一定是 2"，也不钉灰灯数：CLI 打的是**这台机器真的** %LOCALAPPDATA%\Programs\DeepSeek Harness*
+  // 和 %TEMP%\douya-dsh-start-fail.json —— 有半成品残留时 install_hygiene 红、有真实启动失败日志时
+  // failure_evidence 红（那都是对的，本机现在正好 2 红 4 灰）。所以只钉：6 盏灯一盏不少、空目录不会出绿、
+  // 灯只有红/灰两种、退出码与 tally 对得上。
+  const wantCode = cliJson && cliJson.tally ? (cliJson.tally.red ? 1 : cliJson.tally.gray ? 2 : 0) : -1;
+  ok('环境体检 CLI：--json 输出带 checks / tally / verdict / coverage，退出码跟着 tally 走（不出现 0）',
+    cliRun.status === wantCode && cliRun.status !== 0 && cliJson && Array.isArray(cliJson.checks)
+    && cliJson.checks.length === 6 && cliJson.tally.green === 0 && cliJson.tally.gray >= 3
+    && cliJson.tally.gray + cliJson.tally.red === 6 && cliJson.verdict
+    && cliJson.coverage && Array.isArray(cliJson.coverage.notChecked),
+    `status=${cliRun.status} want=${wantCode} keys=${cliJson ? Object.keys(cliJson).join(',') : 'null'} tally=${cliJson ? JSON.stringify(cliJson.tally) : '?'}`);
+
+  try { fs.rmSync(tmpE, { recursive: true, force: true }); } catch { /* 删不掉不影响结论 */ }
+}
+
+// ---------- 引擎报告的口径：medium 那一档不许说「可以上」（2026-12-25）----------
+//
+// 同一次扫描、两条出口，一条说「可以上」一条说「不能当通过」——
+// 实测 2026-12-24 撞上的（checkup 说不能当通过，shipcheck 说「结论 可以上：7 处是已知的技术债」）。
+// 人只会信那句更好听的。`--quiet` 下整份输出就这一行字，所以这里钉死措辞。
+{
+  const { verdict: engVerdict } = await import(pathToFileURL(path.join(ENGINE_ROOT, 'lib', 'report.mjs')).href);
+  const branches = [
+    engVerdict({ critical: 1, high: 0, medium: 0, low: 0 }),
+    engVerdict({ critical: 0, high: 2, medium: 0, low: 0 }),
+    engVerdict({ critical: 0, high: 0, medium: 3, low: 0 }),
+    engVerdict({ critical: 0, high: 0, medium: 0, low: 5 }),
+  ];
+  ok('引擎报告：四个分支的结论句都不以「可以上」开头（这一档不存在）',
+    branches.every(v => !/^可以上/.test(v.line)), branches.map(v => v.line.slice(0, 20)).join(' | '));
+  ok('引擎报告：全是 medium 时说的是「没有『可以上』这一档」，不是「可以上」',
+    /没有「可以上」这一档/.test(branches[2].line) && /3 处/.test(branches[2].line), branches[2].line);
+}
+
 // ---------- 修复方案（fix-plan）：给下游 agent 的交接卡 ----------
 // 这一组全是纯函数断言，不调 harness —— 能离线跑，也能在没 key 的机器上报出真问题。
 {

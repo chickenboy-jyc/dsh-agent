@@ -201,7 +201,7 @@ const appPkg = {
 // 不是"这个项目没有测试"。这种红是假阳性，比不显示更糟。
 //
 // 只保留包内确实跑得起来的那些（bin/ 和 electron/ 都在包里）：
-const KEEP_SCRIPTS = ['test', 'selftest', 'check', 'checkup', 'external'];
+const KEEP_SCRIPTS = ['test', 'selftest', 'check', 'checkup', 'external', 'envcheck', 'shipcheck'];
 appPkg.scripts = {};
 for (const k of KEEP_SCRIPTS) {
   if (pkg.scripts && pkg.scripts[k]) appPkg.scripts[k] = pkg.scripts[k];
