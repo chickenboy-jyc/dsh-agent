@@ -143,6 +143,7 @@
       <a href="cases.html">真实案例</a>
       <a href="frontend.html">前端页做了什么</a>
       <a href="personas.html">8 个人设</a>
+      <a href="design.html">设计取舍</a>
       <a href="#why">解决什么</a>
       <a href="#lights">13 盏灯</a>
       <a href="#reports">公开报告</a>
@@ -204,6 +205,11 @@
         <h3>8 个赛博畜生是谁、各打什么、有什么作用</h3>
         <p>封号专业户（连点 5 次领券 / 同设备换号 / 5 次申诉 + 12345）、慌张宝妈（45 元退 3 次 / 退别人单 / 3 张投诉留痕）、羊毛党（同设备 3 小号 / <code>+86</code> 变体）、差评王、竞品（80 次爬价 / 0.01 元）、内奸（整包导出 / 截图水印）、熊孩子（499 元）、职业索赔人（45 元单领 5 次 500 元），加 7 步全放行的正常用户对照组。</p>
         <span class="now"><a href="personas.html"><b>看 8 个人设全表 →</b></a>（人物是虚构设定，打法与金额全部来自固定剧本）</span>
+      </div>
+      <div class="card">
+        <h3>设计取舍与诚实边界</h3>
+        <p>为什么 <code>return null</code> 判「伪装」而不是「痕迹」、主干为什么固定五阶段不给模型自由规划、16 条假阳性怎么从「看到 critical」定位到「作用域链往外借类型」—— 三条都落到文件行号、写清改错会打爆哪条断言，外加一条不往上抬的生产边界。</p>
+        <span class="now"><a href="design.html"><b>看三个取舍的现场 →</b></a></span>
       </div>
     </div>
   </div>
@@ -283,7 +289,7 @@
     <div class="kv">
       <div><b>13</b><span>盏灯 · 3 秒 · 不要 key</span></div>
       <div><b>609</b><span>条逻辑断言（CI：Node 20.11 / 22，Windows）</span></div>
-      <div><b>74 / 27.3k</b><span>自扫规模：文件数 / 千行，跳过 0（<code>node bin/checkup.mjs . --json</code>）</span></div>
+      <div><b>75 / 27.4k</b><span>自扫规模：文件数 / 千行，跳过 0（<code>node bin/checkup.mjs . --json</code>）</span></div>
       <div><b>4</b><span>个真靶子实测（豆芽安装目录 / 豆芽源码 / 中齿云彩前端 / panyiqi.com）</span></div>
     </div>
     <p class="sub" style="margin-top:18px">自扫是 13 盏全绿，但结论仍然是<b>「不能当通过」</b>——因为扫到 3 处命令拼接形态，而注入与竞态本工具不覆盖。<b>全绿不算好消息，得看它是怎么绿的</b>：<code>silent_density</code> 是 21 条 / 16.9 千行 = 1.24，阈值 2.2，那 21 条空 catch 一条都没消失，只是没超过我自己定的线。</p>

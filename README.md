@@ -27,6 +27,7 @@
 **界面和人设也逐条摊开了**（不是一句「有前端页」「有 8 个角色」）：
 - [前端页到底做了什么（12 项）](https://chickenboy-jyc.github.io/dsh-agent/frontend.html)（仓库内 [`docs/frontend.html`](docs/frontend.html)）—— 三入口分开测、第 0 步画像卡不适用就锁按钮、首屏空态先列 13 项判据、灰灯叫「不确定因素」带口径自证、跳过文件紧跟规模同行、结论条不给绿底、复制问题项、首次引导只弹一次、按模型一行一个填 key……每项写「你看到什么 → 解决什么误判 → 对应代码与自测断言」。
 - [8 个赛博畜生是谁、各打什么、有什么作用](https://chickenboy-jyc.github.io/dsh-agent/personas.html)（仓库内 [`docs/personas.html`](docs/personas.html)）—— 8 个虚构「难搞用户」+ 正常用户对照组，逐一写清他是谁、打哪几招（金额 / 次数 / 接口）、打穿了客户看到什么、对应哪个保护开关、为什么不能合并、剧本行号；人物是编的，招式全部来自 [`lib/redteam/personas.mjs`](lib/redteam/personas.mjs)。
+- [设计取舍与诚实边界](https://chickenboy-jyc.github.io/dsh-agent/design.html)（仓库内 [`docs/design.html`](docs/design.html)）—— 三个可当场复核的取舍（为什么 `return null` 判「伪装」、主干为什么固定五阶段、16 条假阳性怎么定位到作用域链借类型），每条标到文件行号、错误改法会打爆哪条自测，外加一条不往上抬的生产边界。
 
 **先说不花钱的那部分**：`node bin/checkup.mjs <目录>` 3 秒出 13 盏灯，不要 key、不联网、零依赖（不用 `npm install`）；`node bin/shipcheck.mjs <目录>` 给逐条 findings + 基线（只拦新增，能进 CI）；`bin/shipcheck-mcp.mjs` 是一个 stdio MCP 服务；桌面版 / 便携版双击即用（[下载](https://github.com/chickenboy-jyc/dsh-agent/releases/latest)）。
 **模型只在可选的那条五阶段链路里出现**（要本机装 DeepSeek Harness + API key），它只做三件事：拆任务域、目录外域的策略、解释结论 —— 判定权在规则里，规则跑出来的结论不经过模型。
@@ -44,10 +45,10 @@
 > **这张图是 2026-12-22 的一次运行（扫的是 `fixtures/board-sample` 埋雷样本，所以 11 绿 1 红），别拿它当结论。** 数字以你自己跑出来的为准 ——
 > 截图是自述，不是证据，包括我这三张。
 
-自扫（`node bin/checkup.mjs . --json`，2026-12-25 公开页补齐后实测）是 **13 盏全绿**：
+自扫（`node bin/checkup.mjs . --json`，2026-12-26 设计取舍页上线后实测）是 **13 盏全绿**：
 
 ```
-规模   74 个文件 / 27.3 千行（27253 行）
+规模   75 个文件 / 27.4 千行（27410 行）
 跳过   0 个文件
 tally  green 13 / red 0 / gray 0
 判定   verdict.code = suspect，canShip = false

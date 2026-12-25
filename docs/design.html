@@ -1,0 +1,147 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<meta name="robots" content="index, follow, max-image-preview:large">
+<meta name="author" content="潘一琪">
+<title>设计取舍与诚实边界 — 希孚之翼</title>
+<meta name="description" content="希孚之翼三个可当场复核的设计取舍：silent-catch 为什么把 return null 判成伪装、主干为什么固定五阶段不给模型自由规划、16 条假阳性怎么定位到作用域链借类型；附每条的改法边界、断言位置与生产边界。">
+<link rel="canonical" href="https://chickenboy-jyc.github.io/dsh-agent/design.html">
+<meta property="og:type" content="website">
+<meta property="og:title" content="设计取舍与诚实边界 — 希孚之翼">
+<meta property="og:description" content="不靠成品体量证明判断力：三个取舍落到具体文件行号，一条生产边界不往上抬。">
+<meta property="og:url" content="https://chickenboy-jyc.github.io/dsh-agent/design.html">
+<style>
+  :root{--bg:#fff;--panel:#f7f8f6;--line:#e6e8e3;--text:#1c1f1a;--muted:#5f665c;--green:#90D12E;--green-dark:#5f9410;--red:#d9483b}
+  *{box-sizing:border-box}
+  body{margin:0;background:var(--bg);color:var(--text);font-family:-apple-system,BlinkMacSystemFont,"Segoe UI","PingFang SC","Hiragino Sans GB","Microsoft YaHei",sans-serif;line-height:1.75;-webkit-font-smoothing:antialiased}
+  a{color:var(--green-dark)}
+  .wrap{max-width:960px;margin:0 auto;padding:0 20px}
+  header.top{border-bottom:1px solid var(--line)}
+  .top-in{display:flex;align-items:center;justify-content:space-between;gap:16px;padding:14px 0;flex-wrap:wrap}
+  .brand{font-weight:700}.brand small{display:block;font-weight:400;color:var(--muted);font-size:12px}
+  .top-nav a{margin-left:16px;text-decoration:none;color:var(--muted);font-size:14px}
+  .top-nav a:hover{color:var(--green-dark)}
+  .hero{padding:44px 0 28px}
+  h1{font-size:32px;margin:12px 0 8px;letter-spacing:-.4px}
+  .lede{font-size:16px;color:var(--muted);max-width:780px;margin:0}
+  .tag{display:inline-block;background:var(--panel);border:1px solid var(--line);color:var(--muted);border-radius:999px;padding:4px 12px;font-size:13px}
+  h2{font-size:21px;margin:34px 0 4px;padding-top:22px;border-top:1px solid var(--line)}
+  .sub{color:var(--muted);font-size:14px;margin:0 0 18px}
+  .case{background:var(--panel);border:1px solid var(--line);border-radius:16px;padding:20px 22px;margin-bottom:14px}
+  .case h3{margin:0 0 12px;font-size:18px;display:flex;align-items:baseline;gap:10px;flex-wrap:wrap}
+  .num{display:inline-flex;align-items:center;justify-content:center;width:28px;height:28px;border-radius:9px;background:var(--green);color:#14200a;font-size:14px;font-weight:700;flex:none}
+  .row{display:grid;grid-template-columns:112px 1fr;gap:10px;padding:7px 0;border-top:1px solid var(--line);font-size:14px}
+  .row:first-of-type{border-top:none}
+  .row b{color:var(--muted);font-weight:600}
+  .row p{margin:0}
+  .ev{font-size:13px;color:var(--muted)}
+  .now b{color:var(--green-dark)}
+  code{background:#fff;border:1px solid var(--line);border-radius:6px;padding:1px 5px;font-size:13px}
+  pre{background:#1c1f1a;color:#e9efe2;border-radius:12px;padding:14px 16px;overflow:auto;font-size:13px;line-height:1.65;margin:10px 0 0}
+  .pill{display:inline-block;background:#fff;border:1px solid var(--line);border-radius:999px;padding:2px 9px;font-size:12px;color:var(--muted);margin-left:4px}
+  .warn{border-left:3px solid var(--red);background:var(--panel);border-radius:0 14px 14px 0;padding:14px 16px;font-size:14px;color:var(--muted);margin:16px 0}
+  table{width:100%;border-collapse:collapse;font-size:14px}
+  th,td{text-align:left;padding:10px 12px;border-bottom:1px solid var(--line);vertical-align:top}
+  th{color:var(--muted);font-weight:600;background:var(--panel)}
+  footer{border-top:1px solid var(--line);padding:24px 0 40px;color:var(--muted);font-size:13px}
+  .foot-links{display:flex;gap:16px;flex-wrap:wrap;margin-bottom:10px}
+  footer a{color:var(--muted)}
+  @media(max-width:640px){h1{font-size:26px}.row{grid-template-columns:1fr;gap:2px}}
+</style>
+</head>
+<body>
+<header class="top"><div class="wrap top-in">
+  <div class="brand">希孚之翼<small>上线前工程化体检 · dsh-agent</small></div>
+  <nav class="top-nav">
+    <a href="index.html">首页</a>
+    <a href="cases.html">真实案例</a>
+    <a href="frontend.html">前端页做了什么</a>
+    <a href="personas.html">8 个人设</a>
+    <a href="design.html">设计取舍</a>
+    <a href="https://github.com/chickenboy-jyc/dsh-agent">GitHub</a>
+  </nav>
+</div></header>
+
+<div class="wrap hero">
+  <span class="tag">三个可当场复核的取舍 · 每条标到文件行号与断言</span>
+  <h1>设计取舍与诚实边界</h1>
+  <p class="lede">这是一个「AI 写的工具检查 AI 写的代码」的产品，15 天内从 <code>f9f23b7</code>（2026-12-10）做到 <code>eea9e59</code>（2026-12-25）。<b>成品体量不是判断力的证据</b>。所以这一页不列功能，只摊开三个具体取舍：为什么这么定、改错了会打爆哪条断言、以及这套东西在生产环境面前到哪为止。</p>
+</div>
+
+<div class="wrap">
+
+<h2>一、为什么把 <code>return null</code> 判成「伪装」而不是「痕迹」</h2>
+<p class="sub">解决的是：一段取值代码读失败后兜成 <code>null</code>，调用方分不清「本来没有」和「读失败了」，线上连一行日志都没有。</p>
+
+<div class="case">
+  <div class="row"><b>取舍</b><p><code>engine/rules/silent-catch.mjs:53-57</code> 写死了理由：只把布尔 / 状态语义（<code>return false</code>、<code>ok:false</code>、<code>error=</code>）当「明确表达失败」的痕迹，<b>不收 <code>return null</code> / <code>[]</code> / <code>0</code></b>——「它们在查询/取值函数里是<b>伪装</b>，不是痕迹」。因为调用方拿到 <code>null</code> 分不清「本来没有」和「查询失败了」，埋雷样本里那个 <code>findUser</code> 就是这么丢的。</p></div>
+  <div class="row"><b>落点</b><p><code>engine/rules/silent-catch.mjs:64</code> 是 <code>FAKE_EMPTY = /\breturn\s+(null|undefined|0|''|""|\[\]|\{\})\b/</code>，在 <code>:256</code> 与 <code>:257</code> 分别判 <code>fakeReturn</code> / <code>fakeAssign</code>；配合 <code>:153-162</code> 的 <code>tryBodyBefore()</code> 反推 try 本来是「取值」还是「动作」（<code>:207</code> <code>wasReading</code>），<code>:263</code> 定档：<code>fakes &amp;&amp; wasReading &amp;&amp; fakeReturn</code> → <b>high</b>，动作型兜空 → medium，读失败又覆盖写回同一文件 → <b>critical</b>（<code>:246-253</code>）。</p></div>
+  <div class="row"><b>不能怎么改</b><p>想让某个特定函数例外，<b>不能去放宽 <code>FAKE_EMPTY</code> 全局正则</b>。那样会打爆 <code>bin/selftest.mjs:820</code>（<code>silent-catch：查询函数里 return null → 伪装，high</code>）和 <code>:837</code>（<code>9 个形态只报 4 条，且档位不塌（critical 唯一）</code>）。规则里本来就没有函数级豁免：文件级只有 <code>.shipcheckignore</code>；<code>:86</code> 的 <code>INTENT_NOTE</code>（注释声明「尽力 / 忽略 / 不影响」）只降 <code>confidence</code>（<code>:279</code>），<b>不降 severity、不隐藏</b>——注释是自述不是证据。正确改法是在规则内解析 catch 所在函数名、加函数级白名单，并把「例外不扩散到别的函数」补成一条断言。</p></div>
+  <div class="row"><b>为什么值这个档</b><p>上一版按「引用没引用异常变量」判，同样逻辑两行并列只因注释措辞不同就差两个档（<code>:212-224</code> 记着这次事故）：清空注释 high 从 14 涨到 32，全加「忽略：」从 14 降到 3。改成按行为定档后，红灯统计的是缺陷，不是词表。</p></div>
+  <div class="row"><b>证据</b><p class="ev"><code>engine/rules/silent-catch.mjs</code> 文件头注释 + <code>:53-64 / :153-162 / :207 / :246-264 / :279</code>；<code>bin/selftest.mjs:784-837</code>；复算：<code>grep -n "silent-catch" bin/selftest.mjs</code>。</p></div>
+</div>
+
+<h2>二、为什么主干固定五阶段，不给模型 ReAct 自由规划</h2>
+<p class="sub">解决的是：报告写着「查完了」，实际某个域被缩了范围、某条规则没跑成、几条证据没被解释，而人只看最终回答。</p>
+
+<div class="case">
+  <div class="row"><b>取舍</b><p><code>README.md:357</code> 把存在理由写成一句：「<b>Agent 故障大多藏在中间步骤，结果只是表象</b>」。<code>README.md:378-390</code> 定死主干：<code>阶段 0 模型拆域 → 阶段 1 代码优先定策略（能力目录命中的域不调模型）→ 阶段 2 代码执行、工具不思考 → 阶段 3 代码两层校验 → 阶段 4 模型只解释、不许新增结论</code>。「主干 = 五阶段不能跳、不能多、顺序不能变；目标路径由编排注入，不听模型的；域到扫描规则的映射也由代码固定。」</p></div>
+  <div class="row"><b>被什么逼出来的</b><p>不是偏好，是 <code>README.md:390</code> 那<b>十条硬约束</b>：拆域必须可判完成、全量域不许被缩范围、域→规则的翻译权不给模型、「0 条」≠「查不到」靠 <code>meta.executed</code> 自证、查哪几类不该由模型决定（否则「不能上」取决于模型那天有没有想起 <code>type_misuse</code>）、凡是事后才想到核对的都变成对账单。执行落在 <code>lib/orchestrator.mjs</code> 的 <code>buildCoverageLedger()</code>。</p></div>
+  <div class="row"><b>最硬的一条推理</b><p><code>README.md:414</code> 记着一次真事故：第一版让模型自己数补全了几条证据，它写「另有 4 处…L44、L60、L76 等」，只数出 3 个行号，反过来说「还有 1 条没解释」——报告同时出现「已补上 4 处」和「还有 1 条没解释」。所以现在补了哪些行作为数据 <code>rec.filledLines</code> 传进去，不让检查器去猜自己生成的文本。<b>「让模型自由规划」和「让模型自己核对自己的输出」是同一个坑的两种穿法。</b></p></div>
+  <div class="row"><b>边界</b><p>模型只在三个位置出现：拆任务域、能力目录之外域的策略、解释结论；判定权在确定性规则里，<code>canShip</code> 四档恒为 <code>false</code>。模型调用「一次决策 = 一次调用、不攒上下文、20 秒超时」（<code>docs/技术总览.md:172</code>）。</p></div>
+  <div class="row"><b>证据</b><p class="ev"><code>README.md:355-415</code>；<code>docs/十条硬约束.md</code>（含事故经过与 token 数字）；<code>lib/orchestrator.mjs</code>；<code>bin/selftest.mjs:113-116</code>（四类归因：参数错 / 空结果 / 规划跑偏 / 循环调用）。</p></div>
+</div>
+
+<h2>三、16 条假阳性怎么从「看到 critical」定位到「作用域链借类型」</h2>
+<p class="sub">解决的是：假红灯比漏报更贵——它会逼着人去改根本没坏的代码。</p>
+
+<div class="case">
+  <div class="row"><b>现场</b><p>拿豆芽源码跑 <code>type_crash</code>，报出 <b>16 条 critical 假阳性</b>。真代码是 <code>dshClient.js:471</code> 的 <code>let msg; try { msg = JSON.parse(line) }</code>；报错却说 <code>msg</code> 是字符串，却被当作有 <code>.method</code> 的对象使用。</p></div>
+  <div class="row"><b>排查路径</b><p>① 看报错点的声明类型，发现字符串类型来自<b>另一个函数</b>里的 <code>const msg = String(...)</code>；② 回查声明收集器 <code>headRe</code>，它要求名字后面必须有 <code>=</code>，于是 <code>let msg;</code> 这种<b>无初始化声明根本没进 <code>decls</code></b>；③ 本作用域查不到 <code>msg</code>，作用域链就往外借了外层同名变量的类型 → 假阳性。完整现场留在 <code>engine/rules/type-misuse.mjs:51-60</code> 的 <code>bareRe</code> 注释里，提交 <code>a2029d3</code>。</p></div>
+  <div class="row"><b>修法</b><p>加 <code>bareRe</code> 收集「声明了但没初始化」的名字，记为 <code>type: null</code> —— 语义是「这个名字在本作用域不可判」，于是整个名字不判，而不是猜一个类型。修后豆芽 0 条，埋雷样本 <code>fixtures/known-bugs.mjs</code> 仍 1 条真阳性、7 个「不该报」全过。</p></div>
+  <div class="row"><b>同一肌肉，第二次</b><p>2026-12-25 扫 <code>panyiqi.com</code> 首页又撞出 <b>2 条假 critical</b>：<code>const t=document.getElementById("send-btn"),n=e.value.trim().length&gt;0;</code> 里 <code>readExpression</code> 一路读到 <code>;</code>，把属于 <code>n</code> 的 <code>, n = … &gt; 0</code> 并进 <code>t</code> 的 rhs，顶层见到 <code>&gt;</code> 判成布尔 → <code>t.classList.toggle(...)</code> 成了「布尔当对象用」。修法是在第一个<b>顶层逗号</b>处截断并把逗号后的声明收进声明表（<code>topCommaAt()</code>，提交 <code>c06160e</code>），补 3 条断言，609 条全过；<code>const flag = a &gt; b, ok = 1; flag.exec(s)</code> 这条真的照报。</p></div>
+  <div class="row"><b>证据</b><p class="ev"><code>engine/rules/type-misuse.mjs:51-60</code> 与 <code>topCommaAt()</code>；<code>bin/selftest.mjs</code> 的「类型误用」组；<code>docs/evidence/panyiqi-checkup.html</code>（修复前原样，那 2 条假 critical 仍在）；<code>README.md:196-199</code>。</p></div>
+</div>
+
+<h2>四、一条不变的生产边界</h2>
+<p class="sub">上面三条讲的是「设计有没有自己想过」，这一节讲的是「想过 ≠ 能扛生产」。这条不往上抬。</p>
+
+<div class="warn">
+  <b>可证明的只有一件事</b>：16 个已知攻击场景在当前沙箱环境里复测收口。<b>它不等于「系统安全」，也不代表真实产品已经测过。</b>人设可信 ≠ 这套能扛生产。
+</div>
+
+<table>
+  <thead><tr><th>边界</th><th>实际状态（可复核）</th></tr></thead>
+  <tbody>
+    <tr><td>红队打的是沙箱</td><td>只监听 <code>127.0.0.1</code> 随机端口；支付是内存账本（<code>paidWith:'sandbox-virtual'</code>）、用户是虚拟号、「12345 / 报警」只写内存工单表；<code>--target-url</code> 只收本机，公网退出码 64</td></tr>
+    <tr><td>模型没真跑过成功路径</td><td>2026-12-25 公开报告里三个模型（千问 / 豆包 / DeepSeek）<b>全是确定性回退</b>（本机无可用 key），判定「没打完整」，366 条行为记录</td></tr>
+    <tr><td>第六问仍有洞</td><td>16 个攻击场景复测收口，但 <b>1 个变体换设备号可绕过</b>——设备号是客户端自报的，属规则边界，写进 <code>reasons</code> 不伪装成已修复</td></tr>
+    <tr><td>故障演练判定「不能当通过」</td><td>7 场景、484 条逐步记录：没保护 7/7 失控、参考实现 7/7 通过、对照组 7/7 未误伤；故障注入是沙箱开关模拟，没测多实例 / 分布式事务 / 真实消息中间件</td></tr>
+    <tr><td>业务规则代价待拍板</td><td>6 条可靠性开关的 <code>concern</code> 只提出问题（设备限领 vs 家庭共用设备、申诉每天 3 次、赔付 50 元封顶、1 元底价、未成年人实名、评价必须购买），不替业务做决定</td></tr>
+    <tr><td>体检也有 6 类不查</td><td>注入 / 并发竞态 / 业务逻辑错 / 跨文件数据流 / 鉴权越权 / 配置与依赖漏洞；<code>canShip</code> 四档恒为 <code>false</code>，结论里没有「可以上」</td></tr>
+  </tbody>
+</table>
+<p class="note" style="font-size:13px;color:var(--muted);margin-top:12px">完整清单见 <a href="https://github.com/chickenboy-jyc/dsh-agent/blob/master/docs/%E6%8A%80%E6%9C%AF%E6%80%BB%E8%A7%88.md">技术总览 §10「仍然没解决的部分」</a>；公开报告：<a href="evidence/redteam-report.html">红队报告</a> · <a href="evidence/reliability-report.html">故障演练报告</a> · <a href="evidence/panyiqi-checkup.html">panyiqi.com 体检报告</a>。</p>
+
+<h2>五、怎么自己复核</h2>
+<pre>node bin/selftest.mjs                      # 609 条全过；筛 silent-catch / 类型误用两组看上面三条断言
+node bin/checkup.mjs . --json               # 75 文件 / 27410 行 / 跳过 0 / 13 绿 / suspect（canShip=false）
+node bin/redteam.mjs --no-write             # 重新产出 17 剧本 × 3 模型的报告与 actions.ndjson
+node bin/reliability.mjs                    # 重新产出 7 场景 × 2 + 对照组的故障演练报告</pre>
+<p class="note" style="font-size:13px;color:var(--muted);margin-top:10px">数字口径与逐条来源见 <a href="https://github.com/chickenboy-jyc/dsh-agent/blob/master/docs/%E6%8A%80%E6%9C%AF%E6%80%BB%E8%A7%88.md">技术总览 §12「数字速查（每个数字怎么复算）」</a>；自测规模会随代码变化，以命令实跑输出为准。</p>
+
+</div>
+
+<footer>
+  <div class="wrap">
+    <div class="foot-links">
+      <a href="index.html">首页</a><a href="cases.html">真实案例</a><a href="frontend.html">前端页做了什么</a><a href="personas.html">8 个人设</a><a href="design.html">设计取舍</a>
+      <a href="https://github.com/chickenboy-jyc/dsh-agent">GitHub 仓库</a>
+    </div>
+    <div>希孚之翼 · 出处 <a href="https://github.com/chickenboy-jyc/dsh-agent">github.com/chickenboy-jyc/dsh-agent</a> · © 2026 panyiqi · 源码可见许可（非开源）：转载 / 截图请保留本行。</div>
+  </div>
+</footer>
+</body>
+</html>
