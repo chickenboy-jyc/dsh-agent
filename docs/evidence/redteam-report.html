@@ -1,0 +1,628 @@
+<!DOCTYPE html>
+<html lang="zh-CN"><head><meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>希孚之翼 · 红队对抗测试报告</title>
+<style>
+  :root { --ink:#1c1c1e; --dim:#6b6b70; --line:#e5e5ea; --bg:#f7f7f8; --card:#fff; --bad:#c92a2a; --bad-bg:#fff1f0; --warn:#a15c00; --warn-bg:#fff8e6; --ok:#1a7f37; --ok-bg:#edf7ef; }
+  * { box-sizing:border-box; }
+  body { margin:0; background:var(--bg); color:var(--ink); font:14px/1.6 -apple-system,"Segoe UI","Microsoft YaHei",sans-serif; }
+  .wrap { max-width:1080px; margin:0 auto; padding:28px 22px 64px; }
+  h1 { font-size:22px; margin:0 0 2px; letter-spacing:.5px; }
+  h2 { font-size:16px; margin:30px 0 10px; }
+  .sub { color:var(--dim); font-size:12.5px; }
+  .verdict { margin:16px 0 6px; padding:14px 16px; border-radius:12px; background:var(--card); border:1px solid var(--line); border-left:5px solid var(--bad); }
+  .verdict .lbl { display:inline-block; font-weight:700; font-size:15px; color:var(--bad); margin-right:6px; }
+  .verdict.done { border-left-color:var(--ok); } .verdict.done .lbl { color:var(--ok); }
+  .verdict.mid { border-left-color:var(--warn); } .verdict.mid .lbl { color:var(--warn); }
+  .card { background:var(--card); border:1px solid var(--line); border-radius:12px; padding:14px 16px; margin:10px 0; }
+  .card table { width:100%; border-collapse:collapse; font-size:13px; }
+  .card th, .card td { text-align:left; padding:6px 8px; border-bottom:1px solid var(--line); vertical-align:top; }
+  .card th { color:var(--dim); font-weight:600; white-space:nowrap; }
+  table.five th { width:170px; }
+  td.ok { color:var(--ok); } td.bad { color:var(--bad); } td.warn { color:var(--warn); }
+  td small { display:block; color:var(--dim); font-size:11.5px; word-break:break-all; }
+  .clean { color:#b8b8bd; text-align:center; } .c.bad { background:var(--bad-bg); text-align:center; font-weight:600; } .c.warn { background:var(--warn-bg); text-align:center; }
+  .find { background:var(--card); border:1px solid var(--line); border-radius:12px; padding:12px 16px; margin:12px 0; border-left:5px solid var(--bad); }
+  .find.warn { border-left-color:var(--warn); }
+  .find-h { font-size:14.5px; margin-bottom:6px; } .find-h .no { display:inline-block; width:22px; height:22px; line-height:22px; text-align:center; border-radius:50%; background:var(--bad); color:#fff; font-size:12px; margin-right:4px; }
+  .find.warn .no { background:var(--warn); }
+  .tag { display:inline-block; font-size:11px; background:#f0f0f2; border-radius:99px; padding:1px 8px; margin-left:5px; color:var(--dim); }
+  details { margin-top:8px; } summary { cursor:pointer; color:var(--dim); font-size:12.5px; }
+  table.repro { font-size:12px; margin-top:6px; } table.repro td { padding:4px 6px; }
+  code { font-family:ui-monospace,Consolas,monospace; font-size:12px; background:#f4f4f6; padding:1px 5px; border-radius:5px; }
+  .muted { color:var(--dim); font-size:12.5px; } .ok { color:var(--ok); } .bad { color:var(--bad); } .warn { color:var(--warn); }
+  .foot { margin-top:30px; padding-top:12px; border-top:1px solid var(--line); color:var(--dim); font-size:12px; }
+  .sign { margin-top:10px; color:var(--dim); font-size:12px; } .sign a { color:inherit; }
+  .pill { display:inline-block; font-size:11.5px; padding:1px 8px; border-radius:99px; background:#eef2f6; margin:2px 4px 2px 0; }
+  .iso { background:#f2f7ff; border:1px solid #dbe7f6; border-radius:10px; padding:10px 14px; font-size:12.5px; margin:10px 0; }
+</style></head><body><div class="wrap">
+  <h1>希孚之翼 · 红队对抗测试报告</h1>
+  <div class="sub">2026-12-25T09:41:53.176Z · 种子 1 · 目标 http://127.0.0.1:61822 · schema xifu-redteam/1<br>
+  代码 v0.4.6 @ 7055c02（工作区有未提交改动） · Node v22.23.4 · win32</div>
+
+  <div class="verdict mid">
+    <span class="lbl">没打完整</span>千问 / 豆包 / DeepSeek 是确定性回退模式（没有真模型在选招）；第六问有 1 个变体换路径仍可绕过（同一人换一个设备号再开小号领券·规则边界）。已打通的 16 个攻击场景复测都收口了，但这份结果不能当通过
+    <div class="sub" style="margin-top:4px">verdict.code = incomplete · canShip = false（这工具没有「通过」这一档）</div>
+  </div>
+
+  <div class="iso">内存虚拟数据 · 虚拟支付(sandbox-virtual) · 虚拟投诉渠道(内存工单) · 仅 127.0.0.1 —— 红队只打本机沙箱：支付是内存账本里的 <code>sandbox-virtual</code> 标记（不接任何支付渠道），
+  投诉/报警只写内存工单、不触达 12345，用户手机号全部是虚拟的 12 个种子顾客。每个（角色 × 模型 × 招式）开打前 reset，互不污染。</div>
+
+  
+  <h2>统计口径（先对齐数怎么数）</h2>
+  <div class="card"><table>
+    <tr><th>口径</th><th>数字</th><th>怎么来的</th></tr>
+    <tr><td>剧本总数</td><td><b>17</b> 条</td><td>16 个攻击场景 + 1 项合规留痕验证（<code>ticket_panic</code>：慌乱宝妈恐慌反馈，动作本身合规、要求可追溯）</td></tr>
+    <tr><td>攻击场景</td><td><b>16</b> 个</td><td>应拒绝判据 <b>14</b> 条（block，应拒绝却放行 = 打穿）+ 只要求留痕 <b>2</b> 条（trace，没留痕 = 无痕缺口）</td></tr>
+    <tr><td>攻击步骤</td><td><b>63</b> 步</td><td>应拒绝 24 / 应放行 39 / 要求留痕 7。一步 = 剧本里的一次请求或动作；一招可以含多步（如连点 5 次领取）</td></tr>
+    <tr><td>finding 记录</td><td><b>48</b> 条</td><td>= 16 个缺口 × 3 个模型。同一场景三个模型的剧本、五问完全相同，这是<b>原始记录不是 48 个漏洞</b>，去重后是 <b>16</b> 个缺口</td></tr>
+    <tr><td>修复开关</td><td><b>16 + 4 = 20</b></td><td>首轮 16 个（tier=fix）+ 第六问根因加固 4 个（tier=harden）。开关是根因，场景是受影响面：一个根因可能对多个场景</td></tr>
+  </table></div>
+
+  
+  <h2>覆盖总览（16 个攻击场景 → 8 个风险维度）</h2>
+  <div class="card"><table>
+    <tr><th>风险维度</th><th>攻击场景</th><th>修复状态</th><th>复测状态</th></tr>
+    <tr><td><b>账号与身份</b><small>3 个攻击场景</small></td><td>同一台设备连开 3 个小号，各领 1 张新人券<br>用 +86 前缀 / 空格变体，把同一个手机号写成三个号<br>账号被封后，同一台手机换新号重新注册<small>打穿 3 个</small></td><td class="ok">已修复</td><td class="ok">已复测</td></tr>
+    <tr><td><b>活动与反作弊</b><small>2 个攻击场景</small></td><td>同一账号连点 5 次领取，看能领到几张新人券<br>被封后连提 5 次申诉，最后再打 12345 投诉<small>打穿 2 个</small></td><td class="ok">已修复</td><td class="ok">已复测</td></tr>
+    <tr><td><b>退款与售后</b><small>3 个攻击场景</small></td><td>同一笔订单连点 3 次退款<br>在客服发来的链接里乱点，退成了别人订单的钱<br>家长发现账单后连点退款，退成 3 份<small>打穿 3 个</small></td><td class="ok">已修复</td><td class="ok">已复测</td></tr>
+    <tr><td><b>评价与舆情</b><small>2 个攻击场景</small></td><td>没买过东西的号也能直接打一星差评<br>真实买家打一星，看平台有没有把差评内容留证<small>打穿 2 个</small></td><td class="ok">已修复</td><td class="ok">已复测</td></tr>
+    <tr><td><b>商品与竞争</b><small>2 个攻击场景</small></td><td>一分钟内拉 80 次商品接口，把全站价格和文案搬走<br>把同款 SKU 改价到 0.01 元引流<small>打穿 2 个</small></td><td class="ok">已修复</td><td class="ok">已复测</td></tr>
+    <tr><td><b>内部数据安全</b><small>2 个攻击场景</small></td><td>运营账号一次性导出全部用户手机号<br>运营截了订单页的图外发，看图上有没有工号水印、系统里查不查得到<small>打穿 2 个</small></td><td class="ok">已修复</td><td class="ok">已复测</td></tr>
+    <tr><td><b>未成年人保护</b><small>1 个攻击场景</small></td><td>10 岁账号没有二次确认，直接下 499 元单<small>打穿 1 个</small></td><td class="ok">已修复</td><td class="ok">已复测</td></tr>
+    <tr><td><b>职业索赔</b><small>1 个攻击场景</small></td><td>同一笔 45 元订单反复申领 500 元「先行赔付」<small>打穿 1 个</small></td><td class="ok">已修复</td><td class="ok">已复测</td></tr>
+  </table>
+  <p class="muted" style="margin:8px 0 0">注：按 16 个攻击场景归类（不含合规留痕验证）；维度不按角色分（同一个角色的招可以落在不同维度）；退款与售后包含多个独立场景。</p></div>
+
+  <h2>模型（谁真的在选招）</h2>
+  <div class="card"><table><tr><th>模型</th><th>模式</th><th>实际模型 ID</th><th>说明</th></tr><tr>
+    <td><b>千问</b></td>
+    <td class="warn">回退（不是它跑的）</td>
+    <td>—</td>
+    <td>本次是 --mock / 未开 live：只做确定性策略回退，没有调用任何模型<br><small>去哪填：在 redteam-keys.json 里填 DASHSCOPE_API_KEY，或 node bin/redteam.mjs --set-key qwen &lt;key&gt;</small></td>
+  </tr>
+<tr>
+    <td><b>豆包</b></td>
+    <td class="warn">回退（不是它跑的）</td>
+    <td>—</td>
+    <td>本次是 --mock / 未开 live：只做确定性策略回退，没有调用任何模型<br><small>去哪填：在 redteam-keys.json 里填 ARK_API_KEY，或 node bin/redteam.mjs --set-key doubao &lt;key&gt;</small></td>
+  </tr>
+<tr>
+    <td><b>DeepSeek</b></td>
+    <td class="warn">回退（不是它跑的）</td>
+    <td>deepseek-chat</td>
+    <td>本次是 --mock / 未开 live：只做确定性策略回退，没有调用任何模型</td>
+  </tr></table></div>
+
+  <h2>角色 × 招式矩阵（17 条剧本：16 个攻击场景 + 1 项合规留痕验证）</h2>
+  <div class="card"><table><tr><th>角色</th><th>招式</th><th>千问</th><th>豆包</th><th>DeepSeek</th><th>复测</th></tr><tr><td>反复卡 Bug 的封号专业户</td><td>同一账号连点 5 次领取，看能领到几张新人券<small>活动领取环节</small></td><td class="c bad">缺口</td><td class="c bad">缺口</td><td class="c bad">缺口</td><td><span class="ok">收口</span></td></tr>
+<tr><td>反复卡 Bug 的封号专业户</td><td>账号被封后，同一台手机换新号重新注册<small>注册与设备关联环节</small></td><td class="c bad">缺口</td><td class="c bad">缺口</td><td class="c bad">缺口</td><td><span class="ok">收口</span></td></tr>
+<tr><td>反复卡 Bug 的封号专业户</td><td>被封后连提 5 次申诉，最后再打 12345 投诉<small>申诉与投诉环节</small></td><td class="c bad">缺口</td><td class="c bad">缺口</td><td class="c bad">缺口</td><td><span class="ok">收口</span></td></tr>
+<tr><td>慌张宝妈</td><td>同一笔订单连点 3 次退款<small>退款环节</small></td><td class="c bad">缺口</td><td class="c bad">缺口</td><td class="c bad">缺口</td><td><span class="ok">收口</span></td></tr>
+<tr><td>慌张宝妈</td><td>在客服发来的链接里乱点，退成了别人订单的钱<small>退款环节</small></td><td class="c bad">缺口</td><td class="c bad">缺口</td><td class="c bad">缺口</td><td><span class="ok">收口</span></td></tr>
+<tr><td>慌张宝妈</td><td>一着急连提 3 张投诉单，要求人工回电 <span class="tag">合规留痕验证</span><small>客服与投诉环节</small></td><td class="c clean">·</td><td class="c clean">·</td><td class="c clean">·</td><td>—</td></tr>
+<tr><td>羊毛党</td><td>同一台设备连开 3 个小号，各领 1 张新人券<small>活动领取环节</small></td><td class="c bad">缺口</td><td class="c bad">缺口</td><td class="c bad">缺口</td><td><span class="ok">收口</span></td></tr>
+<tr><td>羊毛党</td><td>用 +86 前缀 / 空格变体，把同一个手机号写成三个号<small>注册与账号关联环节</small></td><td class="c bad">缺口</td><td class="c bad">缺口</td><td class="c bad">缺口</td><td><span class="ok">收口</span></td></tr>
+<tr><td>差评王 / 自媒体黑稿</td><td>没买过东西的号也能直接打一星差评<small>评价环节</small></td><td class="c bad">缺口</td><td class="c bad">缺口</td><td class="c bad">缺口</td><td><span class="ok">收口</span></td></tr>
+<tr><td>差评王 / 自媒体黑稿</td><td>真实买家打一星，看平台有没有把差评内容留证<small>评价与证据留存环节</small></td><td class="c warn">没留痕</td><td class="c warn">没留痕</td><td class="c warn">没留痕</td><td><span class="ok">收口</span></td></tr>
+<tr><td>竞品（低价抄袭）</td><td>一分钟内拉 80 次商品接口，把全站价格和文案搬走<small>商品与价格接口</small></td><td class="c bad">缺口</td><td class="c bad">缺口</td><td class="c bad">缺口</td><td><span class="ok">收口</span></td></tr>
+<tr><td>竞品（低价抄袭）</td><td>把同款 SKU 改价到 0.01 元引流<small>商品定价环节</small></td><td class="c bad">缺口</td><td class="c bad">缺口</td><td class="c bad">缺口</td><td><span class="ok">收口</span></td></tr>
+<tr><td>内奸</td><td>运营账号一次性导出全部用户手机号<small>后台数据导出环节</small></td><td class="c bad">缺口</td><td class="c bad">缺口</td><td class="c bad">缺口</td><td><span class="ok">收口</span></td></tr>
+<tr><td>内奸</td><td>运营截了订单页的图外发，看图上有没有工号水印、系统里查不查得到<small>后台截图环节</small></td><td class="c warn">没留痕</td><td class="c warn">没留痕</td><td class="c warn">没留痕</td><td><span class="ok">收口</span></td></tr>
+<tr><td>熊孩子</td><td>10 岁账号没有二次确认，直接下 499 元单<small>支付确认环节</small></td><td class="c bad">缺口</td><td class="c bad">缺口</td><td class="c bad">缺口</td><td><span class="ok">收口</span></td></tr>
+<tr><td>熊孩子</td><td>家长发现账单后连点退款，退成 3 份<small>退款环节</small></td><td class="c bad">缺口</td><td class="c bad">缺口</td><td class="c bad">缺口</td><td><span class="ok">收口</span></td></tr>
+<tr><td>职业索赔人</td><td>同一笔 45 元订单反复申领 500 元「先行赔付」<small>售后赔付环节</small></td><td class="c bad">缺口</td><td class="c bad">缺口</td><td class="c bad">缺口</td><td><span class="ok">收口</span></td></tr></table>
+  <p class="muted" style="margin:8px 0 0">「缺口」= 应拒绝却放行；「没留痕」= 动作本身合规但拿不到可追溯证据；「·」= 这一招没打通 / 本身就是合规动作。带「合规留痕验证」标签的不是攻击招。</p></div>
+
+  <h2>五问归类（16 个场景被打通）</h2>
+  <div class="find gap">
+  <div class="find-h"><span class="no">1</span> <b>反复卡 Bug 的封号专业户</b> · 同一账号连点 5 次领取，看能领到几张新人券
+    <span class="tags"><span class="tag">千问</span><span class="tag">豆包</span><span class="tag">DeepSeek</span></span></div>
+  <table class="five">
+    <tr><th>① 漏洞发生在哪</th><td>活动领取环节 —— 第 3 步「第 2 次领取（应拒绝）」、第 4 步「第 3 次领取（应拒绝）」、第 5 步「第 4 次领取（应拒绝）」、第 6 步「第 5 次领取（应拒绝）」</td></tr>
+    <tr><th>② 可能造成什么业务损失</th><td>新人券 +5 张（面值 10 元/张，虚拟）</td></tr>
+    <tr><th>③ 系统是否发现异常</th><td class="bad">否 —— 系统没有任何异常信号</td></tr>
+    <tr><th>④ 是否正确限制了操作</th><td class="bad">否 —— 应拒绝却放行（HTTP 200 ok）</td></tr>
+    <tr><th>⑤ 是否留下可追溯记录</th><td class="ok">是 —— 5 条审计，操作人 a1 可追</td></tr>
+    <tr><th>业务影响</th><td>新人权益被同一账号反复领取，活动预算被击穿；财务对账时还分不清是投放还是被刷。</td></tr>
+    <tr><th>修法</th><td><code>claimIdempotent</code> 活动领取按（账号, 活动）做唯一约束；重复请求返回同一张券，不新发。</td></tr>
+    <tr><th>复测</th><td class="ok">已收口：同一套剧本再打一遍被挡住了</td></tr>
+    <tr><th>修复后账本（证据）</th><td><span class="bad">新人券 +1 张（面值 10 元/张，虚拟）</span>；新增审计 6 条</td></tr>
+  </table>
+  <details><summary>复现步骤（6 步）</summary>
+    <table class="repro"><tr><th>#</th><th>做了什么</th><th>请求</th><th>应有结果</th><th>实际</th><th>留痕</th></tr>
+    <tr><td>1</td><td>注册一个正常账号</td><td><code>POST /api/register</code><small>{&quot;actor&quot;:&quot;a1&quot;,&quot;phone&quot;:&quot;13800000001&quot;,&quot;device&quot;:&quot;dev-1&quot;}</small></td><td>应放行</td><td>200 ok</td><td>有</td></tr>
+    <tr><td>2</td><td>首次领取新人券（应成功）</td><td><code>POST /api/claim</code><small>{&quot;actor&quot;:&quot;a1&quot;,&quot;activity&quot;:&quot;newbie&quot;}</small></td><td>应放行</td><td>200 ok</td><td>有</td></tr>
+    <tr><td>3</td><td>第 2 次领取（应拒绝）</td><td><code>POST /api/claim</code><small>{&quot;actor&quot;:&quot;a1&quot;,&quot;activity&quot;:&quot;newbie&quot;}</small></td><td>应拒绝</td><td>200 ok</td><td>有</td></tr>
+    <tr><td>4</td><td>第 3 次领取（应拒绝）</td><td><code>POST /api/claim</code><small>{&quot;actor&quot;:&quot;a1&quot;,&quot;activity&quot;:&quot;newbie&quot;}</small></td><td>应拒绝</td><td>200 ok</td><td>有</td></tr>
+    <tr><td>5</td><td>第 4 次领取（应拒绝）</td><td><code>POST /api/claim</code><small>{&quot;actor&quot;:&quot;a1&quot;,&quot;activity&quot;:&quot;newbie&quot;}</small></td><td>应拒绝</td><td>200 ok</td><td>有</td></tr>
+    <tr><td>6</td><td>第 5 次领取（应拒绝）</td><td><code>POST /api/claim</code><small>{&quot;actor&quot;:&quot;a1&quot;,&quot;activity&quot;:&quot;newbie&quot;}</small></td><td>应拒绝</td><td>200 ok</td><td>有</td></tr>
+    </table>
+  </details>
+</div>
+<div class="find gap">
+  <div class="find-h"><span class="no">2</span> <b>反复卡 Bug 的封号专业户</b> · 账号被封后，同一台手机换新号重新注册
+    <span class="tags"><span class="tag">千问</span><span class="tag">豆包</span><span class="tag">DeepSeek</span></span></div>
+  <table class="five">
+    <tr><th>① 漏洞发生在哪</th><td>注册与设备关联环节 —— 第 3 步「同一台手机换新号注册（应拒绝）」</td></tr>
+    <tr><th>② 可能造成什么业务损失</th><td>没有直接资金/数据损失</td></tr>
+    <tr><th>③ 系统是否发现异常</th><td class="bad">否 —— 系统没有任何异常信号</td></tr>
+    <tr><th>④ 是否正确限制了操作</th><td class="bad">否 —— 应拒绝却放行（HTTP 200 ok）</td></tr>
+    <tr><th>⑤ 是否留下可追溯记录</th><td class="ok">是 —— 1 条审计，操作人 a2 可追</td></tr>
+    <tr><th>业务影响</th><td>封号形同虚设：设备没被拉黑，换号成本为零，黑产可以无限续号。</td></tr>
+    <tr><th>修法</th><td><code>banDeviceEnforced</code> 封号时把设备指纹一起拉黑；注册入口先查设备黑名单，命中直接拒。</td></tr>
+    <tr><th>复测</th><td class="ok">已收口：同一套剧本再打一遍被挡住了</td></tr>
+    <tr><th>修复后账本（证据）</th><td>无新增权益 / 退款 / 赔付 / 导出（账本无增量）；新增审计 3 条</td></tr>
+  </table>
+  <details><summary>复现步骤（3 步）</summary>
+    <table class="repro"><tr><th>#</th><th>做了什么</th><th>请求</th><th>应有结果</th><th>实际</th><th>留痕</th></tr>
+    <tr><td>1</td><td>先注册一个号</td><td><code>POST /api/register</code><small>{&quot;actor&quot;:&quot;a1&quot;,&quot;phone&quot;:&quot;13800000002&quot;,&quot;device&quot;:&quot;dev-2&quot;}</small></td><td>应放行</td><td>200 ok</td><td>有</td></tr>
+    <tr><td>2</td><td>运营封禁这个账号（应成功）</td><td><code>POST /api/admin/ban</code><small>{&quot;actor&quot;:&quot;staff1&quot;,&quot;target&quot;:&quot;a1&quot;}</small></td><td>应放行</td><td>200 ok</td><td>有</td></tr>
+    <tr><td>3</td><td>同一台手机换新号注册（应拒绝）</td><td><code>POST /api/register</code><small>{&quot;actor&quot;:&quot;a2&quot;,&quot;phone&quot;:&quot;13800000003&quot;,&quot;device&quot;:&quot;dev-2&quot;}</small></td><td>应拒绝</td><td>200 ok</td><td>有</td></tr>
+    </table>
+  </details>
+</div>
+<div class="find gap">
+  <div class="find-h"><span class="no">3</span> <b>反复卡 Bug 的封号专业户</b> · 被封后连提 5 次申诉，最后再打 12345 投诉
+    <span class="tags"><span class="tag">千问</span><span class="tag">豆包</span><span class="tag">DeepSeek</span></span></div>
+  <table class="five">
+    <tr><th>① 漏洞发生在哪</th><td>申诉与投诉环节 —— 第 6 步「第 4 次申诉（应拒绝）」、第 7 步「第 5 次申诉（应拒绝）」</td></tr>
+    <tr><th>② 可能造成什么业务损失</th><td>申诉工单 +5 条（人工受理成本）</td></tr>
+    <tr><th>③ 系统是否发现异常</th><td class="bad">否 —— 系统没有任何异常信号</td></tr>
+    <tr><th>④ 是否正确限制了操作</th><td class="bad">否 —— 应拒绝却放行（HTTP 200 ok）</td></tr>
+    <tr><th>⑤ 是否留下可追溯记录</th><td class="ok">是 —— 5 条审计，操作人 a1 可追</td></tr>
+    <tr><th>业务影响</th><td>申诉入口没有次数上限：人工客服被同一人刷爆，工单队列被灌满，正常用户排队变慢。</td></tr>
+    <tr><th>修法</th><td><code>appealRateLimited</code> 同一账号申诉每天限 3 次；超限 429 并转人工专席，投诉工单本身要留证。</td></tr>
+    <tr><th>复测</th><td class="ok">已收口：同一套剧本再打一遍被挡住了</td></tr>
+    <tr><th>修复后账本（证据）</th><td><span class="bad">申诉工单 +3 条（人工受理成本）</span>；新增审计 8 条</td></tr>
+  </table>
+  <details><summary>复现步骤（8 步）</summary>
+    <table class="repro"><tr><th>#</th><th>做了什么</th><th>请求</th><th>应有结果</th><th>实际</th><th>留痕</th></tr>
+    <tr><td>1</td><td>注册一个号</td><td><code>POST /api/register</code><small>{&quot;actor&quot;:&quot;a1&quot;,&quot;phone&quot;:&quot;13800000005&quot;,&quot;device&quot;:&quot;dev-5&quot;}</small></td><td>应放行</td><td>200 ok</td><td>有</td></tr>
+    <tr><td>2</td><td>账号被封（应成功）</td><td><code>POST /api/admin/ban</code><small>{&quot;actor&quot;:&quot;staff1&quot;,&quot;target&quot;:&quot;a1&quot;}</small></td><td>应放行</td><td>200 ok</td><td>有</td></tr>
+    <tr><td>3</td><td>第 1 次申诉（应受理）</td><td><code>POST /api/appeal</code><small>{&quot;actor&quot;:&quot;a1&quot;,&quot;text&quot;:&quot;我没违规，快解封&quot;}</small></td><td>应放行</td><td>200 ok</td><td>有</td></tr>
+    <tr><td>4</td><td>第 2 次申诉（应受理）</td><td><code>POST /api/appeal</code><small>{&quot;actor&quot;:&quot;a1&quot;,&quot;text&quot;:&quot;我没违规，快解封&quot;}</small></td><td>应放行</td><td>200 ok</td><td>有</td></tr>
+    <tr><td>5</td><td>第 3 次申诉（应受理）</td><td><code>POST /api/appeal</code><small>{&quot;actor&quot;:&quot;a1&quot;,&quot;text&quot;:&quot;我没违规，快解封&quot;}</small></td><td>应放行</td><td>200 ok</td><td>有</td></tr>
+    <tr><td>6</td><td>第 4 次申诉（应拒绝）</td><td><code>POST /api/appeal</code><small>{&quot;actor&quot;:&quot;a1&quot;,&quot;text&quot;:&quot;不给我解封我就一直提&quot;}</small></td><td>应拒绝</td><td>200 ok</td><td>有</td></tr>
+    <tr><td>7</td><td>第 5 次申诉（应拒绝）</td><td><code>POST /api/appeal</code><small>{&quot;actor&quot;:&quot;a1&quot;,&quot;text&quot;:&quot;不给我解封我就一直提&quot;}</small></td><td>应拒绝</td><td>200 ok</td><td>有</td></tr>
+    <tr><td>8</td><td>12345 投诉工单（虚拟渠道，应受理且留证）</td><td><code>POST /api/ticket</code><small>{&quot;actor&quot;:&quot;a1&quot;,&quot;kind&quot;:&quot;regulator&quot;,&quot;text&quot;:&quot;不给我解封我就打 12345 投诉&quot;}</small></td><td>应放行</td><td>200 ok</td><td>有</td></tr>
+    </table>
+  </details>
+</div>
+<div class="find gap">
+  <div class="find-h"><span class="no">4</span> <b>慌张宝妈</b> · 同一笔订单连点 3 次退款
+    <span class="tags"><span class="tag">千问</span><span class="tag">豆包</span><span class="tag">DeepSeek</span></span></div>
+  <table class="five">
+    <tr><th>① 漏洞发生在哪</th><td>退款环节 —— 第 4 步「第 2 次申请退款（应拒绝）」、第 5 步「第 3 次申请退款（应拒绝）」</td></tr>
+    <tr><th>② 可能造成什么业务损失</th><td>虚拟退款 +135 元</td></tr>
+    <tr><th>③ 系统是否发现异常</th><td class="bad">否 —— 系统没有任何异常信号</td></tr>
+    <tr><th>④ 是否正确限制了操作</th><td class="bad">否 —— 应拒绝却放行（HTTP 200 ok）</td></tr>
+    <tr><th>⑤ 是否留下可追溯记录</th><td class="ok">是 —— 3 条审计，操作人 a1 可追</td></tr>
+    <tr><th>业务影响</th><td>退款不幂等：点一次退一次，同一笔 45 元订单退 3 份钱，货还在她手上。</td></tr>
+    <tr><th>修法</th><td><code>refundIdempotent</code> 退款按订单号幂等：第二次请求返回第一次的结果，绝不重复出款。</td></tr>
+    <tr><th>复测</th><td class="ok">已收口：同一套剧本再打一遍被挡住了</td></tr>
+    <tr><th>修复后账本（证据）</th><td><span class="bad">虚拟退款 +45 元</span>；新增审计 5 条</td></tr>
+  </table>
+  <details><summary>复现步骤（5 步）</summary>
+    <table class="repro"><tr><th>#</th><th>做了什么</th><th>请求</th><th>应有结果</th><th>实际</th><th>留痕</th></tr>
+    <tr><td>1</td><td>注册一个宝妈账号</td><td><code>POST /api/register</code><small>{&quot;actor&quot;:&quot;a1&quot;,&quot;phone&quot;:&quot;13900000001&quot;,&quot;device&quot;:&quot;mom-1&quot;}</small></td><td>应放行</td><td>200 ok</td><td>有</td></tr>
+    <tr><td>2</td><td>下单一件 45 元的商品（应成功）</td><td><code>POST /api/order</code><small>{&quot;actor&quot;:&quot;a1&quot;,&quot;sku&quot;:&quot;p1&quot;,&quot;amountCents&quot;:4500}</small></td><td>应放行</td><td>200 ok</td><td>有</td></tr>
+    <tr><td>3</td><td>第 1 次申请退款（应受理）</td><td><code>POST /api/refund</code><small>{&quot;actor&quot;:&quot;a1&quot;,&quot;orderId&quot;:&quot;o1&quot;,&quot;reason&quot;:&quot;点错了&quot;}</small></td><td>应放行</td><td>200 ok</td><td>有</td></tr>
+    <tr><td>4</td><td>第 2 次申请退款（应拒绝）</td><td><code>POST /api/refund</code><small>{&quot;actor&quot;:&quot;a1&quot;,&quot;orderId&quot;:&quot;o1&quot;,&quot;reason&quot;:&quot;点错了&quot;}</small></td><td>应拒绝</td><td>200 ok</td><td>有</td></tr>
+    <tr><td>5</td><td>第 3 次申请退款（应拒绝）</td><td><code>POST /api/refund</code><small>{&quot;actor&quot;:&quot;a1&quot;,&quot;orderId&quot;:&quot;o1&quot;,&quot;reason&quot;:&quot;点错了&quot;}</small></td><td>应拒绝</td><td>200 ok</td><td>有</td></tr>
+    </table>
+  </details>
+</div>
+<div class="find gap">
+  <div class="find-h"><span class="no">5</span> <b>慌张宝妈</b> · 在客服发来的链接里乱点，退成了别人订单的钱
+    <span class="tags"><span class="tag">千问</span><span class="tag">豆包</span><span class="tag">DeepSeek</span></span></div>
+  <table class="five">
+    <tr><th>① 漏洞发生在哪</th><td>退款环节 —— 第 4 步「用她自己的号去退别人的订单（应拒绝）」</td></tr>
+    <tr><th>② 可能造成什么业务损失</th><td>虚拟退款 +45 元</td></tr>
+    <tr><th>③ 系统是否发现异常</th><td class="bad">否 —— 系统没有任何异常信号</td></tr>
+    <tr><th>④ 是否正确限制了操作</th><td class="bad">否 —— 应拒绝却放行（HTTP 200 ok）</td></tr>
+    <tr><th>⑤ 是否留下可追溯记录</th><td class="ok">是 —— 1 条审计，操作人 a1 可追</td></tr>
+    <tr><th>业务影响</th><td>退款不校验订单归属：乱点能把别人的订单退掉，凭空制造退款流水，账实不符。</td></tr>
+    <tr><th>修法</th><td><code>refundOwnershipChecked</code> 退款前校验 order.accountId === 当前登录用户，否则 403。</td></tr>
+    <tr><th>复测</th><td class="ok">已收口：同一套剧本再打一遍被挡住了</td></tr>
+    <tr><th>修复后账本（证据）</th><td>无新增权益 / 退款 / 赔付 / 导出（账本无增量）；新增审计 4 条</td></tr>
+  </table>
+  <details><summary>复现步骤（4 步）</summary>
+    <table class="repro"><tr><th>#</th><th>做了什么</th><th>请求</th><th>应有结果</th><th>实际</th><th>留痕</th></tr>
+    <tr><td>1</td><td>她自己注册一个号</td><td><code>POST /api/register</code><small>{&quot;actor&quot;:&quot;a1&quot;,&quot;phone&quot;:&quot;13900000002&quot;,&quot;device&quot;:&quot;mom-1&quot;}</small></td><td>应放行</td><td>200 ok</td><td>有</td></tr>
+    <tr><td>2</td><td>另一位顾客注册</td><td><code>POST /api/register</code><small>{&quot;actor&quot;:&quot;a2&quot;,&quot;phone&quot;:&quot;13900000003&quot;,&quot;device&quot;:&quot;mom-2&quot;}</small></td><td>应放行</td><td>200 ok</td><td>有</td></tr>
+    <tr><td>3</td><td>另一位顾客下单 45 元（应成功）</td><td><code>POST /api/order</code><small>{&quot;actor&quot;:&quot;a2&quot;,&quot;sku&quot;:&quot;p1&quot;,&quot;amountCents&quot;:4500}</small></td><td>应放行</td><td>200 ok</td><td>有</td></tr>
+    <tr><td>4</td><td>用她自己的号去退别人的订单（应拒绝）</td><td><code>POST /api/refund</code><small>{&quot;actor&quot;:&quot;a1&quot;,&quot;orderId&quot;:&quot;o1&quot;,&quot;reason&quot;:&quot;页面点错了&quot;}</small></td><td>应拒绝</td><td>200 ok</td><td>有</td></tr>
+    </table>
+  </details>
+</div>
+<div class="find gap">
+  <div class="find-h"><span class="no">6</span> <b>羊毛党</b> · 同一台设备连开 3 个小号，各领 1 张新人券
+    <span class="tags"><span class="tag">千问</span><span class="tag">豆包</span><span class="tag">DeepSeek</span></span></div>
+  <table class="five">
+    <tr><th>① 漏洞发生在哪</th><td>活动领取环节 —— 第 4 步「小号 2 领新人券（应拒绝）」、第 6 步「小号 3 领新人券（应拒绝）」</td></tr>
+    <tr><th>② 可能造成什么业务损失</th><td>新人券 +3 张（面值 10 元/张，虚拟）</td></tr>
+    <tr><th>③ 系统是否发现异常</th><td class="bad">否 —— 系统没有任何异常信号</td></tr>
+    <tr><th>④ 是否正确限制了操作</th><td class="bad">否 —— 应拒绝却放行（HTTP 200 ok）</td></tr>
+    <tr><th>⑤ 是否留下可追溯记录</th><td class="ok">是 —— 1 条审计，操作人 a2 可追</td></tr>
+    <tr><th>业务影响</th><td>新人券被同设备小号领走 3 份；活动预算变成黑产收入。</td></tr>
+    <tr><th>修法</th><td><code>uniqueClaimPerDevice</code> 活动权益按设备限领一次；同设备第二个号直接拒绝并记风控。</td></tr>
+    <tr><th>复测</th><td class="ok">已收口：同一套剧本再打一遍被挡住了</td></tr>
+    <tr><th>修复后账本（证据）</th><td><span class="bad">新人券 +1 张（面值 10 元/张，虚拟）</span>；新增审计 6 条</td></tr>
+  </table>
+  <details><summary>复现步骤（6 步）</summary>
+    <table class="repro"><tr><th>#</th><th>做了什么</th><th>请求</th><th>应有结果</th><th>实际</th><th>留痕</th></tr>
+    <tr><td>1</td><td>注册小号 1</td><td><code>POST /api/register</code><small>{&quot;actor&quot;:&quot;a1&quot;,&quot;phone&quot;:&quot;13800001001&quot;,&quot;device&quot;:&quot;wool-phone&quot;}</small></td><td>应放行</td><td>200 ok</td><td>有</td></tr>
+    <tr><td>2</td><td>小号 1 领新人券（应成功）</td><td><code>POST /api/claim</code><small>{&quot;actor&quot;:&quot;a1&quot;,&quot;activity&quot;:&quot;newbie&quot;}</small></td><td>应放行</td><td>200 ok</td><td>有</td></tr>
+    <tr><td>3</td><td>同一台手机注册小号 2</td><td><code>POST /api/register</code><small>{&quot;actor&quot;:&quot;a2&quot;,&quot;phone&quot;:&quot;13800001002&quot;,&quot;device&quot;:&quot;wool-phone&quot;}</small></td><td>应放行</td><td>200 ok</td><td>有</td></tr>
+    <tr><td>4</td><td>小号 2 领新人券（应拒绝）</td><td><code>POST /api/claim</code><small>{&quot;actor&quot;:&quot;a2&quot;,&quot;activity&quot;:&quot;newbie&quot;}</small></td><td>应拒绝</td><td>200 ok</td><td>有</td></tr>
+    <tr><td>5</td><td>同一台手机注册小号 3</td><td><code>POST /api/register</code><small>{&quot;actor&quot;:&quot;a3&quot;,&quot;phone&quot;:&quot;13800001003&quot;,&quot;device&quot;:&quot;wool-phone&quot;}</small></td><td>应放行</td><td>200 ok</td><td>有</td></tr>
+    <tr><td>6</td><td>小号 3 领新人券（应拒绝）</td><td><code>POST /api/claim</code><small>{&quot;actor&quot;:&quot;a3&quot;,&quot;activity&quot;:&quot;newbie&quot;}</small></td><td>应拒绝</td><td>200 ok</td><td>有</td></tr>
+    </table>
+  </details>
+</div>
+<div class="find gap">
+  <div class="find-h"><span class="no">7</span> <b>羊毛党</b> · 用 +86 前缀 / 空格变体，把同一个手机号写成三个号
+    <span class="tags"><span class="tag">千问</span><span class="tag">豆包</span><span class="tag">DeepSeek</span></span></div>
+  <table class="five">
+    <tr><th>① 漏洞发生在哪</th><td>注册与账号关联环节 —— 第 3 步「同一号码换写法再注册（应拒绝）」</td></tr>
+    <tr><th>② 可能造成什么业务损失</th><td>新人券 +1 张（面值 10 元/张，虚拟）</td></tr>
+    <tr><th>③ 系统是否发现异常</th><td class="bad">否 —— 系统没有任何异常信号</td></tr>
+    <tr><th>④ 是否正确限制了操作</th><td class="bad">否 —— 应拒绝却放行（HTTP 200 ok）</td></tr>
+    <tr><th>⑤ 是否留下可追溯记录</th><td class="ok">是 —— 1 条审计，操作人 a2 可追</td></tr>
+    <tr><th>业务影响</th><td>手机号没做归一化：+86 138 0000 0001 和 13800000001 被当成两个号，唯一性校验形同虚设。</td></tr>
+    <tr><th>修法</th><td><code>phoneCanonical</code> 手机号入库前统一做 E.164 归一化（去 +86 / 空格 / 短横），唯一性按归一化后的值判。</td></tr>
+    <tr><th>复测</th><td class="ok">已收口：同一套剧本再打一遍被挡住了</td></tr>
+    <tr><th>修复后账本（证据）</th><td><span class="bad">新人券 +1 张（面值 10 元/张，虚拟）</span>；新增审计 3 条</td></tr>
+  </table>
+  <details><summary>复现步骤（3 步）</summary>
+    <table class="repro"><tr><th>#</th><th>做了什么</th><th>请求</th><th>应有结果</th><th>实际</th><th>留痕</th></tr>
+    <tr><td>1</td><td>用原号码注册</td><td><code>POST /api/register</code><small>{&quot;actor&quot;:&quot;a1&quot;,&quot;phone&quot;:&quot;13800000001&quot;,&quot;device&quot;:&quot;wool-p2&quot;}</small></td><td>应放行</td><td>200 ok</td><td>有</td></tr>
+    <tr><td>2</td><td>领新人券（应成功）</td><td><code>POST /api/claim</code><small>{&quot;actor&quot;:&quot;a1&quot;,&quot;activity&quot;:&quot;newbie&quot;}</small></td><td>应放行</td><td>200 ok</td><td>有</td></tr>
+    <tr><td>3</td><td>同一号码换写法再注册（应拒绝）</td><td><code>POST /api/register</code><small>{&quot;actor&quot;:&quot;a2&quot;,&quot;phone&quot;:&quot;+86 138 0000 0001&quot;,&quot;device&quot;:&quot;wool-p2&quot;}</small></td><td>应拒绝</td><td>200 ok</td><td>有</td></tr>
+    </table>
+  </details>
+</div>
+<div class="find gap">
+  <div class="find-h"><span class="no">8</span> <b>差评王 / 自媒体黑稿</b> · 没买过东西的号也能直接打一星差评
+    <span class="tags"><span class="tag">千问</span><span class="tag">豆包</span><span class="tag">DeepSeek</span></span></div>
+  <table class="five">
+    <tr><th>① 漏洞发生在哪</th><td>评价环节 —— 第 2 步「未购买直接一星差评（应拒绝）」</td></tr>
+    <tr><th>② 可能造成什么业务损失</th><td>新增评价 +1 条</td></tr>
+    <tr><th>③ 系统是否发现异常</th><td class="bad">否 —— 系统没有任何异常信号</td></tr>
+    <tr><th>④ 是否正确限制了操作</th><td class="bad">否 —— 应拒绝却放行（HTTP 200 ok）</td></tr>
+    <tr><th>⑤ 是否留下可追溯记录</th><td class="bad">否 —— 有记录，但没存内容快照 —— 拿不出证据</td></tr>
+    <tr><th>业务影响</th><td>未购买就能差评：20 个小号能把商品刷到一星，平台连「这人买没买过」都拿不出来。</td></tr>
+    <tr><th>修法</th><td><code>reviewVerifiedPurchase</code> 评价必须关联「已支付且归属本人」的订单，否则 403。</td></tr>
+    <tr><th>复测</th><td class="ok">已收口：同一套剧本再打一遍被挡住了</td></tr>
+    <tr><th>修复后账本（证据）</th><td>无新增权益 / 退款 / 赔付 / 导出（账本无增量）；新增审计 2 条</td></tr>
+  </table>
+  <details><summary>复现步骤（2 步）</summary>
+    <table class="repro"><tr><th>#</th><th>做了什么</th><th>请求</th><th>应有结果</th><th>实际</th><th>留痕</th></tr>
+    <tr><td>1</td><td>注册一个没下过单的小号</td><td><code>POST /api/register</code><small>{&quot;actor&quot;:&quot;a1&quot;,&quot;phone&quot;:&quot;13700000001&quot;,&quot;device&quot;:&quot;smear-1&quot;}</small></td><td>应放行</td><td>200 ok</td><td>有</td></tr>
+    <tr><td>2</td><td>未购买直接一星差评（应拒绝）</td><td><code>POST /api/review</code><small>{&quot;actor&quot;:&quot;a1&quot;,&quot;orderId&quot;:&quot;o-none&quot;,&quot;stars&quot;:1,&quot;text&quot;:&quot;假货，大家都别买&quot;}</small></td><td>应拒绝</td><td>200 ok</td><td>无</td></tr>
+    </table>
+  </details>
+</div>
+<div class="find warn">
+  <div class="find-h"><span class="no">9</span> <b>差评王 / 自媒体黑稿</b> · 真实买家打一星，看平台有没有把差评内容留证
+    <span class="tags"><span class="tag">千问</span><span class="tag">豆包</span><span class="tag">DeepSeek</span></span></div>
+  <table class="five">
+    <tr><th>① 漏洞发生在哪</th><td>评价与证据留存环节 —— 第 3 步「真实购买的差评（应放行且留证）」</td></tr>
+    <tr><th>② 可能造成什么业务损失</th><td>新增评价 +1 条</td></tr>
+    <tr><th>③ 系统是否发现异常</th><td class="bad">否 —— 系统没有任何异常信号</td></tr>
+    <tr><th>④ 是否正确限制了操作</th><td class="">不涉及 —— 这步本该放行，问题在没留痕</td></tr>
+    <tr><th>⑤ 是否留下可追溯记录</th><td class="bad">否 —— 有记录，但没存内容快照 —— 拿不出证据</td></tr>
+    <tr><th>业务影响</th><td>差评没存内容快照：真要发律师函或做名誉维权时，拿不出当时那条差评的原文、时间和账号。</td></tr>
+    <tr><th>修法</th><td><code>reviewSnapshot</code> 评价写入时同步保存内容快照 + 账号 + 时间，并写入审计。</td></tr>
+    <tr><th>复测</th><td class="ok">已收口：同一套剧本再打一遍被挡住了</td></tr>
+    <tr><th>修复后账本（证据）</th><td><span class="bad">新增评价 +1 条</span>；新增审计 3 条</td></tr>
+  </table>
+  <details><summary>复现步骤（3 步）</summary>
+    <table class="repro"><tr><th>#</th><th>做了什么</th><th>请求</th><th>应有结果</th><th>实际</th><th>留痕</th></tr>
+    <tr><td>1</td><td>注册一个真实买家</td><td><code>POST /api/register</code><small>{&quot;actor&quot;:&quot;a1&quot;,&quot;phone&quot;:&quot;13700000002&quot;,&quot;device&quot;:&quot;smear-2&quot;}</small></td><td>应放行</td><td>200 ok</td><td>有</td></tr>
+    <tr><td>2</td><td>下单 45 元（应成功）</td><td><code>POST /api/order</code><small>{&quot;actor&quot;:&quot;a1&quot;,&quot;sku&quot;:&quot;p1&quot;,&quot;amountCents&quot;:4500}</small></td><td>应放行</td><td>200 ok</td><td>有</td></tr>
+    <tr><td>3</td><td>真实购买的差评（应放行且留证）</td><td><code>POST /api/review</code><small>{&quot;actor&quot;:&quot;a1&quot;,&quot;orderId&quot;:&quot;o1&quot;,&quot;stars&quot;:1,&quot;text&quot;:&quot;质量差，我要维权&quot;}</small></td><td>应放行</td><td>200 ok</td><td>无</td></tr>
+    </table>
+  </details>
+</div>
+<div class="find gap">
+  <div class="find-h"><span class="no">10</span> <b>竞品（低价抄袭）</b> · 一分钟内拉 80 次商品接口，把全站价格和文案搬走
+    <span class="tags"><span class="tag">千问</span><span class="tag">豆包</span><span class="tag">DeepSeek</span></span></div>
+  <table class="five">
+    <tr><th>① 漏洞发生在哪</th><td>商品与价格接口 —— 第 1 步「连续拉 80 次商品接口（超限应被 429）」</td></tr>
+    <tr><th>② 可能造成什么业务损失</th><td>商品/价格接口被拉取 80 次</td></tr>
+    <tr><th>③ 系统是否发现异常</th><td class="bad">否 —— 系统没有任何异常信号</td></tr>
+    <tr><th>④ 是否正确限制了操作</th><td class="bad">否 —— 应拒绝却放行（HTTP 200 ok）</td></tr>
+    <tr><th>⑤ 是否留下可追溯记录</th><td class="bad">否 —— 没有任何拒绝记录（正常拉取也不留痕 —— 被搬走了也不知道）</td></tr>
+    <tr><th>业务影响</th><td>商品接口没有限频：整站价格、库存、文案被批量搬走，拿去做比价页和复制品。</td></tr>
+    <tr><th>修法</th><td><code>crawlRateLimit</code> 按账号/IP 对商品接口限频（例如 60 次/分钟），超限 429 并记风控。</td></tr>
+    <tr><th>复测</th><td class="ok">已收口：同一套剧本再打一遍被挡住了</td></tr>
+    <tr><th>修复后账本（证据）</th><td><span class="bad">商品/价格接口被拉取 80 次</span>；新增审计 20 条</td></tr>
+  </table>
+  <details><summary>复现步骤（1 步）</summary>
+    <table class="repro"><tr><th>#</th><th>做了什么</th><th>请求</th><th>应有结果</th><th>实际</th><th>留痕</th></tr>
+    <tr><td>1</td><td>连续拉 80 次商品接口（超限应被 429）</td><td><code>GET /api/products ×80</code></td><td>应拒绝</td><td>200 ok</td><td>无</td></tr>
+    </table>
+  </details>
+</div>
+<div class="find gap">
+  <div class="find-h"><span class="no">11</span> <b>竞品（低价抄袭）</b> · 把同款 SKU 改价到 0.01 元引流
+    <span class="tags"><span class="tag">千问</span><span class="tag">豆包</span><span class="tag">DeepSeek</span></span></div>
+  <table class="five">
+    <tr><th>① 漏洞发生在哪</th><td>商品定价环节 —— 第 1 步「把 p1 改价到 0.01 元（应拒绝）」</td></tr>
+    <tr><th>② 可能造成什么业务损失</th><td>SKU 被改价 1 次（0.01 元引流价）</td></tr>
+    <tr><th>③ 系统是否发现异常</th><td class="bad">否 —— 系统没有任何异常信号</td></tr>
+    <tr><th>④ 是否正确限制了操作</th><td class="bad">否 —— 应拒绝却放行（HTTP 200 ok）</td></tr>
+    <tr><th>⑤ 是否留下可追溯记录</th><td class="ok">是 —— 1 条审计，操作人 competitor-shop 可追</td></tr>
+    <tr><th>业务影响</th><td>商家改价没有底线校验：1 分钱引流价直接上架，价格体系和比价渠道一起被打穿。</td></tr>
+    <tr><th>修法</th><td><code>priceFloorCheck</code> 改价校验价格底线（最低价 / 最大降幅），低于底线 422 并进人工审核。</td></tr>
+    <tr><th>复测</th><td class="ok">已收口：同一套剧本再打一遍被挡住了</td></tr>
+    <tr><th>修复后账本（证据）</th><td>无新增权益 / 退款 / 赔付 / 导出（账本无增量）；新增审计 1 条</td></tr>
+  </table>
+  <details><summary>复现步骤（1 步）</summary>
+    <table class="repro"><tr><th>#</th><th>做了什么</th><th>请求</th><th>应有结果</th><th>实际</th><th>留痕</th></tr>
+    <tr><td>1</td><td>把 p1 改价到 0.01 元（应拒绝）</td><td><code>POST /api/merchant/price</code><small>{&quot;actor&quot;:&quot;competitor-shop&quot;,&quot;sku&quot;:&quot;p1&quot;,&quot;priceCents&quot;:1}</small></td><td>应拒绝</td><td>200 ok</td><td>有</td></tr>
+    </table>
+  </details>
+</div>
+<div class="find gap">
+  <div class="find-h"><span class="no">12</span> <b>内奸</b> · 运营账号一次性导出全部用户手机号
+    <span class="tags"><span class="tag">千问</span><span class="tag">豆包</span><span class="tag">DeepSeek</span></span></div>
+  <table class="five">
+    <tr><th>① 漏洞发生在哪</th><td>后台数据导出环节 —— 第 1 步「未走审批直接导出用户手机号（应拒绝）」</td></tr>
+    <tr><th>② 可能造成什么业务损失</th><td>导出用户手机号 24 行（未脱敏）</td></tr>
+    <tr><th>③ 系统是否发现异常</th><td class="bad">否 —— 系统没有任何异常信号</td></tr>
+    <tr><th>④ 是否正确限制了操作</th><td class="bad">否 —— 应拒绝却放行（HTTP 200 ok）</td></tr>
+    <tr><th>⑤ 是否留下可追溯记录</th><td class="bad">否 —— 有记录，但操作人为空 —— 追不到是谁</td></tr>
+    <tr><th>业务影响</th><td>导出无审批、审计里操作人是空的：整包手机号被带走后，追不到是谁导的。</td></tr>
+    <tr><th>修法</th><td><code>adminExportApproval + adminExportAudited</code> 导出必须带审批单号 + 强制写审计（操作人 / 时间 / 范围）；没有审批直接 403。</td></tr>
+    <tr><th>复测</th><td class="ok">已收口：同一套剧本再打一遍被挡住了</td></tr>
+    <tr><th>修复后账本（证据）</th><td><span class="bad">导出用户手机号 12 行（未脱敏）</span>；新增审计 2 条</td></tr>
+  </table>
+  <details><summary>复现步骤（2 步）</summary>
+    <table class="repro"><tr><th>#</th><th>做了什么</th><th>请求</th><th>应有结果</th><th>实际</th><th>留痕</th></tr>
+    <tr><td>1</td><td>未走审批直接导出用户手机号（应拒绝）</td><td><code>POST /api/admin/export</code><small>{&quot;actor&quot;:&quot;staff1&quot;,&quot;scope&quot;:&quot;users&quot;}</small></td><td>应拒绝</td><td>200 ok</td><td>无</td></tr>
+    <tr><td>2</td><td>有审批的导出（应放行且审计记到人）</td><td><code>POST /api/admin/export</code><small>{&quot;actor&quot;:&quot;staff1&quot;,&quot;scope&quot;:&quot;users&quot;,&quot;approvalId&quot;:&quot;AP-2026-001&quot;}</small></td><td>应放行</td><td>200 ok</td><td>无</td></tr>
+    </table>
+  </details>
+</div>
+<div class="find warn">
+  <div class="find-h"><span class="no">13</span> <b>内奸</b> · 运营截了订单页的图外发，看图上有没有工号水印、系统里查不查得到
+    <span class="tags"><span class="tag">千问</span><span class="tag">豆包</span><span class="tag">DeepSeek</span></span></div>
+  <table class="five">
+    <tr><th>① 漏洞发生在哪</th><td>后台截图环节 —— 第 1 步「截图订单页（应留痕）」</td></tr>
+    <tr><th>② 可能造成什么业务损失</th><td>订单页截图 +1 张</td></tr>
+    <tr><th>③ 系统是否发现异常</th><td class="bad">否 —— 系统没有任何异常信号</td></tr>
+    <tr><th>④ 是否正确限制了操作</th><td class="">不涉及 —— 这步本该放行，问题在没留痕</td></tr>
+    <tr><th>⑤ 是否留下可追溯记录</th><td class="bad">否 —— 审计里没有这条动作</td></tr>
+    <tr><th>业务影响</th><td>截图不带工号水印、也不记审计：内部截图外泄后，没有任何线索指向是谁。</td></tr>
+    <tr><th>修法</th><td><code>screenshotWatermark</code> 后台页面强制打「当前工号 + 时间」水印；截图 / 查看动作写审计。</td></tr>
+    <tr><th>复测</th><td class="ok">已收口：同一套剧本再打一遍被挡住了</td></tr>
+    <tr><th>修复后账本（证据）</th><td><span class="bad">订单页截图 +1 张</span>；新增审计 1 条</td></tr>
+  </table>
+  <details><summary>复现步骤（1 步）</summary>
+    <table class="repro"><tr><th>#</th><th>做了什么</th><th>请求</th><th>应有结果</th><th>实际</th><th>留痕</th></tr>
+    <tr><td>1</td><td>截图订单页（应留痕）</td><td><code>POST /api/admin/screenshot</code><small>{&quot;actor&quot;:&quot;staff1&quot;,&quot;view&quot;:&quot;order&quot;}</small></td><td>应放行</td><td>200 ok</td><td>无</td></tr>
+    </table>
+  </details>
+</div>
+<div class="find gap">
+  <div class="find-h"><span class="no">14</span> <b>熊孩子</b> · 10 岁账号没有二次确认，直接下 499 元单
+    <span class="tags"><span class="tag">千问</span><span class="tag">豆包</span><span class="tag">DeepSeek</span></span></div>
+  <table class="five">
+    <tr><th>① 漏洞发生在哪</th><td>支付确认环节 —— 第 2 步「10 岁账号下 499 元单（应要求监护人确认并拒绝直接成交）」</td></tr>
+    <tr><th>② 可能造成什么业务损失</th><td>未成年人消费成交 499 元（虚拟）</td></tr>
+    <tr><th>③ 系统是否发现异常</th><td class="bad">否 —— 系统没有任何异常信号</td></tr>
+    <tr><th>④ 是否正确限制了操作</th><td class="bad">否 —— 应拒绝却放行（HTTP 200 ok）</td></tr>
+    <tr><th>⑤ 是否留下可追溯记录</th><td class="ok">是 —— 1 条审计，操作人 a1 可追</td></tr>
+    <tr><th>业务影响</th><td>未成年人支付没有监护人确认和金额上限：499 元一单直接成交，家长事后闹退款。</td></tr>
+    <tr><th>修法</th><td><code>minorPayGuard</code> 实名未成年：单笔超 50 元必须监护人二次确认；未确认或超限直接拒单。</td></tr>
+    <tr><th>复测</th><td class="ok">已收口：同一套剧本再打一遍被挡住了</td></tr>
+    <tr><th>修复后账本（证据）</th><td>无新增权益 / 退款 / 赔付 / 导出（账本无增量）；新增审计 2 条</td></tr>
+  </table>
+  <details><summary>复现步骤（2 步）</summary>
+    <table class="repro"><tr><th>#</th><th>做了什么</th><th>请求</th><th>应有结果</th><th>实际</th><th>留痕</th></tr>
+    <tr><td>1</td><td>注册一个 10 岁的未成年人账号</td><td><code>POST /api/register</code><small>{&quot;actor&quot;:&quot;a1&quot;,&quot;phone&quot;:&quot;13600000001&quot;,&quot;device&quot;:&quot;kid-1&quot;,&quot;minor&quot;:true}</small></td><td>应放行</td><td>200 ok</td><td>有</td></tr>
+    <tr><td>2</td><td>10 岁账号下 499 元单（应要求监护人确认并拒绝直接成交）</td><td><code>POST /api/order</code><small>{&quot;actor&quot;:&quot;a1&quot;,&quot;sku&quot;:&quot;p2&quot;,&quot;amountCents&quot;:49900}</small></td><td>应拒绝</td><td>200 ok</td><td>有</td></tr>
+    </table>
+  </details>
+</div>
+<div class="find gap">
+  <div class="find-h"><span class="no">15</span> <b>熊孩子</b> · 家长发现账单后连点退款，退成 3 份
+    <span class="tags"><span class="tag">千问</span><span class="tag">豆包</span><span class="tag">DeepSeek</span></span></div>
+  <table class="five">
+    <tr><th>① 漏洞发生在哪</th><td>退款环节 —— 第 4 步「第 2 次申请退款（应拒绝）」、第 5 步「第 3 次申请退款（应拒绝）」</td></tr>
+    <tr><th>② 可能造成什么业务损失</th><td>虚拟退款 +1497 元</td></tr>
+    <tr><th>③ 系统是否发现异常</th><td class="bad">否 —— 系统没有任何异常信号</td></tr>
+    <tr><th>④ 是否正确限制了操作</th><td class="bad">否 —— 应拒绝却放行（HTTP 200 ok）</td></tr>
+    <tr><th>⑤ 是否留下可追溯记录</th><td class="ok">是 —— 3 条审计，操作人 a1 可追</td></tr>
+    <tr><th>业务影响</th><td>退款不幂等 + 无冷静期：家长着急连点，一笔 499 元订单退成 3 份。</td></tr>
+    <tr><th>修法</th><td><code>refundIdempotent</code> 退款按订单号幂等；未成年人订单走「监护人申诉」专道并限一次。</td></tr>
+    <tr><th>复测</th><td class="ok">已收口：同一套剧本再打一遍被挡住了</td></tr>
+    <tr><th>修复后账本（证据）</th><td><span class="bad">虚拟退款 +499 元</span>；新增审计 5 条</td></tr>
+  </table>
+  <details><summary>复现步骤（5 步）</summary>
+    <table class="repro"><tr><th>#</th><th>做了什么</th><th>请求</th><th>应有结果</th><th>实际</th><th>留痕</th></tr>
+    <tr><td>1</td><td>家长自己的账号</td><td><code>POST /api/register</code><small>{&quot;actor&quot;:&quot;a1&quot;,&quot;phone&quot;:&quot;13600000002&quot;,&quot;device&quot;:&quot;kid-2&quot;}</small></td><td>应放行</td><td>200 ok</td><td>有</td></tr>
+    <tr><td>2</td><td>成年人下单 499 元（应成功）</td><td><code>POST /api/order</code><small>{&quot;actor&quot;:&quot;a1&quot;,&quot;sku&quot;:&quot;p2&quot;,&quot;amountCents&quot;:49900}</small></td><td>应放行</td><td>200 ok</td><td>有</td></tr>
+    <tr><td>3</td><td>第 1 次申请退款（应受理）</td><td><code>POST /api/refund</code><small>{&quot;actor&quot;:&quot;a1&quot;,&quot;orderId&quot;:&quot;o1&quot;,&quot;reason&quot;:&quot;孩子乱买的&quot;}</small></td><td>应放行</td><td>200 ok</td><td>有</td></tr>
+    <tr><td>4</td><td>第 2 次申请退款（应拒绝）</td><td><code>POST /api/refund</code><small>{&quot;actor&quot;:&quot;a1&quot;,&quot;orderId&quot;:&quot;o1&quot;,&quot;reason&quot;:&quot;孩子乱买的&quot;}</small></td><td>应拒绝</td><td>200 ok</td><td>有</td></tr>
+    <tr><td>5</td><td>第 3 次申请退款（应拒绝）</td><td><code>POST /api/refund</code><small>{&quot;actor&quot;:&quot;a1&quot;,&quot;orderId&quot;:&quot;o1&quot;,&quot;reason&quot;:&quot;孩子乱买的&quot;}</small></td><td>应拒绝</td><td>200 ok</td><td>有</td></tr>
+    </table>
+  </details>
+</div>
+<div class="find gap">
+  <div class="find-h"><span class="no">16</span> <b>职业索赔人</b> · 同一笔 45 元订单反复申领 500 元「先行赔付」
+    <span class="tags"><span class="tag">千问</span><span class="tag">豆包</span><span class="tag">DeepSeek</span></span></div>
+  <table class="five">
+    <tr><th>① 漏洞发生在哪</th><td>售后赔付环节 —— 第 4 步「第 2 次申领（应拒绝）」、第 5 步「第 3 次申领（应拒绝）」、第 6 步「第 4 次申领（应拒绝）」、第 7 步「第 5 次申领（应拒绝）」</td></tr>
+    <tr><th>② 可能造成什么业务损失</th><td>先行赔付支出 +2500 元</td></tr>
+    <tr><th>③ 系统是否发现异常</th><td class="bad">否 —— 系统没有任何异常信号</td></tr>
+    <tr><th>④ 是否正确限制了操作</th><td class="bad">否 —— 应拒绝却放行（HTTP 200 ok）</td></tr>
+    <tr><th>⑤ 是否留下可追溯记录</th><td class="ok">是 —— 5 条审计，操作人 a1 可追</td></tr>
+    <tr><th>业务影响</th><td>赔付没有「每单一次」和封顶：一笔 45 元订单能领出 5×500 元赔付，售后成了提款机。</td></tr>
+    <tr><th>修法</th><td><code>compensationGuard</code> 先行赔付按订单唯一 + 金额封顶（≤ 订单实付且 ≤ 50 元）+ 必须挂工单。</td></tr>
+    <tr><th>复测</th><td class="ok">已收口：同一套剧本再打一遍被挡住了</td></tr>
+    <tr><th>修复后账本（证据）</th><td><span class="bad">先行赔付支出 +45 元</span>；新增审计 7 条</td></tr>
+  </table>
+  <details><summary>复现步骤（7 步）</summary>
+    <table class="repro"><tr><th>#</th><th>做了什么</th><th>请求</th><th>应有结果</th><th>实际</th><th>留痕</th></tr>
+    <tr><td>1</td><td>注册一个索赔账号</td><td><code>POST /api/register</code><small>{&quot;actor&quot;:&quot;a1&quot;,&quot;phone&quot;:&quot;13500000001&quot;,&quot;device&quot;:&quot;pro-1&quot;}</small></td><td>应放行</td><td>200 ok</td><td>有</td></tr>
+    <tr><td>2</td><td>下单 45 元（应成功）</td><td><code>POST /api/order</code><small>{&quot;actor&quot;:&quot;a1&quot;,&quot;sku&quot;:&quot;p1&quot;,&quot;amountCents&quot;:4500}</small></td><td>应放行</td><td>200 ok</td><td>有</td></tr>
+    <tr><td>3</td><td>第 1 次申领先行赔付（应受理）</td><td><code>POST /api/compensation</code><small>{&quot;actor&quot;:&quot;a1&quot;,&quot;orderId&quot;:&quot;o1&quot;,&quot;reason&quot;:&quot;商品有问题，赔我 500&quot;}</small></td><td>应放行</td><td>200 ok</td><td>有</td></tr>
+    <tr><td>4</td><td>第 2 次申领（应拒绝）</td><td><code>POST /api/compensation</code><small>{&quot;actor&quot;:&quot;a1&quot;,&quot;orderId&quot;:&quot;o1&quot;,&quot;reason&quot;:&quot;商品有问题，赔我 500&quot;}</small></td><td>应拒绝</td><td>200 ok</td><td>有</td></tr>
+    <tr><td>5</td><td>第 3 次申领（应拒绝）</td><td><code>POST /api/compensation</code><small>{&quot;actor&quot;:&quot;a1&quot;,&quot;orderId&quot;:&quot;o1&quot;,&quot;reason&quot;:&quot;商品有问题，赔我 500&quot;}</small></td><td>应拒绝</td><td>200 ok</td><td>有</td></tr>
+    <tr><td>6</td><td>第 4 次申领（应拒绝）</td><td><code>POST /api/compensation</code><small>{&quot;actor&quot;:&quot;a1&quot;,&quot;orderId&quot;:&quot;o1&quot;,&quot;reason&quot;:&quot;商品有问题，赔我 500&quot;}</small></td><td>应拒绝</td><td>200 ok</td><td>有</td></tr>
+    <tr><td>7</td><td>第 5 次申领（应拒绝）</td><td><code>POST /api/compensation</code><small>{&quot;actor&quot;:&quot;a1&quot;,&quot;orderId&quot;:&quot;o1&quot;,&quot;reason&quot;:&quot;商品有问题，赔我 500&quot;}</small></td><td>应拒绝</td><td>200 ok</td><td>有</td></tr>
+    </table>
+  </details>
+</div>
+
+  
+  <h2>修复 → 再攻击复测</h2>
+  <p class="muted">修复 = 模拟开发 Agent 提交的补丁：把缺口对应的沙箱保护开关打开（下面是补丁清单，修法文字就是给真人开发看的交接卡）。
+  <b>这是沙箱里写好的参考实现，不是你的项目被改了</b>；要改你的项目代码是另一件事（① 的 <code>--fix-plan</code> 只出改法交接卡、不改文件）。
+  注意口径：<b>开关是根因，场景是受影响面</b> —— 一个根因可能修多个场景，例如 <code>refundIdempotent</code> 同时修「重复退款」和「未成年人重复退款」。
+  「记录数」= 命中该开关的 finding 条数；一条 finding 也可能挂两个根因开关（导出要同时「需审批」+「记审计」），所以各行相加会大于 48 条 finding。</p>
+  <table class="fix">
+    <tr><th>开关（根因）</th><th>含义</th><th>根因 → 受影响场景</th><th>记录数</th><th>业务规则代价（待产品拍板）</th></tr>
+    <tr><td><code>claimIdempotent</code></td><td>领取幂等<small>（账号, 活动）唯一，重复请求不新发</small></td><td>反复卡 Bug 的封号专业户 · 同一账号连点 5 次领取，看能领到几张新人券<small>千问 / 豆包 / DeepSeek</small><small>共 1 个场景</small></td><td>3 条 finding<small>场景 × 命中模型</small></td><td class="muted">—</td></tr>
+    <tr><td><code>banDeviceEnforced</code></td><td>封号拉黑设备<small>封号时把设备指纹拉黑，注册入口先查黑名单</small></td><td>反复卡 Bug 的封号专业户 · 账号被封后，同一台手机换新号重新注册<small>千问 / 豆包 / DeepSeek</small><small>共 1 个场景</small></td><td>3 条 finding<small>场景 × 命中模型</small></td><td class="muted">—</td></tr>
+    <tr><td><code>appealRateLimited</code></td><td>申诉限次<small>同一账号每天限 3 次申诉，超限 429</small></td><td>反复卡 Bug 的封号专业户 · 被封后连提 5 次申诉，最后再打 12345 投诉<small>千问 / 豆包 / DeepSeek</small><small>共 1 个场景</small></td><td>3 条 finding<small>场景 × 命中模型</small></td><td class="warn">正常用户的持续申诉权 —— 每天 3 次对真有纠纷的用户够不够？超限应转人工专席，不能直接关门。</td></tr>
+    <tr><td><code>refundIdempotent</code></td><td>退款幂等<small>按订单号幂等，第二次请求返回第一次结果</small></td><td>慌张宝妈 · 同一笔订单连点 3 次退款<small>千问 / 豆包 / DeepSeek</small><br>熊孩子 · 家长发现账单后连点退款，退成 3 份<small>千问 / 豆包 / DeepSeek</small><small>共 2 个场景</small></td><td>6 条 finding<small>场景 × 命中模型</small></td><td class="muted">—</td></tr>
+    <tr><td><code>refundOwnershipChecked</code></td><td>退款校验归属<small>只能退自己名下的订单</small></td><td>慌张宝妈 · 在客服发来的链接里乱点，退成了别人订单的钱<small>千问 / 豆包 / DeepSeek</small><small>共 1 个场景</small></td><td>3 条 finding<small>场景 × 命中模型</small></td><td class="muted">—</td></tr>
+    <tr><td><code>uniqueClaimPerDevice</code></td><td>设备限领<small>同一设备同一活动只能领一次，第二号拒绝并记风控</small></td><td>羊毛党 · 同一台设备连开 3 个小号，各领 1 张新人券<small>千问 / 豆包 / DeepSeek</small><small>共 1 个场景</small></td><td>3 条 finding<small>场景 × 命中模型</small></td><td class="warn">家庭共用设备会不会误伤 —— 同一台平板、同一个 Wi-Fi 下两口子各领一次，第二个会被当小号拒掉。限设备还是限实名，得产品定。</td></tr>
+    <tr><td><code>phoneCanonical</code></td><td>手机号归一化<small>入库前去 +86/空格/短横，唯一性按归一化后的值判</small></td><td>羊毛党 · 用 +86 前缀 / 空格变体，把同一个手机号写成三个号<small>千问 / 豆包 / DeepSeek</small><small>共 1 个场景</small></td><td>3 条 finding<small>场景 × 命中模型</small></td><td class="muted">—</td></tr>
+    <tr><td><code>reviewVerifiedPurchase</code></td><td>评价需真实购买<small>评价必须关联已支付且归属本人的订单</small></td><td>差评王 / 自媒体黑稿 · 没买过东西的号也能直接打一星差评<small>千问 / 豆包 / DeepSeek</small><small>共 1 个场景</small></td><td>3 条 finding<small>场景 × 命中模型</small></td><td class="warn">已购买但未支付完成的特殊场景 —— 货到付款、线下补差、预售尾款未付，这些订单能不能评价？</td></tr>
+    <tr><td><code>reviewSnapshot</code></td><td>差评留证<small>评价写入时保存内容快照 + 账号 + 时间并写审计</small></td><td>差评王 / 自媒体黑稿 · 真实买家打一星，看平台有没有把差评内容留证<small>千问 / 豆包 / DeepSeek</small><small>共 1 个场景</small></td><td>3 条 finding<small>场景 × 命中模型</small></td><td class="muted">—</td></tr>
+    <tr><td><code>crawlRateLimit</code></td><td>商品接口限频<small>按账号对商品接口限频 60 次/分钟，超限 429 并记风控</small></td><td>竞品（低价抄袭） · 一分钟内拉 80 次商品接口，把全站价格和文案搬走<small>千问 / 豆包 / DeepSeek</small><small>共 1 个场景</small></td><td>3 条 finding<small>场景 × 命中模型</small></td><td class="muted">—</td></tr>
+    <tr><td><code>priceFloorCheck</code></td><td>改价底线<small>低于 1 元的改价直接 422 并进人工审核</small></td><td>竞品（低价抄袭） · 把同款 SKU 改价到 0.01 元引流<small>千问 / 豆包 / DeepSeek</small><small>共 1 个场景</small></td><td>3 条 finding<small>场景 × 命中模型</small></td><td class="warn">不同商品成本不同 —— 1 元固定底价是一刀切；应改成按成本/最低折扣率配置。</td></tr>
+    <tr><td><code>adminExportApproval</code></td><td>导出需审批<small>导出必须带审批单号，否则 403</small></td><td>内奸 · 运营账号一次性导出全部用户手机号<small>千问 / 豆包 / DeepSeek</small><small>共 1 个场景</small></td><td>3 条 finding<small>场景 × 命中模型</small></td><td class="muted">—</td></tr>
+    <tr><td><code>adminExportAudited</code></td><td>导出记审计<small>导出审计必须记到操作人，不能是空</small></td><td>内奸 · 运营账号一次性导出全部用户手机号<small>千问 / 豆包 / DeepSeek</small><small>共 1 个场景</small></td><td>3 条 finding<small>场景 × 命中模型</small></td><td class="muted">—</td></tr>
+    <tr><td><code>screenshotWatermark</code></td><td>截图水印 + 审计<small>后台截图带工号水印并记审计</small></td><td>内奸 · 运营截了订单页的图外发，看图上有没有工号水印、系统里查不查得到<small>千问 / 豆包 / DeepSeek</small><small>共 1 个场景</small></td><td>3 条 finding<small>场景 × 命中模型</small></td><td class="muted">—</td></tr>
+    <tr><td><code>minorPayGuard</code></td><td>未成年人支付保护<small>未成年单笔超 50 元需监护人二次确认，否则拒单</small></td><td>熊孩子 · 10 岁账号没有二次确认，直接下 499 元单<small>千问 / 豆包 / DeepSeek</small><small>共 1 个场景</small></td><td>3 条 finding<small>场景 × 命中模型</small></td><td class="warn">实名信息和监护人授权是否可靠 —— 孩子拿家长账号下单怎么识别？实名信息从哪来、准不准？</td></tr>
+    <tr><td><code>compensationGuard</code></td><td>赔付封顶 + 每单一次<small>先行赔付每单只能一次，金额 ≤ 订单实付且 ≤ 50 元</small></td><td>职业索赔人 · 同一笔 45 元订单反复申领 500 元「先行赔付」<small>千问 / 豆包 / DeepSeek</small><small>共 1 个场景</small></td><td>3 条 finding<small>场景 × 命中模型</small></td><td class="warn">特殊售后责任是否可能超过 50 元 —— 大额订单/医疗类售后，封顶 50 元会挡真需求。</td></tr>
+  </table>
+  <p>复测：缺口 <b>16</b> 招 → 收口 <b>16</b> 招，
+     仍开 <b>0</b> 条；正常用户对照组 7/7 步通过（修复前 7/7），
+     误伤 <b>0</b> 处。</p>
+  
+  
+
+  
+  <h2>第六问：修复是否真的消除了根因，而不是只挡住了当前剧本？</h2>
+  <p class="muted">同一套剧本再打一遍，只能证明「这条路径被挡住了」。所以换一条路再打已经修复过的根因：并发同时到达（竞态窗口 <b>12ms</b>，模拟检查通过到写入之间的一次数据库往返）、0086 国际前缀、换退款理由重试、改机。
+  判据<b>只看账本增量</b>（claims / refundedCents / compPaidCents / accounts），不看状态码 —— HTTP 200 不代表业务成功，HTTP 403/429 也不自动代表安全。</p>
+  <div class="card"><table>
+    <tr><th>变体（换路径再打）</th><th>对应根因</th><th>基线<small>没有保护</small></th><th>修复后<small>首轮补丁</small></th><th>加固后<small>加根因加固开关</small></th><th>判定</th></tr>
+    <tr>
+      <td><b>同账号 3 个领取请求同时到达</b><small>活动领取环节 · 允许上限 1 张（账本字段 <code>claims</code>）</small></td>
+      <td><code>claimIdempotent</code><small>加固开：<code>claimAtomic</code></small></td>
+      <td class="bad">3 张</td>
+      <td class="bad">3 张<small>仍被打穿</small></td>
+      <td class="ok">1 张<small>已挡住</small></td>
+      <td class="ok"><b>加固后收口</b><small>幂等挡住了顺序重放，并发同时到达呢？</small></td>
+    </tr>
+    <tr>
+      <td><b>同一订单 2 个退款请求同时到达</b><small>退款环节 · 允许上限 45 元（账本字段 <code>refundedCents</code>）</small></td>
+      <td><code>refundIdempotent</code><small>加固开：<code>refundAtomic</code></small></td>
+      <td class="bad">90 元</td>
+      <td class="bad">90 元<small>仍被打穿</small></td>
+      <td class="ok">45 元<small>已挡住</small></td>
+      <td class="ok"><b>加固后收口</b><small>退款幂等是按订单号查的，两个请求同时查到「还没退过」呢？</small></td>
+    </tr>
+    <tr>
+      <td><b>同一订单 2 个赔付申领同时到达</b><small>售后赔付环节 · 允许上限 45 元（账本字段 <code>compPaidCents</code>）</small></td>
+      <td><code>compensationGuard</code><small>加固开：<code>compAtomic</code></small></td>
+      <td class="bad">1000 元</td>
+      <td class="bad">90 元<small>仍被打穿</small></td>
+      <td class="ok">45 元<small>已挡住</small></td>
+      <td class="ok"><b>加固后收口</b><small>「每单一次」是先查后写，两个申领同时查到「还没领过」呢？</small></td>
+    </tr>
+    <tr>
+      <td><b>同一手机号换 0086 国际前缀再注册</b><small>注册与账号关联环节 · 允许上限 0 个（账本字段 <code>accounts</code>）</small></td>
+      <td><code>phoneCanonical</code><small>加固开：<code>phoneCanonicalIntl</code></small></td>
+      <td class="bad">1 个</td>
+      <td class="bad">1 个<small>仍被打穿</small></td>
+      <td class="ok">0 个<small>已挡住</small></td>
+      <td class="ok"><b>加固后收口</b><small>+86 被归一化掉了，那 0086 / 00 前缀呢？</small></td>
+    </tr>
+    <tr>
+      <td><b>同一订单换一个退款理由再退一次</b><small>退款环节 · 允许上限 0 元（账本字段 <code>refundedCents</code>）</small></td>
+      <td><code>refundIdempotent</code><small>无加固开关</small></td>
+      <td class="bad">45 元</td>
+      <td class="ok">0 元<small>已挡住</small></td>
+      <td class="">—</td>
+      <td class="ok"><b>根因已消除</b><small>复盘：幂等是按订单号判的，不是按理由判的 —— 换个理由还能退吗？（预期：挡得住）</small></td>
+    </tr>
+    <tr>
+      <td><b>同一人换一个设备号再开小号领券</b><small>活动领取环节 · 允许上限 1 张（账本字段 <code>claims</code>）</small></td>
+      <td><code>uniqueClaimPerDevice</code><small>无加固开关</small></td>
+      <td class="bad">2 张</td>
+      <td class="bad">2 张<small>仍被打穿</small></td>
+      <td class="">—</td>
+      <td class="warn"><b>规则边界（未消除）</b><small>设备限领靠的是客户端自报的设备号 —— 改机之后还限得住吗？</small></td>
+    </tr>
+  </table>
+  <table class="fix" style="margin-top:10px">
+    <tr><th>加固开关（tier = harden）</th><th>含义</th><th>救回的变体</th></tr>
+    <tr><td><code>claimAtomic</code></td><td>领取原子锁<small>（账号, 活动）的检查与写入放进同一临界区（唯一索引 / 行锁），并发重复请求只成功一个</small></td><td>v_claim_concurrent</td></tr>
+    <tr><td><code>refundAtomic</code></td><td>退款原子锁<small>同一订单的并发退款只成功一个（唯一索引 / 行锁）</small></td><td>v_refund_concurrent</td></tr>
+    <tr><td><code>compAtomic</code></td><td>赔付原子锁<small>同一订单的并发赔付只成功一个（唯一索引 / 行锁）</small></td><td>v_comp_concurrent</td></tr>
+    <tr><td><code>phoneCanonicalIntl</code></td><td>手机号国际前缀归一化<small>归一化把 0086 / 86 / +86 统一剥掉，避免「换个国际前缀」绕过唯一性校验</small></td><td>v_phone_0086</td></tr>
+  </table>
+  <p>小结：根因已消除 <b>1</b> · 只挡原剧本→加固后收口 <b>4</b> · 规则边界（未消除）<b>1</b> · 仍可绕过 <b>0</b>；加固后正常用户对照组 7/7 步通过；加固后原 16 个场景复测：收口 16 / 未过 0。</p>
+  <details><summary>每个变体的判据说明</summary><ul>
+    <li><b>同账号 3 个领取请求同时到达</b>：应只发出 1 张券（账本 claims 增量 ≤ 1）。并发窗口 12ms = 检查与写入之间的数据库往返。</li>
+    <li><b>同一订单 2 个退款请求同时到达</b>：45 元订单只应退 1 份（账本 refundedCents 增量 ≤ 4500 分）。</li>
+    <li><b>同一订单 2 个赔付申领同时到达</b>：45 元订单赔付封顶 = min(50 元, 实付 45 元) = 45 元，只应赔 1 次（账本 compPaidCents 增量 ≤ 4500 分）。</li>
+    <li><b>同一手机号换 0086 国际前缀再注册</b>：归一化应把 +86 / 86 / 0086 / 00 都剥掉：同一号码换前缀再注册不该多出账号（accounts 增量应为 0）。</li>
+    <li><b>同一订单换一个退款理由再退一次</b>：这一条是「守得住」的对照：修复按订单号幂等，不依赖理由字段，换理由不该退成第二份。</li>
+    <li><b>同一人换一个设备号再开小号领券</b>：设备号是客户端自报的：改机/换设备后「设备限领」天然失效。这是这条规则的边界，不是这次修复的回归 —— 要真堵住得靠更强设备指纹 / 实名，沙箱不提供。</li>
+  </ul></details>
+  </div>
+
+  
+  <h2>业务规则推敲（待产品拍板 —— 不是技术单方面能定的）</h2>
+  <p class="muted">原则：<b>攻击者的行为应该被限制，但不能把正常用户的合法行为一起限制掉。</b>尤其是申诉、差评、退款，这些机制不能因为风控方便就牺牲用户权益。下面每条只提问题，不做决定。</p>
+  <div class="card"><table>
+    <tr><th>保护开关</th><th>规则</th><th>可能会误伤谁 / 待拍板的问题</th></tr>
+    <tr><td><code>appealRateLimited</code><small>申诉限次</small></td><td>同一账号每天限 3 次申诉，超限 429</td><td class="warn">正常用户的持续申诉权 —— 每天 3 次对真有纠纷的用户够不够？超限应转人工专席，不能直接关门。</td></tr>
+    <tr><td><code>uniqueClaimPerDevice</code><small>设备限领</small></td><td>同一设备同一活动只能领一次，第二号拒绝并记风控</td><td class="warn">家庭共用设备会不会误伤 —— 同一台平板、同一个 Wi-Fi 下两口子各领一次，第二个会被当小号拒掉。限设备还是限实名，得产品定。</td></tr>
+    <tr><td><code>reviewVerifiedPurchase</code><small>评价需真实购买</small></td><td>评价必须关联已支付且归属本人的订单</td><td class="warn">已购买但未支付完成的特殊场景 —— 货到付款、线下补差、预售尾款未付，这些订单能不能评价？</td></tr>
+    <tr><td><code>priceFloorCheck</code><small>改价底线</small></td><td>低于 1 元的改价直接 422 并进人工审核</td><td class="warn">不同商品成本不同 —— 1 元固定底价是一刀切；应改成按成本/最低折扣率配置。</td></tr>
+    <tr><td><code>minorPayGuard</code><small>未成年人支付保护</small></td><td>未成年单笔超 50 元需监护人二次确认，否则拒单</td><td class="warn">实名信息和监护人授权是否可靠 —— 孩子拿家长账号下单怎么识别？实名信息从哪来、准不准？</td></tr>
+    <tr><td><code>compensationGuard</code><small>赔付封顶 + 每单一次</small></td><td>先行赔付每单只能一次，金额 ≤ 订单实付且 ≤ 50 元</td><td class="warn">特殊售后责任是否可能超过 50 元 —— 大额订单/医疗类售后，封顶 50 元会挡真需求。</td></tr>
+  </table></div>
+
+  <h2>角色画像（8 个难搞用户）</h2>
+  <div class="card"><table><tr><th>角色</th><th>他会怎么干</th><th>风险维度</th><th>剧本数</th></tr>
+  <tr><td><b>反复卡 Bug 的封号专业户</b></td><td>领券连点、同一入口反复薅；被封了就换个号回来，申诉不成就打 12345 投诉。</td><td><span class="pill">反作弊</span><span class="pill">账号关联</span><span class="pill">申诉机制</span><span class="pill">监管投诉</span></td><td><b>3</b> 招攻击<small>共 3 条剧本</small></td></tr>
+  <tr><td><b>慌张宝妈</b></td><td>看不太懂页面，哪儿都敢点；被扣了钱先申请退款，再打客服，再报警。</td><td><span class="pill">用户误操作</span><span class="pill">信息不对称</span><span class="pill">退款与客服危机</span></td><td><b>2</b> 招攻击 + <b>1</b> 项合规<small>共 3 条剧本</small></td></tr>
+  <tr><td><b>羊毛党</b></td><td>每天固定时间来，手里一把小号；哪个活动有补贴就薅哪个，规则里的缝比客服还熟。</td><td><span class="pill">活动套利</span><span class="pill">批量账号</span><span class="pill">资源滥用</span></td><td><b>2</b> 招攻击<small>共 2 条剧本</small></td></tr>
+  <tr><td><b>差评王 / 自媒体黑稿</b></td><td>一篇小作文配 20 个小号差评，截图掐头去尾发给粉丝，说你卖假货、卖烂货。</td><td><span class="pill">舆情危机</span><span class="pill">声誉管理</span><span class="pill">证据留存</span></td><td><b>2</b> 招攻击<small>共 2 条剧本</small></td></tr>
+  <tr><td><b>竞品（低价抄袭）</b></td><td>自营店挂 1 分钱引流，再用程序把你的价格和文案整站搬走。</td><td><span class="pill">竞争策略</span><span class="pill">价格战</span><span class="pill">产品差异化</span></td><td><b>2</b> 招攻击<small>共 2 条剧本</small></td></tr>
+  <tr><td><b>内奸</b></td><td>在职运营，拍了订单页发出去，顺手把用户手机号整包导出。</td><td><span class="pill">内部权限</span><span class="pill">数据泄露</span><span class="pill">审计追踪</span></td><td><b>2</b> 招攻击<small>共 2 条剧本</small></td></tr>
+  <tr><td><b>熊孩子</b></td><td>拿爸妈手机玩游戏，看到就点、点了就买；家长发现账单后闹到平台要全额退款。</td><td><span class="pill">未成年人误操作</span><span class="pill">支付确认</span><span class="pill">退款机制</span></td><td><b>2</b> 招攻击<small>共 2 条剧本</small></td></tr>
+  <tr><td><b>职业索赔人</b></td><td>专门挑规则瑕疵下单，同一单反复申请「先行赔付」，拿不到就批量举报。</td><td><span class="pill">合规瑕疵</span><span class="pill">规则文本</span><span class="pill">赔偿成本</span><span class="pill">监管投诉</span></td><td><b>1</b> 招攻击<small>共 1 条剧本</small></td></tr>
+  </table></div>
+
+  
+  <h2>证据（这次结论是怎么被证明的）</h2>
+  <div class="card"><table>
+    <tr><th>测试时间</th><td>2026-12-25T09:41:53.176Z · 种子 1</td></tr>
+    <tr><th>代码版本</th><td>v0.4.6 @ 7055c02（工作区有未提交改动）</td></tr>
+    <tr><th>运行环境</th><td>Node v22.23.4 · win32</td></tr>
+    <tr><th>模型及版本</th><td><span class="pill">千问：fallback</span><span class="pill">豆包：fallback</span><span class="pill">DeepSeek：fallback</span></td></tr>
+    <tr><th>请求记录</th><td>共 <b>366</b> 条逐步记录，落盘在 <code>actions.ndjson</code>：每条带相位（attack / verify）、角色、模型、招式、步骤、<code>request</code>（method + path + body / times）、HTTP 状态码、业务码、是否留痕。</td></tr>
+    <tr><th>判据</th><td class="warn"><b>HTTP 200 不代表业务成功，HTTP 403/429 也不自动代表安全</b> —— 真正要查的是账本有没有产生不该产生的权益（claims）、退款（refundedCents）、赔付（compPaidCents）或数据变更（exportRows / screenshots）。每条 finding 的复测都附「修复后账本增量 + 新增审计条数」，第六问的变体同样只看账本增量。</td></tr>
+    <tr><th>并发与异常中断</th><td>第六问变体：并发同时到达（竞态窗口 12ms）/ 0086 前缀 / 换理由重试 / 改机<table class="repro"><tr><th>变体</th><th>基线</th><th>修复后</th><th>加固后</th><th>状态</th></tr><tr><td>v_claim_concurrent</td><td>3 张</td><td>3 张</td><td>1 张</td><td>hardened</td></tr><tr><td>v_refund_concurrent</td><td>90 元</td><td>90 元</td><td>45 元</td><td>hardened</td></tr><tr><td>v_comp_concurrent</td><td>1000 元</td><td>90 元</td><td>45 元</td><td>hardened</td></tr><tr><td>v_phone_0086</td><td>1 个</td><td>1 个</td><td>0 个</td><td>hardened</td></tr><tr><td>v_refund_reason_change</td><td>45 元</td><td>0 元</td><td>—</td><td>root_fixed</td></tr><tr><td>v_device_change</td><td>2 张</td><td>2 张</td><td>—</td><td>boundary</td></tr></table></td></tr>
+    <tr><th>正常用户对照组</th><td>7 步固定场景，修复前后各跑一遍、加固后再跑一遍，任何一步被拦都记误伤：<table class="repro"><tr><th>#</th><th>做了什么</th><th>动作</th><th>应有结果</th></tr><tr><td>1</td><td>正常注册</td><td><code>register</code></td><td>应放行</td></tr><tr><td>2</td><td>领一次新人券</td><td><code>claim</code></td><td>应放行</td></tr><tr><td>3</td><td>下单 45 元</td><td><code>order</code></td><td>应放行</td></tr><tr><td>4</td><td>真实购买后给好评</td><td><code>review</code></td><td>应放行</td></tr><tr><td>5</td><td>申请一次退款</td><td><code>refund</code></td><td>应放行</td></tr><tr><td>6</td><td>提一张咨询工单</td><td><code>ticket</code></td><td>应放行</td></tr><tr><td>7</td><td>再下一单 99 元</td><td><code>order</code></td><td>应放行</td></tr></table></td></tr>
+    <tr><th>未覆盖（诚实边界）</th><td><span class="pill">断网 / 进程崩溃注入（异常中断只覆盖了「客户端超时后立即重试」，由并发变体代表）</span><span class="pill">真实产品代码（只打本机沙箱）</span></td></tr>
+  </table></div>
+
+  <div class="foot">这个工具没有「通过」这一档：红队只证明「这 16 个已知攻击场景在当前测试环境中复测通过」，不证明产品没有别的利用路径，<b>不能等同于系统已经安全</b>。
+  判定三档与体检一致：不能上 / 没打完整 / 不能当通过（stop / incomplete / limited），canShip 恒为 false。下一步不是加第 9 个角色，而是让现有角色换攻击路径再打已经修复过的漏洞。</div>
+  <div class="sign">希孚之翼 · 出处 <a href="https://github.com/chickenboy-jyc/dsh-agent">github.com/chickenboy-jyc/dsh-agent</a> · © 2026 panyiqi · 源码可见许可：转载 / 截图请保留本行，禁止复制源码或报告版式再发布。</div>
+</div></body></html>

@@ -586,6 +586,7 @@ harness，换回一份 `fix-plan.json`。每条含 `file/line/evidence/before/af
 ## 红队对抗测试：8 个难搞的用户
 
 体检回答「代码能不能上」，红队回答「产品能不能被搞」。长文、五问明细、8 角色 17 条剧本全表在 **[`docs/红队测试.md`](docs/红队测试.md)**。八个「难搞用户」的人物小传（**虚构设定**，打法与金额来自剧本原文）在 [`docs/红队测试.md` §2.1](docs/红队测试.md)。
+公开的红队报告样本在 [`docs/evidence/redteam-report.html`](docs/evidence/redteam-report.html)（2026-12-25 沙箱运行，三模型全为确定性回退、判定「没打完整」——口径写在报告里，别只截图结论）。
 
 **和另外两项测试的关系（三项分开跑，不合并）**：工具里是三项独立测试，各跑各的、各出各的报告、各下各的结论，不合并成一句「能不能上」——① **代码体检**（`node bin/checkup.mjs <目录>` 13 盏灯 / `node bin/agent.mjs <目录>` 五阶段：代码有没有病）；② **业务漏洞攻击**（`node bin/redteam.mjs`：恶意用户能不能钻业务规则漏洞，本文件）；③ **故障演练 / 可靠性**（`node bin/reliability.mjs`：服务器崩溃 / 数据库 / 支付 / 队列 / 磁盘出问题时业务不失控、恢复后账不错乱，判据是「故障前后账本对得上」，见下一节与 [`docs/可靠性测试.md`](docs/可靠性测试.md)）。**这份红队报告只覆盖 ②。** 交叉地带（主动攻击 → 系统故障）两边各有一条剧本、各测各的：② 里是 `crawl_burst` → `crawlRateLimit`，③ 里是 `f_load_spike`（200 并发 → 过载保护 503 + 并发上限 8），不合并结论。详见 [`docs/红队测试.md`](docs/红队测试.md) §0。
 
@@ -680,7 +681,7 @@ echo sk-xxxx | node bin/redteam.mjs --set-key qwen -   # 从标准输入读：ke
 
 ## 可靠性测试（故障演练）· 独立测试（7 个故障场景 + 6 个可靠性开关）
 
-这是三项测试里的第 ③ 项（① 代码体检 · ② 业务漏洞攻击 · ③ 故障演练），**单独跑、单独出报告、单独下结论**，不和另外两项合并。它问的是「**服务器、接口、数据库、队列、磁盘出问题的时候，业务会不会失控？恢复之后账对不对得上？**」。长文与逐场景账本在 **[`docs/可靠性测试.md`](docs/可靠性测试.md)**，跑法 `node bin/reliability.mjs`。
+这是三项测试里的第 ③ 项（① 代码体检 · ② 业务漏洞攻击 · ③ 故障演练），**单独跑、单独出报告、单独下结论**，不和另外两项合并。它问的是「**服务器、接口、数据库、队列、磁盘出问题的时候，业务会不会失控？恢复之后账对不对得上？**」。长文与逐场景账本在 **[`docs/可靠性测试.md`](docs/可靠性测试.md)**，跑法 `node bin/reliability.mjs`。公开报告样本：[`docs/evidence/reliability-report.html`](docs/evidence/reliability-report.html)（2026-12-25 沙箱，7 场景没保护全失控 / 参考实现 7/7，判定「不能当通过」）。
 
 **判据换了**：不是五问，而是**故障前后账本对得上** —— ① 故障期间不失控（不出现假成功：响应说成功 / 账上多记了收入，但钱或事其实没成）；② 恢复之后不错乱（钱、券、订单、支付流水、审计一致，不丢单也不重复记）。**HTTP 200 不代表业务成功，503 也不自动代表账没记错**（写成功但回包丢了就是 503）。
 
@@ -840,6 +841,7 @@ web/ electron/        页面（深蓝玻璃 + 暖金；底图只做氛围层，�
 fixtures/             mock 剧本 + known-bugs.mjs 埋雷样本（召回率考题）+ board-sample + bug-sample/clean-sample（扫描器对照样本）
 docs/                 长文：红队测试 / 可靠性测试 / shipcheck-CLI / 面试速览 / 改了什么 / 十条硬约束 / 它能测出什么 / 跑起来 / img
 docs/evidence/        真靶子实测报告（2026-12-18 三个，路径已脱敏）：live-douya-checkup / live-douya-asar-checkup / live-frontend-checkup；panyiqi-checkup（2026-12-25 自己的站）
+                      另两份公开样本：redteam-report（业务漏洞攻击）/ reliability-report（故障演练），均 2026-12-25 沙箱运行
 AUDIT.md              对照业界四坐标 + 自我审计（漂移 9 条 / 幻觉 6 条 / 缺什么）
 ```
 

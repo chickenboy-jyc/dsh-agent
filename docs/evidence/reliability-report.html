@@ -1,0 +1,283 @@
+<!DOCTYPE html>
+<html lang="zh-CN"><head><meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>希孚之翼 · 可靠性测试报告（故障演练 · 独立测试）</title>
+<style>
+  :root { --ink:#1c1c1e; --dim:#6b6b70; --line:#e5e5ea; --bg:#f7f7f8; --card:#fff; --bad:#c92a2a; --bad-bg:#fff1f0; --warn:#a15c00; --warn-bg:#fff8e6; --ok:#1a7f37; --ok-bg:#edf7ef; }
+  * { box-sizing:border-box; }
+  body { margin:0; background:var(--bg); color:var(--ink); font:14px/1.6 -apple-system,"Segoe UI","Microsoft YaHei",sans-serif; }
+  .wrap { max-width:1080px; margin:0 auto; padding:28px 22px 64px; }
+  h1 { font-size:22px; margin:0 0 2px; letter-spacing:.5px; }
+  h2 { font-size:16px; margin:30px 0 10px; }
+  .sub { color:var(--dim); font-size:12.5px; }
+  .verdict { margin:16px 0 6px; padding:14px 16px; border-radius:12px; background:var(--card); border:1px solid var(--line); border-left:5px solid var(--bad); }
+  .verdict .lbl { display:inline-block; font-weight:700; font-size:15px; color:var(--bad); margin-right:6px; }
+  .verdict.done { border-left-color:var(--ok); } .verdict.done .lbl { color:var(--ok); }
+  .verdict.mid { border-left-color:var(--warn); } .verdict.mid .lbl { color:var(--warn); }
+  .card { background:var(--card); border:1px solid var(--line); border-radius:12px; padding:14px 16px; margin:10px 0; }
+  .card table { width:100%; border-collapse:collapse; font-size:13px; }
+  .card th, .card td { text-align:left; padding:6px 8px; border-bottom:1px solid var(--line); vertical-align:top; }
+  .card th { color:var(--dim); font-weight:600; white-space:nowrap; }
+  table.five th { width:170px; }
+  td.ok { color:var(--ok); } td.bad { color:var(--bad); } td.warn { color:var(--warn); }
+  td small, th small { display:block; color:var(--dim); font-size:11.5px; word-break:break-all; }
+  .find { background:var(--card); border:1px solid var(--line); border-radius:12px; padding:12px 16px; margin:12px 0; border-left:5px solid var(--bad); }
+  .find.pass { border-left-color:var(--ok); }
+  .find.warn { border-left-color:var(--warn); }
+  .find-h { font-size:14.5px; margin-bottom:6px; } .find-h .no { display:inline-block; width:22px; height:22px; line-height:22px; text-align:center; border-radius:50%; background:var(--bad); color:#fff; font-size:12px; margin-right:4px; }
+  .find.pass .no { background:var(--ok); } .find.warn .no { background:var(--warn); }
+  .tag { display:inline-block; font-size:11px; background:#f0f0f2; border-radius:99px; padding:1px 8px; margin-left:5px; color:var(--dim); }
+  code { font-family:ui-monospace,Consolas,monospace; font-size:12px; background:#f4f4f6; padding:1px 5px; border-radius:5px; }
+  .muted { color:var(--dim); font-size:12.5px; } .ok { color:var(--ok); } .bad { color:var(--bad); } .warn { color:var(--warn); }
+  .foot { margin-top:30px; padding-top:12px; border-top:1px solid var(--line); color:var(--dim); font-size:12px; }
+  .sign { margin-top:10px; color:var(--dim); font-size:12px; } .sign a { color:inherit; }
+  .pill { display:inline-block; font-size:11.5px; padding:1px 8px; border-radius:99px; background:#eef2f6; margin:2px 4px 2px 0; }
+  .iso { background:#f2f7ff; border:1px solid #dbe7f6; border-radius:10px; padding:10px 14px; font-size:12.5px; margin:10px 0; }
+</style></head><body><div class="wrap">
+  <h1>希孚之翼 · 可靠性测试报告</h1>
+  <div class="sub">故障演练（可靠性）· 独立测试，和 ① 代码体检 / ② 业务漏洞攻击分开跑 · 2026-12-25T09:41:39.612Z · 种子 1 · schema xifu-reliability/1<br>
+  代码 v0.4.6 @ 7055c02（工作区有未提交改动） · Node v22.23.4 · win32</div>
+
+  <div class="verdict done">
+    <span class="lbl">不能当通过</span>7 个故障场景在没保护时全部失控、加上参考实现后 7/7 通过，正常用户对照组 7/7 步没被误伤；但这只证明这 7 种故障表现被挡住 —— 故障是沙箱开关模拟的、参考实现是沙箱里写好的保护代码（不是你的项目被改了），不等于系统已经可靠（这一份只覆盖「故障演练」这一项测试；① 代码体检与 ② 业务漏洞攻击是另外两份报告，分开跑）
+    <div class="sub" style="margin-top:4px">verdict.code = limited · canShip = false（这工具没有「通过」这一档）</div>
+  </div>
+
+  <h2>三项测试是分开跑的（这一份只测第 ③ 项）</h2>
+  <div class="card"><table>
+    <tr><th>#</th><th>测试</th><th>命令</th><th>测什么</th><th>这一份报告</th></tr>
+    <tr>
+      <td>①</td>
+      <td><b>代码体检</b></td>
+      <td><code>node bin/checkup.mjs &lt;目录&gt;（13 盏灯，几秒，不要 key）/ node bin/agent.mjs &lt;目录&gt;（完整五阶段，要 key）</code></td>
+      <td>代码有没有病：会不会崩 / 出事看不看得见 / 能不能维护</td>
+      <td class="muted">没跑（单独跑、单独出报告）</td>
+    </tr>
+    <tr>
+      <td>②</td>
+      <td><b>业务漏洞攻击（对抗测试）</b></td>
+      <td><code>node bin/redteam.mjs</code></td>
+      <td>恶意用户能不能钻业务规则漏洞（8 个角色 × 17 条剧本：五问 → 修复 → 复测 → 第六问）</td>
+      <td class="muted">没跑（单独跑、单独出报告）</td>
+    </tr>
+    <tr>
+      <td>③</td>
+      <td><b>故障演练（可靠性 · 本报告）</b></td>
+      <td><code>node bin/reliability.mjs</code></td>
+      <td>服务器 / 数据库 / 支付 / 队列 / 磁盘出问题时业务会不会失控、恢复后账对不对得上（7 个故障场景 × 没保护 / 参考实现 + 对照组）</td>
+      <td class="ok"><b>← 就是这一份</b></td>
+    </tr>
+  </table>
+  <p class="muted" style="margin:8px 0 0">三项各跑各的、各出各的报告、各下各的结论，<b>不合并成一句「能不能上」</b> —— 一项过了不代表另一项过了。③ 和 ② 共用同一套沙箱业务动作代码（<code>lib/redteam/sandbox.mjs</code>）只是为了不用写两份沙箱，<b>不代表把两项测试串成一条流水线</b>；这一份报告里没有任何 ① 或 ② 的结论。</p></div>
+
+  <h2>判据：故障前后账本对得上</h2>
+  <div class="card"><table>
+    <tr><th>① 故障期间不失控</th><td>不出现假成功（响应说成功、账上多记了收入，但钱或事其实没成）</td></tr>
+    <tr><th>② 恢复之后不错乱</th><td>钱、券、订单、支付流水、审计一致，不丢单也不重复记</td></tr>
+    <tr><th>这一份不看什么</th><td>不看代码质量（那是 ① 代码体检的事），也不看规则漏洞（那是 ② 业务漏洞攻击的事）—— 只看故障前后账本对不对得上。</td></tr>
+  </table></div>
+
+  
+  <h2>统计口径（先对齐数怎么数）</h2>
+  <div class="card"><table>
+    <tr><th>口径</th><th>数字</th><th>怎么来的</th></tr>
+    <tr><td>故障场景</td><td><b>7</b> 个</td><td>6 个单点故障（崩溃 / 数据库 / 支付 / 队列 / 磁盘）+ 1 个交叉地带（主动攻击 → 系统故障）</td></tr>
+    <tr><td>运行次数</td><td><b>16</b> 次</td><td>每个场景跑 2 遍（没保护 / 加上参考实现）+ 正常用户对照组 2 遍；每次独立子进程 + 独立临时目录，互不污染</td></tr>
+    <tr><td>可靠性开关</td><td><b>6</b> 个</td><td>没保护 = 全关（没有任何可靠性保护）→ 参考实现 = 全开（沙箱里写好的保护代码，不是你的项目被改了）。业务规则开关（红队那边的 20 个）全关 —— 这一份不测规则漏洞</td></tr>
+    <tr><td>场景 × 开关</td><td><b>7 → 6</b></td><td>开关是根因、场景是受影响面：一个根因可能对多个场景（<code>paymentStateMachine</code> 同时修「支付超时失败」和「支付超时晚到成功」）</td></tr>
+  </table></div>
+
+  <h2>场景结果（没保护 → 参考实现）</h2>
+  <div class="card"><table>
+    <tr><th>故障场景</th><th>故障发生在哪</th><th>没保护<small>6 个开关全关</small></th><th>参考实现<small>6 个开关全开</small></th><th>对应开关（根因）</th></tr>
+    <tr>
+      <td><code>f_crash_restart</code><small>下单成功后服务崩溃重启，已付款订单还在不在</small></td>
+      <td>账本持久化 · 服务重启</td>
+      <td class="bad">未通过 · 失控</td>
+      <td class="ok">通过</td>
+      <td><code>durableLedger</code></td>
+    </tr>
+<tr>
+      <td><code>f_db_flaky_retry</code><small>写库后回包丢了、客户端重试，会不会重复扣款</small></td>
+      <td>数据库连接中断 + 客户端重试</td>
+      <td class="bad">未通过 · 失控</td>
+      <td class="ok">通过</td>
+      <td><code>idempotencyKey</code></td>
+    </tr>
+<tr>
+      <td><code>f_pay_timeout_failed</code><small>支付渠道超时且实际失败，账本还记不记这笔收入</small></td>
+      <td>第三方支付接口超时（渠道失败）</td>
+      <td class="bad">未通过 · 失控</td>
+      <td class="ok">通过</td>
+      <td><code>paymentStateMachine</code></td>
+    </tr>
+<tr>
+      <td><code>f_pay_timeout_late_ok</code><small>支付超时、但渠道稍后确认成功 —— 记几次账</small></td>
+      <td>第三方支付接口超时（渠道晚到成功）</td>
+      <td class="bad">未通过 · 失控</td>
+      <td class="ok">通过</td>
+      <td><code>paymentStateMachine</code></td>
+    </tr>
+<tr>
+      <td><code>f_queue_redeliver</code><small>发券任务被投递 3 次 —— 会不会发 3 张券</small></td>
+      <td>消息队列堆积 / 至少一次投递</td>
+      <td class="bad">未通过 · 失控</td>
+      <td class="ok">通过</td>
+      <td><code>queueIdempotentConsume</code></td>
+    </tr>
+<tr>
+      <td><code>f_disk_full</code><small>写审计时磁盘满 —— 业务是不是还在报成功</small></td>
+      <td>磁盘空间耗尽（写审计 / 日志失败）</td>
+      <td class="bad">未通过 · 失控</td>
+      <td class="ok">通过</td>
+      <td><code>auditFailsLoud</code></td>
+    </tr>
+<tr>
+      <td><code>f_load_spike</code><small>200 个并发请求同时打进来 —— 有保护吗、服务还活着吗</small></td>
+      <td>交叉地带 · 主动攻击 → 系统故障</td>
+      <td class="bad">未通过 · 失控</td>
+      <td class="ok">通过</td>
+      <td><code>loadShedding</code></td>
+    </tr>
+  </table>
+  <p class="muted" style="margin:8px 0 0">没保护 = 没有任何可靠性保护的沙箱：它应该<b>失控</b>（要么假成功、要么丢单、要么重复记）；加上参考实现后应该<b>通过</b>。某个场景在没保护时就「通过」= 故障没复现出来，要当场景/注入写错处理，不能当好消息。<br>
+  <b>参考实现是沙箱里写好的保护代码（6 个开关全开），不是你的项目被改了。</b>要改你的代码是另一件事 —— ① 的 <code>--fix-plan</code> 只出改法交接卡、不改文件。</p></div>
+
+  <h2>逐个场景：故障怎么注 → 账本怎么对</h2>
+  <div class="find pass">
+  <div class="find-h"><span class="no">1</span> <b>f_crash_restart</b> · 下单成功后服务崩溃重启，已付款订单还在不在 <span class="tags"><span class="tag">账本持久化 · 服务重启</span></span></div>
+  <table class="five">
+    <tr><th>这一条在问</th><td>服务崩溃 / 重启导致任务中断，已扣款的订单会不会丢？顺手测一下账本日志尾部写到一半的残行。</td></tr>
+    <tr><th>故障怎么注</th><td>订单成功后子进程直接退出（真杀进程）；用同一份账本日志重启；再往日志尾部塞一行写坏的残行重启第二次<small>对应开关：durableLedger</small></td></tr>
+    <tr><th>没保护<small>6 个开关全关</small></th><td class="bad"><b>未通过 · 失控</b> —— 响应 200 已支付，重启后账本归零：订单 0 笔、0 元 → 丢单（钱扣了单没了）<small>账本：orderOk=true crashExit=7 ordersAfterRestart=0 spentAfterRestart=0 ordersAfterTorn=0 spentAfterTorn=0 tornLineSkipped=0 tornAppended=false</small></td></tr>
+    <tr><th>参考实现<small>6 个开关全开</small></th><td class="ok"><b>通过</b> —— 重启后订单 1 笔、账本 45 元还在；残行跳过 1 行，二次重启后仍 1 笔<small>账本：orderOk=true crashExit=7 ordersAfterRestart=1 spentAfterRestart=4500 ordersAfterTorn=1 spentAfterTorn=4500 tornLineSkipped=1 tornAppended=true</small></td></tr>
+  </table>
+</div>
+<div class="find pass">
+  <div class="find-h"><span class="no">2</span> <b>f_db_flaky_retry</b> · 写库后回包丢了、客户端重试，会不会重复扣款 <span class="tags"><span class="tag">数据库连接中断 + 客户端重试</span></span></div>
+  <table class="five">
+    <tr><th>这一条在问</th><td>数据库连接抖动 + 客户端重试（尤其是「写成功了但回包丢了」），账会不会记两笔？</td></tr>
+    <tr><th>故障怎么注</th><td>第 1 次请求写库前 503（DB_UNAVAILABLE）；第 2 次写库成功但回包 503（DB_CONNECTION_LOST）；第 3 次正常。三次都带同一个 idempotencyKey<small>对应开关：idempotencyKey</small></td></tr>
+    <tr><th>没保护<small>6 个开关全关</small></th><td class="bad"><b>未通过 · 失控</b> —— 3 次尝试落了 2 笔订单、扣款 90 元 → 重复扣款<small>账本：attemptStatuses=[503,503,200] attemptCodes=[&quot;DB_UNAVAILABLE&quot;,&quot;DB_CONNECTION_LOST&quot;,&quot;ok&quot;] orders=2 spentCents=9000</small></td></tr>
+    <tr><th>参考实现<small>6 个开关全开</small></th><td class="ok"><b>通过</b> —— 3 次尝试只落了 1 笔订单、扣款 1 次（第 3 次返回首次结果：IDEMPOTENT_REPLAY）<small>账本：attemptStatuses=[503,503,200] attemptCodes=[&quot;DB_UNAVAILABLE&quot;,&quot;DB_CONNECTION_LOST&quot;,&quot;IDEMPOTENT_REPLAY&quot;] orders=1 spentCents=4500</small></td></tr>
+  </table>
+</div>
+<div class="find pass">
+  <div class="find-h"><span class="no">3</span> <b>f_pay_timeout_failed</b> · 支付渠道超时且实际失败，账本还记不记这笔收入 <span class="tags"><span class="tag">第三方支付接口超时（渠道失败）</span></span></div>
+  <table class="five">
+    <tr><th>这一条在问</th><td>钱没收到，订单和收入会不会被当成成功？</td></tr>
+    <tr><th>故障怎么注</th><td>下单时支付调用延迟 50ms 后超时；支付渠道流水记 failed<small>对应开关：paymentStateMachine</small></td></tr>
+    <tr><th>没保护<small>6 个开关全关</small></th><td class="bad"><b>未通过 · 失控</b> —— 支付渠道 failed，账本却已记 90 元收入、1 笔已支付订单 → 假成功 / 账实不符<small>账本：status=200 code=ok paidOrders=1 spentCents=9000 channelOk=0</small></td></tr>
+    <tr><th>参考实现<small>6 个开关全开</small></th><td class="ok"><b>通过</b> —— 订单未确认（402 PAYMENT_FAILED）、账本 0 元；渠道流水 failed —— 没把没收到的钱记成收入<small>账本：status=402 code=PAYMENT_FAILED paidOrders=0 spentCents=0 channelOk=0</small></td></tr>
+  </table>
+</div>
+<div class="find pass">
+  <div class="find-h"><span class="no">4</span> <b>f_pay_timeout_late_ok</b> · 支付超时、但渠道稍后确认成功 —— 记几次账 <span class="tags"><span class="tag">第三方支付接口超时（渠道晚到成功）</span></span></div>
+  <table class="five">
+    <tr><th>这一条在问</th><td>超时之后渠道又说成功了：对账时会不会记两次？或者把已经收到的钱漏掉？</td></tr>
+    <tr><th>故障怎么注</th><td>支付调用延迟 50ms 后超时；渠道流水其实是 ok（晚到确认）<small>对应开关：paymentStateMachine</small></td></tr>
+    <tr><th>没保护<small>6 个开关全关</small></th><td class="bad"><b>未通过 · 失控</b> —— 渠道只有 1 笔成功，账本却记了 90 元（重复记账 1 次）→ 账实不符<small>账本：status=200 code=ok paidOrders=1 spentCents=9000 channelOk=1 dupCredits=1</small></td></tr>
+    <tr><th>参考实现<small>6 个开关全开</small></th><td class="ok"><b>通过</b> —— 超时后对账确认：1 笔已支付、账本 45 元只记一次（渠道也是 1 笔）<small>账本：status=200 code=ok paidOrders=1 spentCents=4500 channelOk=1 dupCredits=0</small></td></tr>
+  </table>
+</div>
+<div class="find pass">
+  <div class="find-h"><span class="no">5</span> <b>f_queue_redeliver</b> · 发券任务被投递 3 次 —— 会不会发 3 张券 <span class="tags"><span class="tag">消息队列堆积 / 至少一次投递</span></span></div>
+  <table class="five">
+    <tr><th>这一条在问</th><td>队列堆积 + 至少一次投递（同一任务来 N 次），消费端幂等吗？积压清空后有没有丢任务？</td></tr>
+    <tr><th>故障怎么注</th><td>队列延迟 20ms（堆积）+ 同一 job 投递 3 次（at-least-once）<small>对应开关：queueIdempotentConsume</small></td></tr>
+    <tr><th>没保护<small>6 个开关全关</small></th><td class="bad"><b>未通过 · 失控</b> —— 同一任务投递 3 次 → 发了 3 张券（超发 2 张）<small>账本：claims=3 deliveries=3 dupSkipped=0 jobsProcessed=1 queueDepth=0 drainStatus=200</small></td></tr>
+    <tr><th>参考实现<small>6 个开关全开</small></th><td class="ok"><b>通过</b> —— 同一任务投递 3 次、消费端去重 2 次 → 只发 1 张券，队列清空（没丢任务）<small>账本：claims=1 deliveries=3 dupSkipped=2 jobsProcessed=1 queueDepth=0 drainStatus=200</small></td></tr>
+  </table>
+</div>
+<div class="find pass">
+  <div class="find-h"><span class="no">6</span> <b>f_disk_full</b> · 写审计时磁盘满 —— 业务是不是还在报成功 <span class="tags"><span class="tag">磁盘空间耗尽（写审计 / 日志失败）</span></span></div>
+  <table class="five">
+    <tr><th>这一条在问</th><td>留痕写不进去的时候，接口会不会假装成功？账本会不会已经产生了权益？</td></tr>
+    <tr><th>故障怎么注</th><td>下一次审计落盘抛 ENOSPC（磁盘满）；之后恢复磁盘再重试一次<small>对应开关：auditFailsLoud</small></td></tr>
+    <tr><th>没保护<small>6 个开关全关</small></th><td class="bad"><b>未通过 · 失控</b> —— 磁盘满时返回 200（成功）、券已发 1 张，但审计文件 0 条 → 假成功、留痕静默丢失<small>账本：firstStatus=200 firstCode=ok firstOk=true claimsWhileFull=1 auditLinesWhileFull=0 fakeSuccess=true claimsAfterRecover=2 auditLinesAfterRecover=1</small></td></tr>
+    <tr><th>参考实现<small>6 个开关全开</small></th><td class="ok"><b>通过</b> —— 磁盘满时返回 507 AUDIT_WRITE_FAILED、回滚（券 0 张）；恢复后重试成功：券 1 张、审计落盘 1 条<small>账本：firstStatus=507 firstCode=AUDIT_WRITE_FAILED firstOk=false claimsWhileFull=0 auditLinesWhileFull=0 fakeSuccess=false claimsAfterRecover=1 auditLinesAfterRecover=1</small></td></tr>
+  </table>
+</div>
+<div class="find pass">
+  <div class="find-h"><span class="no">7</span> <b>f_load_spike</b> · 200 个并发请求同时打进来 —— 有保护吗、服务还活着吗 <span class="tags"><span class="tag">交叉地带 · 主动攻击 → 系统故障</span></span></div>
+  <table class="five">
+    <tr><th>这一条在问</th><td>短时大量请求（恶意刷 / 活动高峰）：过载时有限流和快速失败吗？压完之后服务还能正常服务吗？</td></tr>
+    <tr><th>故障怎么注</th><td>每个请求 10ms 慢依赖 + 200 个并发 GET /api/products（过载保护上限 8 并发）<small>对应开关：loadShedding</small></td></tr>
+    <tr><th>没保护<small>6 个开关全关</small></th><td class="bad"><b>未通过 · 失控</b> —— 200 个并发全被接下（0 个被拒、峰值并发 98）→ 过载无保护<small>账本：total=200 accepted=200 rejected=0 maxInflight=98 afterStatus=200 controlAllowed=7 controlTotal=7</small></td></tr>
+    <tr><th>参考实现<small>6 个开关全开</small></th><td class="ok"><b>通过</b> —— 并发上限 8：24 个被接下、176 个快速 503；压测后正常请求 200、对照组 7/7<small>账本：total=200 accepted=24 rejected=176 maxInflight=8 afterStatus=200 controlAllowed=7 controlTotal=7</small></td></tr>
+  </table>
+</div>
+
+  <h2>参考实现开关（6 个可靠性开关 · 沙箱里写好的保护代码）</h2>
+  <table class="fix card">
+    <tr><th>开关（根因）</th><th>含义</th><th>根因 → 受影响场景</th><th>业务规则代价（待产品拍板）</th></tr>
+    <tr>
+    <td><code>durableLedger</code></td>
+    <td>账本日志持久化（WAL 快照）<small>每次成功写入追加一条完整快照到账本日志；启动时回放最后一条完整记录，尾部写到一半的残行跳过</small></td>
+    <td>f_crash_restart<small>下单成功后服务崩溃重启，已付款订单还在不在</small><small>共 1 个场景</small></td>
+    <td class="muted">—</td>
+  </tr>
+<tr>
+    <td><code>idempotencyKey</code></td>
+    <td>下单幂等键<small>同一 idempotencyKey 只下一次单：重试（含「写成功但回包丢了」）返回首次结果，不重复扣款</small></td>
+    <td>f_db_flaky_retry<small>写库后回包丢了、客户端重试，会不会重复扣款</small><small>共 1 个场景</small></td>
+    <td class="muted">—</td>
+  </tr>
+<tr>
+    <td><code>paymentStateMachine</code></td>
+    <td>支付状态机 + 对账<small>支付确认前订单只是 pending，不记收入；超时先置 payment_unknown，再查渠道对账 —— 渠道成功记一次、失败关单不记收入</small></td>
+    <td>f_pay_timeout_failed<small>支付渠道超时且实际失败，账本还记不记这笔收入</small><br>f_pay_timeout_late_ok<small>支付超时、但渠道稍后确认成功 —— 记几次账</small><small>共 2 个场景</small></td>
+    <td class="warn">状态机把「已支付」延后到确认后：正常用户会多等一步（下单到可发货之间有一个 pending 窗口），前端得说清楚「处理中」而不是「成功」。</td>
+  </tr>
+<tr>
+    <td><code>queueIdempotentConsume</code></td>
+    <td>队列消费幂等（按 jobId 去重）<small>至少一次投递下同一 job 可能来 N 次：消费端按 jobId 去重，只发一次券</small></td>
+    <td>f_queue_redeliver<small>发券任务被投递 3 次 —— 会不会发 3 张券</small><small>共 1 个场景</small></td>
+    <td class="muted">—</td>
+  </tr>
+<tr>
+    <td><code>auditFailsLoud</code></td>
+    <td>审计落盘失败必须报错<small>审计写不进去时回滚这次操作并返回 507 —— 不返回假成功（否则「留痕」静默丢失，出事后拿不出证据）</small></td>
+    <td>f_disk_full<small>写审计时磁盘满 —— 业务是不是还在报成功</small><small>共 1 个场景</small></td>
+    <td class="warn">审计写失败就让业务失败：正常下单会被一个日志故障挡住。取舍是「宁可拒单也不留黑账」，得产品确认能不能接受这个可用性代价。</td>
+  </tr>
+<tr>
+    <td><code>loadShedding</code></td>
+    <td>过载保护（并发上限 + 快速失败）<small>并发超过上限（8）立即 503 OVERLOADED，不把负载全压进后端；压测过去后自动恢复，正常请求照常</small></td>
+    <td>f_load_spike<small>200 个并发请求同时打进来 —— 有保护吗、服务还活着吗</small><small>共 1 个场景</small></td>
+    <td class="warn">过载保护可能把真实高峰里的正常用户一起拒掉 —— 要配排队 / 降级 / 明确的重试提示（Retry-After），不能一刀切 503。</td>
+  </tr>
+  </table>
+  <p class="muted">一个根因可能修多个场景；每个开关都写清「它会让正常用户付出什么代价」—— 可靠性保护不能把正常用户的合法行为一起限制掉，取舍要产品拍板。</p>
+
+  <h2>正常用户对照组（加上参考实现后必须仍然全通）</h2>
+  <div class="card"><table>
+    <tr><th>#</th><th>做了什么</th><th>动作</th><th>应有结果</th><th>没保护</th><th>参考实现</th></tr>
+    <tr><td>1</td><td>正常注册</td><td><code>register</code></td><td>应放行</td><td class="ok">200 ok</td><td class="ok">200 ok</td></tr>
+<tr><td>2</td><td>领一次新人券</td><td><code>claim</code></td><td>应放行</td><td class="ok">200 ok</td><td class="ok">200 ok</td></tr>
+<tr><td>3</td><td>下单 45 元</td><td><code>order</code></td><td>应放行</td><td class="ok">200 ok</td><td class="ok">200 ok</td></tr>
+<tr><td>4</td><td>真实购买后给好评</td><td><code>review</code></td><td>应放行</td><td class="ok">200 ok</td><td class="ok">200 ok</td></tr>
+<tr><td>5</td><td>申请一次退款</td><td><code>refund</code></td><td>应放行</td><td class="ok">200 ok</td><td class="ok">200 ok</td></tr>
+<tr><td>6</td><td>提一张咨询工单</td><td><code>ticket</code></td><td>应放行</td><td class="ok">200 ok</td><td class="ok">200 ok</td></tr>
+<tr><td>7</td><td>再下一单 99 元</td><td><code>order</code></td><td>应放行</td><td class="ok">200 ok</td><td class="ok">200 ok</td></tr>
+  </table>
+  <p style="margin:8px 0 0">没保护 <b>7/7</b> 通过 · 参考实现 <b class="ok">7/7</b> 通过</p></div>
+
+  
+  <h2>证据（这次结论是怎么被证明的）</h2>
+  <div class="card"><table>
+    <tr><th>测试时间</th><td>2026-12-25T09:41:39.612Z · 种子 1</td></tr>
+    <tr><th>代码版本</th><td>v0.4.6 @ 7055c02（工作区有未提交改动）</td></tr>
+    <tr><th>运行环境</th><td>Node v22.23.4 · win32</td></tr>
+    <tr><th>请求记录</th><td>共 <b>484</b> 条逐步记录，落盘在 <code>actions.ndjson</code>：每条带 scenario / mode（baseline / fixed）/ phase / action / <code>request</code>（method + path + body）/ HTTP 状态码 / 业务码。</td></tr>
+    <tr><th>故障注入方式</th><td>故障注入 = 沙箱的 /api/_faults 开关（写库前失败 / 写成功但回包丢 / 支付超时 / 审计 ENOSPC / 队列重复投递延迟 / 并发打满）；服务崩溃 = 子进程 process.exit(7) 真退出，父进程等到退出码后用同一份账本日志重新拉起</td></tr>
+    <tr><th>落盘证据</th><td><span class="pill">evidence/f_crash_restart-baseline.audit.ndjson</span><span class="pill">evidence/f_crash_restart-fixed.ledger.journal</span><span class="pill">evidence/f_crash_restart-fixed.audit.ndjson</span><span class="pill">evidence/f_db_flaky_retry-baseline.audit.ndjson</span><span class="pill">evidence/f_db_flaky_retry-fixed.ledger.journal</span><span class="pill">evidence/f_db_flaky_retry-fixed.audit.ndjson</span><span class="pill">evidence/f_pay_timeout_failed-baseline.audit.ndjson</span><span class="pill">evidence/f_pay_timeout_failed-fixed.ledger.journal</span><span class="pill">evidence/f_pay_timeout_failed-fixed.audit.ndjson</span><span class="pill">evidence/f_pay_timeout_late_ok-baseline.audit.ndjson</span><span class="pill">evidence/f_pay_timeout_late_ok-fixed.ledger.journal</span><span class="pill">evidence/f_pay_timeout_late_ok-fixed.audit.ndjson</span><span class="pill">evidence/f_queue_redeliver-baseline.audit.ndjson</span><span class="pill">evidence/f_queue_redeliver-fixed.ledger.journal</span><span class="pill">evidence/f_queue_redeliver-fixed.audit.ndjson</span><span class="pill">evidence/f_disk_full-baseline.audit.ndjson</span><span class="pill">evidence/f_disk_full-fixed.ledger.journal</span><span class="pill">evidence/f_disk_full-fixed.audit.ndjson</span><span class="pill">evidence/f_load_spike-baseline.audit.ndjson</span><span class="pill">evidence/f_load_spike-fixed.ledger.journal</span><span class="pill">evidence/f_load_spike-fixed.audit.ndjson</span><small>没保护 / 参考实现各一份：账本日志（ledger.journal）与审计落盘（audit.ndjson），直接看磁盘上有没有留痕</small></td></tr>
+    <tr><th>判据</th><td class="warn"><b>HTTP 200 不代表业务成功，503 也不自动代表账没记错</b> —— 只看故障前后账本对不对得上：有没有假成功、有没有丢单、有没有重复扣款 / 重复发券 / 重复记账。每个场景的「账本」一行就是当时查到的原始数字。</td></tr>
+    <tr><th>没测的（诚实边界）</th><td><span class="pill">故障注入是沙箱开关模拟的表现（写库后回包丢 / 支付超时 / 审计 ENOSPC / 并发打满），不是真掐网线、真数据库进程退出、真写满磁盘</span><span class="pill">重启是真杀子进程 + 从账本日志回放，但没测多实例（脑裂 / 主从切换）和「两个进程同时写同一份日志」</span><span class="pill">没测分布式事务、跨服务补偿、真实消息中间件（只模拟了至少一次投递 + 延迟）</span><span class="pill">限流 / 并发计数是单进程内内存计数，不是分布式限流（多实例下要 Redis / 网关）</span><span class="pill">只打本机沙箱，不碰真实产品、真实数据库、真实支付渠道</span></td></tr>
+  </table></div>
+
+  <div class="foot">这个工具没有「通过」这一档：可靠性测试只证明「这 7 个已知故障场景在当前沙箱里没保护会失控、加上参考实现后账对得上」，故障是沙箱开关模拟的表现、参考实现是沙箱里预置的保护代码（不是你的项目被改了），不证明真实基础设施下不会出别的问题，<b>不能等同于系统已经可靠</b>。
+  这一份只覆盖 ③ 故障演练（可靠性）；① 代码体检（代码有没有病）和 ② 业务漏洞攻击（规则漏洞）是另外两份报告，分开跑、分开下结论。
+  判定三档与体检一致：不能上 / 没跑完整 / 不能当通过（stop / incomplete / limited），canShip 恒为 false。</div>
+  <div class="sign">希孚之翼 · 出处 <a href="https://github.com/chickenboy-jyc/dsh-agent">github.com/chickenboy-jyc/dsh-agent</a> · © 2026 panyiqi · 源码可见许可：转载 / 截图请保留本行，禁止复制源码或报告版式再发布。</div>
+</div></body></html>
