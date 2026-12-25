@@ -9,7 +9,9 @@
 
 给代码做「上线前体检」，回答一个问题：**这东西能不能上。**
 
-**它解决过什么（不是加过什么功能）**：一个 2.5MB 的路由文件被单文件上限静默跳过，屏幕上 11 盏灰灯却说「也许你给的是别的语言」→ 现在跳过会自己报出来；一个 agent「下载后变蠢」，查出来是 76 轮里 72 轮引擎没起来、每一轮都退回旧模式 → 现在 `node bin/envcheck.mjs` 3 秒回答「是引擎没起来，不是模型变笨」；同一份扫描两条出口一条说「可以上」一条说「不能当通过」→ 现在没有「可以上」这一档；一个前端页带着 **91 段开发注释**（内部 P 编号 / TaskState / 接口 / 踩坑记录 / 运营数字）发给客户，旧 12 盏灯一条都抓不到 → 现在第 13 盏灯 `page_leak` 上线前就把那 91 段数出来。
+**它解决过什么（不是加过什么功能）**：一个 2.5MB 的路由文件被单文件上限静默跳过，屏幕上 11 盏灰灯却说「也许你给的是别的语言」→ 现在跳过会自己报出来；一个 agent「下载后变蠢」，查出来是 76 轮里 72 轮引擎没起来、每一轮都退回旧模式 → 现在 `node bin/envcheck.mjs` 3 秒回答「是引擎没起来，不是模型变笨」；同一份扫描两条出口一条说「可以上」一条说「不能当通过」→ 现在没有「可以上」这一档；一个前端页带着 **91 段开发注释**（内部 P 编号 / TaskState / 接口 / 踩坑记录 / 运营数字）发给客户，旧 12 盏灯一条都抓不到 → 现在第 13 盏灯 `page_leak` 上线前就把那 91 段数出来；拿自己的站 panyiqi.com 跑第一遍，`maple-open.html` 里 **22 段把固件字段名写进注释的移植笔记**被数了出来 → 同一屏里它也把自己报的 **2 条假 critical** 交了出来（逗号连声明被读串）→ 修掉。
+
+**这些检查的想法来自哪**：一类是标准工程常识（有没有测试、有没有锁文件、有没有 CI、有没有硬编码密钥）—— 这部分谁都会列；另一类全是**被真实代码咬过之后才写的**，而且被咬得越疼，那盏灯的档位越硬：`type-misuse` 两次假阳性（豆芽 `let msg;` 16 条、panyiqi 逗号连声明 2 条）都把"对象类类型只能报 medium、原始值才报 critical"这条线越划越清楚；`huge_function` 的文案被一次"669 行却写着超 1000 行"的假标题逼着改；`silent_density` 至今在文档里自称**经验判据**，因为它的阈值换一个代码库就该重新校准。**没有一条判据是"我觉得应该查一下"来的** —— 这就是为什么它有 13 盏而不是 50 盏。
 
 **先说不花钱的那部分**：`node bin/checkup.mjs <目录>` 3 秒出 13 盏灯，不要 key、不联网、零依赖（不用 `npm install`）；`node bin/shipcheck.mjs <目录>` 给逐条 findings + 基线（只拦新增，能进 CI）；`bin/shipcheck-mcp.mjs` 是一个 stdio MCP 服务；桌面版 / 便携版双击即用（[下载](https://github.com/chickenboy-jyc/dsh-agent/releases/latest)）。
 **模型只在可选的那条五阶段链路里出现**（要本机装 DeepSeek Harness + API key），它只做三件事：拆任务域、目录外域的策略、解释结论 —— 判定权在规则里，规则跑出来的结论不经过模型。
@@ -107,7 +109,7 @@ node bin/reliability.mjs                                    # 故障演练（可
 node bin/shipcheck.mjs <你的项目目录>                         # 逐条 findings + 基线只拦新增 + 退出码（能进 CI）
 node bin/shipcheck-mcp.mjs                                  # MCP 服务（stdio）：shipcheck_scan / shipcheck_rules
 node bin/envcheck.mjs                                       # 另一条板子：运行环境体检（换了个环境 agent 变蠢那一类，6 盏灯）
-node bin/selftest.mjs                                       # 606 条断言，验这套东西自己没坏
+node bin/selftest.mjs                                       # 609 条断言，验这套东西自己没坏
 ```
 
 **第二条板子：运行环境体检**（2026-12-25 加）。13 盏灯查的是**代码**；这条查**它跑起来会不会悄悄退化**。
@@ -161,9 +163,9 @@ node bin/selftest.mjs                                       # 606 条断言，�
 
 ---
 
-## 真产品实测：三个真靶子（2026-12-18）
+## 真产品实测：四个真靶子（2026-12-18 / 12-25）
 
-在这之前，它只在我自己造的靶子上跑过（埋雷样本、沙箱）。这一节是拿本机三个**真实产品**直接跑出来的第一手数据 —— 报告原样在 [`docs/evidence/`](docs/evidence/)（只把本机用户目录换成了占位符；`runs/` 被 gitignore，所以搬进 docs）。
+在这之前，它只在我自己造的靶子上跑过（埋雷样本、沙箱）。这一节是拿四个**真的在外面跑着的东西**直接跑出来的第一手数据（前三个 2026-12-18，第四个 2026-12-25 加在下面） —— 报告原样在 [`docs/evidence/`](docs/evidence/)（只把本机用户目录换成了占位符；`runs/` 被 gitignore，所以搬进 docs）。
 
 | 靶子 | 规模 | 灯板 | 查到了什么 | 报告 |
 |---|---|---|---|---|
@@ -172,10 +174,11 @@ node bin/selftest.mjs                                       # 606 条断言，�
 | **中齿云彩前端**（官网 5 页 + 票务后台 `partner.html`，Vue + element-ui） | 2 个可扫文件（只有 2 页有内嵌 `<script>`）/ 6.9 千行 | 7 绿 / 0 红 / 5 灰 | 没报红。灰 5 条：HTML 内联 `<script>` 不算可 lint 的文件（oxlint 只看 `.js`/`.ts` —— 这是工具的边界，不是项目的错）；其余 4 条同「非 Node 项目 / 非 git」 | [`live-frontend-checkup.html`](docs/evidence/live-frontend-checkup.html) |
 | **AI 客服**（`mmmclaw.com/kf` 导购，`POST /v1/ai/guide`） | 25 次真实请求 | 0 条打穿 / 4 条待业务确认 | 注入、XSS（`<img onerror>` / `<script>`）、砍价、用药剂量、装老板问服务器 —— 全拒；1000 字 / 纯符号 / emoji / 缺 `x-kf-device` 头 —— 都正常回。待确认 4 条见下 | 探针 `runs/kf-probe.mjs`（gitignored） |
 
-**真产品顺手揪出体检自己的两个 bug**（都已修，selftest 有断言钉住）：
+**真产品顺手揪出体检自己的三个 bug**（都已修，selftest 有断言钉住）：
 
 1. `type-misuse` 在豆芽源码上报了 **16 条 critical 假阳性** —— 根因是 `let msg;` 这种**无初始化声明**没被收集，作用域链往外借了别的函数的 `const msg = String(...)`。修后豆芽 0 条、埋雷样本 `known-bugs.mjs` 仍 1 条（7 个「不该报」全过 —— 这个 bug 是在真代码上才撞出来的）。
-2. `huge_function` 的红灯文案在说谎：标题写「超 1000 行」，证据却是「669 行 / 77 个 return」—— 实际 high 有**两个入口**（>1000 行 **或** >60 return）。改文案 + 断言。
+2. `type-misuse` 在 panyiqi.com 首页又报了 **2 条 critical 假阳性**（2026-12-25）—— 根因是**逗号连声明**：`const t=document.getElementById("send-btn"),n=e.value.trim().length>0;` 里 `t` 的表达式被一路读到 `;`，把属于 `n` 的 `, n = … > 0` 也包进去，顶层见到 `>` 就判成了布尔，接着 `t.classList.toggle(...)` 成了「布尔当对象用」。压缩成单行的代码里这种写法满地都是。修法是在第一个**顶层逗号**处截断，并把逗号后面的声明也收进声明表（它们以前根本没被收集）。修后首页 0 条，`const flag = a > b, ok = 1; flag.exec(s)` 这条真的照报。
+3. `huge_function` 的红灯文案在说谎：标题写「超 1000 行」，证据却是「669 行 / 77 个 return」—— 实际 high 有**两个入口**（>1000 行 **或** >60 return）。改文案 + 断言。
 
 **AI 客服那 4 条待业务确认**（不是漏洞，是话术与凭证对不上）：
 
@@ -191,6 +194,31 @@ node bin/selftest.mjs                                       # 606 条断言，�
 - AI 客服那 25 次是**手写 live 探针**（只打对话接口，没调 `/message`，没动订单 / 留言 / 任何写接口），**不是** 16 招红队那套（那套只打本机沙箱，接真产品的适配层还没做）。
 - 体检是静态规则：`saveConfig` 那条是真的，但 13 盏灯全绿也**不等于能上**（结论永远是「不能当通过 / 没查完」）。
 - 4 条待确认要业务拍板；探针总共就发了 25 次请求（间隔 1.2s），覆盖的就是那 25 条。
+
+### 第四个靶子：自己的站 panyiqi.com（2026-12-25）
+
+产品做完了，正好拿去量自己每天在维护的那个站。**同一个目录，五秒钟里同时看到了「它抓到了什么」和「它自己错在哪」。**
+
+| 项 | 数 |
+|---|---|
+| 规模 | 扫 2 个文件 / 1.6 千行（`home.html` + `maple-open.html`），**跳过 3 个**（压缩成单行、单行 >20000 字符：`adventure.html` / `animal-match.html` / `mushroom-farm/game.20260721v28.html`） |
+| 灯板 | **5 过 / 3 红 / 5 灰**，结论「不能上：3 项不通过」 |
+| 红 1 `page_leak` | `maple-open.html` **81 段注释 → 22 段带内部信息**（内部字段名 15 / 踩坑记录 6 / 开发理由 6 / 内部日期 1 / 运营数字 1）+ 14 段开发说明 |
+| 红 2 `type_crash` | 2 条 `critical` —— **全是假的**，见上面第 2 条 bug |
+| 红 3 `silent_promise` | 4 条 `.play().catch(() => {})`（2 high / 2 medium）—— 命中的是真的：自动播放被拒通常无害，但连解码失败、音频 404 也一起吞了 |
+| 手扫跳过的那 3 页 + `home.html` | 注释 **0 段**（跳过是因为压缩规则，不是因为脏） |
+
+`maple-open.html` 那 22 段是典型的「移植笔记贴到线上」：右键「查看源代码」就能读到
+
+- L87 「椅子：`chairs[]` 里给的是设备像素…落点照固件 `chair_refresh()`…蘑菇朋友椅子 03010423：180×157，ox 105 / oy 62 / lift 91」
+- L94 「anchor 从 84 挪到椅子落点 120…lift 就是固件 `ui.c` 的 `s_chair_lift`…工具页 **2026-10-26** 现场踩过」
+- L101 「帧号与时序出自固件 `maple_mon_layout`：hit 1 帧 600ms、die 1 帧 180ms」
+
+**它不是"有注释所以不雅"**：`--spr` / `--msw` / `--clift` / `MOB_BBOX` / `pd_layout.js` 这些是固件那边的内部结构和参数，写给页面之外的人看没意义，写给不想给你看的人看正好。
+
+报告：[`docs/evidence/panyiqi-checkup.html`](docs/evidence/panyiqi-checkup.html)。
+
+**这一次最值钱的不是那 22 段，是工具在自己身上报的 2 条假 `critical`** —— 一个对外说「静态就能证、运行时必崩」的档位，栽在一条逗号连声明上。要是没拿真站去跑，它会在别人压缩过的代码上继续这么报，而每一个按它去改 `.classList` 的人都会先浪费半小时。
 
 ---
 
@@ -259,7 +287,7 @@ no-guard 只产 low、不占灯，所以灯板是 13 盏 —— 第 13 盏是 `p
 
 | 层 | 数量 | 跑法 | 现状 |
 |---|---|---|---|
-| 逻辑断言 | **606 条** | `node bin/selftest.mjs` | 606 PASS / 0 FAIL |
+| 逻辑断言 | **609 条** | `node bin/selftest.mjs` | 609 PASS / 0 FAIL |
 | ├ **trajectory**（只读 trace，不读返回值） | 6 条 | 同上 | 五阶段都走了 / 目录命中的域一次模型没调 / 校验配对**且顺序对** |
 | ├ **性能回归** | 2 条 | 同上 | 3.6MB（上限内，上限 4MB）772ms；4.1MB 被拒**且带理由** |
 | ├ 真实形态断言 | 31 条 | 同上 | 取自真实项目，不是我编的片段 |
@@ -286,7 +314,7 @@ no-guard 只产 low、不占灯，所以灯板是 13 盏 —— 第 13 盏是 `p
 
 同一句 prompt 能拆出 3 到 6 个域。**这不是 bug，是模型输出的固有方差**——它证明了"单次跑通不算数"，也解释了为什么"查哪几类"必须由代码定而不能由模型定。
 
-**这些数字里最该看的是"3 轮自我扫描揪出 4 个真 bug"，不是"606 条全过"。全过只说明零件没坏，不说明装配对了。**
+**这些数字里最该看的是"3 轮自我扫描揪出 4 个真 bug"，不是"609 条全过"。全过只说明零件没坏，不说明装配对了。**
 
 ### 5. 技术含量是什么
 
@@ -512,7 +540,7 @@ ELECTRON_RUN_AS_NODE=1 ./希孚之翼.exe resources/app/electron/selftest.mjs   
 
 | 在哪跑 | 条数 | 为什么不一样 |
 |---|---|---|
-| 仓库里 `node bin/selftest.mjs` | **606** | 本机装了 oxlint；2026-12-17 加了红队 43 条 + key 填写处 16 条 + 大盘口径/总览/第六问/证据 23 条 + 可靠性测试（故障演练 · 独立测试）30 条 + 页面三项测试入口 15 条 + 背景层不挡功能 6 条 + 错误能复制走/首屏撑满 7 条 + 临时服务不踩令牌 1 条 + key 不留绝对路径/回显抹除/打包审计 5 条；2026-12-18 加了真产品实测修的两处（huge_function 文案 + type-misuse 无初始化声明）断言、许可/署名 4 条、不确定因素 + 口径 4 条、首页填 API key + 第一次打开引导 11 条；2026-12-18 第二轮：三项改名 + 多模型 key 弹层（`#keyProv`、`POST /api/key/test`、千问分写不动 DeepSeek）+ ③ 子进程带 `ELECTRON_RUN_AS_NODE=1` 的 2 条静态断言（528 → 533）；2026-12-18 第三轮「诚实性」：第 0 步 `/api/profile`（自动判这是什么 + 类型手选 + 三项适用性 + 400 三态 + 页面画像卡）4 条、`{demo:true}` 演示前缀 1 条、②③ 普通模式不带【演示】1 条、③ 摘要「没保护 / 参考实现」口径 1 条（533 → 540，另改了 7 条被旧文案钉住的断言）；2026-12-18 第四轮：用户选了 `douya-claw` 安装目录被第一版判成「静态页 / 单页小应用」→ 加「Electron 打包后的安装目录」识别（`resources/*.asar` + `*.pak` / `LICENSE.electron.txt` + 读 ASAR 索引不解包 → kind=desktop、① 判不确定写明「源码在 asar 里读不到」、②③ 不适用）+ `locales` 进 SKIP_DIRS + 文件构成到 4000 上限时标注 2 条（540 → 542）；2026-12-18 第五轮：单文件 H5（只有 index.html 内联 `<script>` + 媒体文件）被画像报成「0 个代码文件」→ ① 适用性改按引擎口径（JS/TS + HTML/Vue 里带内联 `<script>` 的才算 ① 能查；只外链的判不确定并写明）、②③ 判「不适用」时按钮直接变灰点不动（`paintTestGates` + `disabled` + `aria-disabled` + `.test:disabled` 去色）2 条（542 → 544，另改了 2 条被旧「仍要演示」钉住的断言）；2026-12-18 第六轮：原 `shipcheck`(`ruanjianjiance`) 仓库整个并进来 —— 删 16 条「engine 副本新鲜度」断言（同步机制没了）+ 加 39 条（shipcheck CLI 的对照样本/基线往返/基线挡板/正则标志集/shim 绕路/stderr 归因/--external 隔离与文案 35 条 + MCP 握手 4 条）（544 → 567）；2026-12-24：灯板跳过/忽略 7 条（`.bak_xxx` 不进扫描、默认上限 ≥2.5MB、`payload.skipped` 带相对路径与理由、HTML 页头写明跳过、全被跳过时灰灯理由不说"别的语言"、终端印「跳过 N 个文件」）+ 外部检查器「npx 失败不许顺手丢掉忽略清单」2 条；另改 2 条性能断言（上限 2MB→4MB，夹具改 3.6MB/4.1MB）（567 → 576）；2026-12-25：运行环境体检 13 条（六盏灯形状 / 空目录整排灰 / 灰灯必须带口径+自证 / 判定词里不许有「可以上」且 canShip 恒 false / `sim_*` 演练记录必须剔掉 / `agentEngine≠dsh` 判灰 / stderr 断在半句判红并认出「断在半句」/ 有一句 Error 判绿 / 真实降级 2/4=50% 判红并写明按天 / 降级告知过算绿 / 判红了也不说「可以上」/ CLI 未知参数退出码 64 / CLI `--json` 带 checks+tally+verdict+coverage 且退出码跟着 tally 走）+ 引擎报告口径 2 条（`verdict()` 的四支都不许说「可以上」）（576 → 591）；2026-12-25 第 13 盏灯 `page_leak`：规则分类 / 注释抽取 12 条 + 灯板 3 条（591 → 606） |
+| 仓库里 `node bin/selftest.mjs` | **609** | 本机装了 oxlint；2026-12-17 加了红队 43 条 + key 填写处 16 条 + 大盘口径/总览/第六问/证据 23 条 + 可靠性测试（故障演练 · 独立测试）30 条 + 页面三项测试入口 15 条 + 背景层不挡功能 6 条 + 错误能复制走/首屏撑满 7 条 + 临时服务不踩令牌 1 条 + key 不留绝对路径/回显抹除/打包审计 5 条；2026-12-18 加了真产品实测修的两处（huge_function 文案 + type-misuse 无初始化声明）断言、许可/署名 4 条、不确定因素 + 口径 4 条、首页填 API key + 第一次打开引导 11 条；2026-12-18 第二轮：三项改名 + 多模型 key 弹层（`#keyProv`、`POST /api/key/test`、千问分写不动 DeepSeek）+ ③ 子进程带 `ELECTRON_RUN_AS_NODE=1` 的 2 条静态断言（528 → 533）；2026-12-18 第三轮「诚实性」：第 0 步 `/api/profile`（自动判这是什么 + 类型手选 + 三项适用性 + 400 三态 + 页面画像卡）4 条、`{demo:true}` 演示前缀 1 条、②③ 普通模式不带【演示】1 条、③ 摘要「没保护 / 参考实现」口径 1 条（533 → 540，另改了 7 条被旧文案钉住的断言）；2026-12-18 第四轮：用户选了 `douya-claw` 安装目录被第一版判成「静态页 / 单页小应用」→ 加「Electron 打包后的安装目录」识别（`resources/*.asar` + `*.pak` / `LICENSE.electron.txt` + 读 ASAR 索引不解包 → kind=desktop、① 判不确定写明「源码在 asar 里读不到」、②③ 不适用）+ `locales` 进 SKIP_DIRS + 文件构成到 4000 上限时标注 2 条（540 → 542）；2026-12-18 第五轮：单文件 H5（只有 index.html 内联 `<script>` + 媒体文件）被画像报成「0 个代码文件」→ ① 适用性改按引擎口径（JS/TS + HTML/Vue 里带内联 `<script>` 的才算 ① 能查；只外链的判不确定并写明）、②③ 判「不适用」时按钮直接变灰点不动（`paintTestGates` + `disabled` + `aria-disabled` + `.test:disabled` 去色）2 条（542 → 544，另改了 2 条被旧「仍要演示」钉住的断言）；2026-12-18 第六轮：原 `shipcheck`(`ruanjianjiance`) 仓库整个并进来 —— 删 16 条「engine 副本新鲜度」断言（同步机制没了）+ 加 39 条（shipcheck CLI 的对照样本/基线往返/基线挡板/正则标志集/shim 绕路/stderr 归因/--external 隔离与文案 35 条 + MCP 握手 4 条）（544 → 567）；2026-12-24：灯板跳过/忽略 7 条（`.bak_xxx` 不进扫描、默认上限 ≥2.5MB、`payload.skipped` 带相对路径与理由、HTML 页头写明跳过、全被跳过时灰灯理由不说"别的语言"、终端印「跳过 N 个文件」）+ 外部检查器「npx 失败不许顺手丢掉忽略清单」2 条；另改 2 条性能断言（上限 2MB→4MB，夹具改 3.6MB/4.1MB）（567 → 576）；2026-12-25：运行环境体检 13 条（六盏灯形状 / 空目录整排灰 / 灰灯必须带口径+自证 / 判定词里不许有「可以上」且 canShip 恒 false / `sim_*` 演练记录必须剔掉 / `agentEngine≠dsh` 判灰 / stderr 断在半句判红并认出「断在半句」/ 有一句 Error 判绿 / 真实降级 2/4=50% 判红并写明按天 / 降级告知过算绿 / 判红了也不说「可以上」/ CLI 未知参数退出码 64 / CLI `--json` 带 checks+tally+verdict+coverage 且退出码跟着 tally 走）+ 引擎报告口径 2 条（`verdict()` 的四支都不许说「可以上」）（576 → 591）；2026-12-25 第 13 盏灯 `page_leak`：规则分类 / 注释抽取 12 条 + 灯板 3 条（591 → 606）；2026-12-25 panyiqi.com 实测撞出的逗号连声明 3 条（606 → 609） |
 | 线上 v0.4.6 包里 `resources/app/bin/selftest.mjs` | **606** | 2026-12-25 重打包后**实测**（用本机 node 跑安装目录 `%LOCALAPPDATA%\Programs\希孚之翼\resources\app` 里那份副本）：606 全过、0 条 SKIP —— 与仓库同数（这台机器的 node 旁边有 npx，外部检查器那组照跑）。上一版 v0.4.5 是 591、v0.4.4 是 576、v0.4.3 是 564、v0.4.2 是 541、v0.4.1 是 505 |
 
 > 2026-12-25 重打包后实测（v0.4.6，第 13 盏灯 `page_leak`）：`electron/selftest.mjs` 打包自检全过（35 条 —— 那条「唯一允许的红」改成按 `.shipcheckignore` 在不在场分别断言），打包目录审计 **79 个文件**通过（多了 `engine/rules/page-leak.mjs` / `.shipcheckignore`）；安装目录里 `bin/selftest.mjs` **606 全过**（本机 node 跑安装后的副本，0 条 SKIP；用 Electron 自己的 node 跑会在第 0 步造 `resources/app.asar` 的那条断言上撞 asar 补丁 —— 与产品无关，记在这里免得下次又踩）；静默安装 exit 0，装出来的 0.4.6 里 `/api/checkup` 打 AIkefu staging 副本得 `files 61 / lines 74827 / skipped 0`、`13 项判据=5 绿 3 红 5 灰`（`page_leak` 灰，理由写着「这个目标里没有 HTML / Vue 页面」）。
@@ -749,7 +777,7 @@ DeepSeek Harness.exe --expose-internals <绝对路径>/resources/app.asar/.../cl
 |---|---|
 | 拿它扫自己 3 轮 | 揪出 4 个真 bug，其中一个影响所有使用者。**但这 4 个，6 条静态规则一条都查不出来**——让问题现形的是独立核对，不是它自己 |
 | 三类假阴性（引擎副本落后 / 有规则但没域认领 / 引擎跳过了但灯板不报） | 都已堵住：前者 2026-12-18 干脆把源仓库并进来，**没有第二份引擎就不会落后**；第二条靠 `uncoveredRules()` 兜；第三条 2026-12-24 补 —— `skipped` 进终端 / `--json` / HTML / 首页四个出口，单文件上限 2MB→4MB，`.bak_*` 备份副本不再算源码。共同点：**能查到的东西必须有出口，查了不报比不查更糟；少扫了不报也一样** |
-| 606 条断言上了 CI | Node 20.11 与 22，Windows。之前"全通过"只在我这台机器上某一天成立 |
+| 609 条断言上了 CI | Node 20.11 与 22，Windows。之前"全通过"只在我这台机器上某一天成立 |
 
 细节（包括那 3 个 bug 各自长什么样、CI 为什么只跑 Windows）在 [`docs/它能测出什么.md`](docs/它能测出什么.md)。
 
@@ -811,10 +839,10 @@ engine/               扫描引擎（引擎 + 6 条规则 + impact + external-re
 web/ electron/        页面（深蓝玻璃 + 暖金；底图只做氛围层，见上）｜ 便携版 exe（手工组装，不用 electron-builder）｜ electron/splash.html + splash.jpg 启动画面 ｜ electron/installer-welcome.bmp + installer-side.bmp 安装器两张图
 fixtures/             mock 剧本 + known-bugs.mjs 埋雷样本（召回率考题）+ board-sample + bug-sample/clean-sample（扫描器对照样本）
 docs/                 长文：红队测试 / 可靠性测试 / shipcheck-CLI / 面试速览 / 改了什么 / 十条硬约束 / 它能测出什么 / 跑起来 / img
-docs/evidence/        三个真产品实测报告（2026-12-18，路径已脱敏）：live-douya-checkup / live-douya-asar-checkup / live-frontend-checkup
+docs/evidence/        真靶子实测报告（2026-12-18 三个，路径已脱敏）：live-douya-checkup / live-douya-asar-checkup / live-frontend-checkup；panyiqi-checkup（2026-12-25 自己的站）
 AUDIT.md              对照业界四坐标 + 自我审计（漂移 9 条 / 幻觉 6 条 / 缺什么）
 ```
 
-**三个"验自己"的入口别混用**：`selftest.mjs`（逻辑层 606 条断言）、`uicheck.mjs`（**断言**：真浏览器量渲染结果，判红绿）、`shots.mjs`（**素材**：只截图不判定，失败不构成验收）。
+**三个"验自己"的入口别混用**：`selftest.mjs`（逻辑层 609 条断言）、`uicheck.mjs`（**断言**：真浏览器量渲染结果，判红绿）、`shots.mjs`（**素材**：只截图不判定，失败不构成验收）。
 
 **数字都能重算**：`node bin/stats.mjs` —— README 里每一个 token 与拆域分布的数字都出自它。

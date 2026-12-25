@@ -1,0 +1,242 @@
+<!DOCTYPE html>
+<html lang="zh-CN"><head><meta charset="utf-8">
+<!-- 死灯板也必须是"先给判定、再给灯"：截图转出去只剩这一屏，
+     灯板计数（通过 12 / 不通过 0）单看就是"没事"，判定句和 6 类盲区必须跟着走。 -->
+<title>体检灯板 · 希孚之翼 · panyiqi-site</title>
+<style>
+  :root{--ink:#1d1d1f;--sub:#6e6e73;--line:#e5e5e7;--bg:#fff}
+  *{box-sizing:border-box}
+  body{margin:0;padding:32px 20px 64px;background:var(--bg);color:var(--ink);
+       font:15px/1.6 -apple-system,BlinkMacSystemFont,"Segoe UI","PingFang SC","Hiragino Sans GB","Microsoft YaHei",sans-serif}
+  .wrap{max-width:860px;margin:0 auto}
+  h1{font-size:22px;font-weight:600;margin:0 0 6px;letter-spacing:-.01em}
+  .meta{color:var(--sub);font-size:13px;margin-bottom:24px}
+  .tally{display:flex;gap:10px;margin-bottom:16px;flex-wrap:wrap}
+  .pill{padding:10px 18px;border-radius:12px;font-size:14px;font-weight:500}
+  .verdict{border-left:4px solid #e08e00;background:#fff8e6;color:#5f4300;padding:12px 16px;border-radius:10px;margin:0 0 18px;font-size:14px;font-weight:550}
+  .verdict.bad{border-left-color:#c62828;background:#fdecea;color:#8a1c1c}
+  .scope{font-size:13px;color:var(--sub);margin:0 0 24px;padding:12px 16px;border:1px solid var(--line);border-radius:12px}
+  .scope b{display:block;color:var(--ink);font-weight:600;margin-bottom:6px}
+  .scope ul{margin:0;padding-left:18px}
+  .scope .hit{margin-top:8px;color:#8a3b12}
+  h2{font-size:14px;font-weight:600;color:var(--sub);margin:28px 0 12px;letter-spacing:.02em}
+  .card{border-radius:12px;padding:14px 16px;margin-bottom:10px}
+  .row{display:flex;align-items:center;gap:10px}
+  .dot{width:10px;height:10px;border-radius:50%;flex:none}
+  .title{font-weight:550;flex:1}
+  .tag{font-size:12px;font-weight:600;flex:none}
+  .detail{color:var(--sub);font-size:13px;margin:6px 0 0 20px;word-break:break-word}
+  .gauge{color:var(--ink);font-size:13px;margin:6px 0 0 20px;padding:8px 10px;background:rgba(0,0,0,.035);border-radius:8px;word-break:break-word}
+  details{margin:8px 0 0 20px}
+  summary{font-size:12px;color:var(--sub);cursor:pointer;list-style:none}
+  summary::-webkit-details-marker{display:none}
+  summary:before{content:"▸ ";display:inline-block;transition:transform .15s}
+  details[open] summary:before{transform:rotate(90deg)}
+  .rule{font-size:12.5px;color:var(--sub);margin-top:8px;padding:10px 12px;background:rgba(0,0,0,.03);border-radius:8px;white-space:pre-wrap}
+  .evs{margin:8px 0 0 20px}
+  .ev{font:12px/1.5 ui-monospace,SFMono-Regular,Menlo,monospace;color:var(--sub);margin-top:4px;word-break:break-all}
+  .foot{color:var(--sub);font-size:12.5px;margin-top:28px;padding-top:16px;border-top:1px solid var(--line)}
+  .sign{color:var(--sub);font-size:12px;margin-top:10px} .sign a{color:inherit}
+</style></head><body><div class="wrap">
+  <h1>体检灯板</h1>
+  <div class="meta">C:\tmp\panyiqi-site<br>2 个文件 / 1.6 千行 · 2026-12-25 08:08:24<br><span style="color:#8a3b12">另有 3 个文件被跳过、没扫到：3 个「单行 20000 字符（压缩特征）」（adventure.html、animal-match.html、mushroom-farm\game.20260721v28.html） —— 这些文件里的问题一条都没看，别当成没问题。</span></div>
+  <div class="tally">
+    <span class="pill" style="background:#e8f5e9;color:#1a7f37">通过 5</span>
+    <span class="pill" style="background:#fdecea;color:#c62828">不通过 3</span>
+    <span class="pill" style="background:#f2f2f2;color:#9e9e9e">不确定因素 5</span>
+  </div>
+  <div class="verdict bad">不能上：3 项不通过</div>
+  <div class="scope">
+    <b>本工具不检查（没查 ≠ 查过没问题）</b>
+    <ul><li>SQL 注入 / 命令注入（规则不做污点追踪，只做有限的拼接形态提示）</li><li>并发竞态（读-改-写之间隔着 await、双花、超卖）</li><li>业务逻辑错（会员反而更贵、第一页跳过 items[0]、金额正负号）</li><li>跨文件数据流（A 文件读失败当空值，B 文件拿它覆盖写回）</li><li>鉴权与越权（谁能调这个接口、ID 能不能猜）</li><li>配置与依赖漏洞（CVE、过期依赖、密钥是否泄漏到仓库外）</li></ul>
+  </div>
+  <h2>会不会崩</h2>
+    <div class="card" style="border-left:4px solid #c62828;background:#fdecea">
+      <div class="row">
+        <span class="dot" style="background:#c62828"></span>
+        <span class="title">没有&quot;静态可证必崩&quot;的类型误用</span>
+        <span class="tag" style="color:#c62828">不通过</span>
+      </div>
+      <div class="detail">2 条</div>
+      
+      <div class="evs"><div class="ev" title="C:\tmp\panyiqi-site\home.html">home.html:204 `t` 声明为布尔，却被当作有 `.classList` 的对象使用</div><div class="ev" title="C:\tmp\panyiqi-site\home.html">home.html:204 `t` 声明为布尔，却被当作有 `.classList` 的对象使用</div></div>
+      <details>
+        <summary>判据（客观）</summary>
+        <div class="rule">严重度 critical 的 type-misuse 条数必须为 0。这类问题的定义是：变量被当成它不可能是的类型用，运行到这行必抛 TypeError</div>
+      </details>
+    </div>
+    <div class="card" style="border-left:4px solid #1a7f37;background:#e8f5e9">
+      <div class="row">
+        <span class="dot" style="background:#1a7f37"></span>
+        <span class="title">没有&quot;读失败当空、覆盖写回&quot;的数据丢失</span>
+        <span class="tag" style="color:#1a7f37">通过</span>
+      </div>
+      <div class="detail">0 条</div>
+      
+      
+      <details>
+        <summary>判据（客观）</summary>
+        <div class="rule">严重度 critical 的 silent-catch 条数必须为 0。这类问题的形态是：读配置/数据失败 → 被兜成一个空值 → 又把空值写回同一个路径，原有内容被静默覆盖</div>
+      </details>
+    </div>
+    <div class="card" style="border-left:4px solid #9e9e9e;background:#f2f2f2">
+      <div class="row">
+        <span class="dot" style="background:#9e9e9e"></span>
+        <span class="title">外部检查器没有 error 级问题</span>
+        <span class="tag" style="color:#9e9e9e">不确定因素</span>
+      </div>
+      <div class="detail">外部检查器没跑成：这个目录里没有它认识的源文件（它只看 .js/.ts 这类，HTML 里的脚本不算）：C:\tmp\panyiqi-site。**这不是通过，是没查**</div>
+      <div class="gauge"><b>口径（可自证）</b>：只数 oxlint / eslint 的 error 级（warning 不计），且必须真的扫到 ≥1 个可 lint 的文件（.js/.ts 这类；HTML 里的内联 &lt;script&gt; 不算，放在 .gitignore 里的目录也不算）。自证：在目标目录跑 `npx oxlint &lt;目录&gt;`，看 number_of_files 和 errors 两个数；number_of_files=0 → 先确认有没有 .js/.ts 文件、是不是被 .gitignore 挡了，没有就把内联脚本拆成 .js 再跑。</div>
+      
+      <details>
+        <summary>判据（客观）</summary>
+        <div class="rule">oxlint/eslint 报出的 error 级（不是 warning）必须为 0。warning 不计入这一项——绝大多数 warning 是风格约定</div>
+      </details>
+    </div><h2>出事看得见吗</h2>
+    <div class="card" style="border-left:4px solid #1a7f37;background:#e8f5e9">
+      <div class="row">
+        <span class="dot" style="background:#1a7f37"></span>
+        <span class="title">静默失败密度在阈值内</span>
+        <span class="tag" style="color:#1a7f37">通过</span>
+      </div>
+      <div class="detail">0 条 / 0.5 千行有效代码 = 0.00（阈值 2.2；文件总行数 1569，注释和空行不计入分母）</div>
+      
+      
+      <details>
+        <summary>判据（经验阈值）</summary>
+        <div class="rule">严重度 high 的 silent-catch 条数 ÷ 千行**有效代码** ≤ 2.2。分母是屏蔽注释后的非空行，不含注释和空行（2026-12-11 才改的，之前用文件总行数）。**为什么是 2.2**：这个阈值原来是 1.5，分母是文件总行数；换成有效代码行之后，同一份代码的密度会整体抬高 —— 实测四个目标的放大倍数是 1.49x / 1.50x / 1.54x / 1.74x（典型 1.5x），所以 1.5 × 1.5 ≈ 2.25，取 2.2 略保守。换句话说：2.2 在新口径下，和原来的 1.5 在旧口径下是同一个意思。**它仍然是经验值，不是定律**：原来的两个锚点是&quot;本仓库 1.33（逐条核过，多数是刻意的兜底：读不到日志文件、清理临时目录这类失败了也无所谓的地方）&quot;和&quot;一个真实 Electron 项目 2.78（抽样确认大部分是真的失败不留痕）&quot;，两者都按旧口径测得。它可调，但调之前请先看抽样，别为了让灯变绿去改数字</div>
+      </details>
+    </div>
+    <div class="card" style="border-left:4px solid #c62828;background:#fdecea">
+      <div class="row">
+        <span class="dot" style="background:#c62828"></span>
+        <span class="title">没有&quot;异步失败被吞掉&quot;</span>
+        <span class="tag" style="color:#c62828">不通过</span>
+      </div>
+      <div class="detail">2 条失败被完全吞掉；另有 2 条只在事件/UI 里留了痕，不计</div>
+      
+      <div class="evs"><div class="ev" title="C:\tmp\panyiqi-site\home.html">home.html:204 异步失败被吞掉（空实现）</div><div class="ev" title="C:\tmp\panyiqi-site\home.html">home.html:204 异步失败被吞掉（空实现）</div></div>
+      <details>
+        <summary>判据（客观）</summary>
+        <div class="rule">严重度 high 的 silent-promise 必须为 0。这类问题的形态是 `.catch(() =&gt; {})` / `.catch(function(){})` —— 失败被吞掉，而外层什么都没留下：不记日志、不重抛、不写用户可见输出。**和&quot;静默失败密度&quot;是两回事**：那一盏只看 `try { } catch { }`，而现代代码里异常越来越少走 try，越来越多走 promise。实测（2026-12-11）：一个 88 行的 H5 小游戏，4 处 `.play().catch(() =&gt; {})`，浏览器拒绝 play → 画面停在第一帧、BGM 不响、进度条却到 100% —— 一处都不会被 try/catch 规则抓到。</div>
+      </details>
+    </div>
+    <div class="card" style="border-left:4px solid #1a7f37;background:#e8f5e9">
+      <div class="row">
+        <span class="dot" style="background:#1a7f37"></span>
+        <span class="title">没有无界缓存</span>
+        <span class="tag" style="color:#1a7f37">通过</span>
+      </div>
+      <div class="detail">0 条会随请求增长的</div>
+      
+      
+      <details>
+        <summary>判据（客观）</summary>
+        <div class="rule">严重度 high 的 unbounded-cache 必须为 0。high 只给&quot;写入点在请求处理函数里&quot;的那种 —— 键取自 req/request/ctx，一个请求一条键，进程活多久涨多久。**纯映射表不算**（`CAT_MAP = {114:&quot;小毛刷&quot;}` 这种分类字典，数量有限，加 clear 反而是错的）。另有 N 条 medium 会在详情里列出，不计入红。</div>
+      </details>
+    </div><h2>能不能维护</h2>
+    <div class="card" style="border-left:4px solid #1a7f37;background:#e8f5e9">
+      <div class="row">
+        <span class="dot" style="background:#1a7f37"></span>
+        <span class="title">没有规模失控的函数</span>
+        <span class="tag" style="color:#1a7f37">通过</span>
+      </div>
+      <div class="detail">0 个</div>
+      
+      
+      <details>
+        <summary>判据（经验阈值）</summary>
+        <div class="rule">严重度 high 的 runaway-function 必须为 0（函数有效代码 &gt;1000 行，或 return &gt;60 个时给 high；200 行起只算 medium，不是红灯）。1000 行是业界常用的&quot;这已经没法靠读代码验证&quot;的分界线，不是硬规矩</div>
+      </details>
+    </div>
+    <div class="card" style="border-left:4px solid #9e9e9e;background:#f2f2f2">
+      <div class="row">
+        <span class="dot" style="background:#9e9e9e"></span>
+        <span class="title">有自动化测试，说得清怎么跑</span>
+        <span class="tag" style="color:#9e9e9e">不确定因素</span>
+      </div>
+      <div class="detail">这个目标不是 Node 项目（没有 package.json），无法判断测试该放哪</div>
+      <div class="gauge"><b>口径（可自证）</b>：不是 Node 项目就看 ①：目录里存在 *.test.* / *.spec.* 或 test/ · tests/ · __tests__/ 目录 → 通过；一个都没有 → 就是没有自动化测试（红），不是不确定。自证：`find &lt;目录&gt; -name &quot;*.test.*&quot; -o -name &quot;*.spec.*&quot; -o -type d -name test`。</div>
+      
+      <details>
+        <summary>判据（客观）</summary>
+        <div class="rule">满足任一即通过：① 有 *.test.* / *.spec.* 文件或 test/ 目录；② package.json 里有可跑的检查脚本（test / selftest / verify / check，且不是占位值）。为什么把 selftest 也算：判据第一版只认 `test` 这个名字，于是本仓库（有 177 条断言的 selftest）被判红 —— 那是**判据窄了，不是没测试**。但另一半也不能装看不见：既然业界习惯 `npm test`，就该真的提供一个 test 别名，别让人猜</div>
+      </details>
+    </div>
+    <div class="card" style="border-left:4px solid #9e9e9e;background:#f2f2f2">
+      <div class="row">
+        <span class="dot" style="background:#9e9e9e"></span>
+        <span class="title">依赖可复现（有锁文件）</span>
+        <span class="tag" style="color:#9e9e9e">不确定因素</span>
+      </div>
+      <div class="detail">没有 package.json，这一项不适用</div>
+      <div class="gauge"><b>口径（可自证）</b>：先看有没有 package.json —— 没有 = 没有第三方依赖声明，本项不适用（不是通过）；有 → 数 dependencies / devDependencies 等是否 &gt; 0，&gt;0 就必须有 package-lock.json / yarn.lock / pnpm-lock.yaml / npm-shrinkwrap.json。自证：`cat package.json` 数依赖，`ls` 同目录看有没有锁文件。</div>
+      
+      <details>
+        <summary>判据（客观）</summary>
+        <div class="rule">**有第三方依赖时**必须有锁文件（package-lock.json / yarn.lock / pnpm-lock.yaml）。零依赖项目不要求 —— 没有依赖就没有&quot;版本漂移&quot;这回事，硬要求只会让人为了消灯去加一个空锁文件。没有 package.json = 不适用</div>
+      </details>
+    </div>
+    <div class="card" style="border-left:4px solid #9e9e9e;background:#f2f2f2">
+      <div class="row">
+        <span class="dot" style="background:#9e9e9e"></span>
+        <span class="title">敏感文件没有被提交</span>
+        <span class="tag" style="color:#9e9e9e">不确定因素</span>
+      </div>
+      <div class="detail">这里不是 git 仓库，判不了&quot;有没有被提交&quot;</div>
+      <div class="gauge"><b>口径（可自证）</b>：只有 git 仓库才判得了「有没有被提交」—— `git ls-files` 的输出里不许有 .env / *.pem / *.key / node_modules / dist / build。自证：`git -C &lt;目录&gt; rev-parse --is-inside-work-tree`；不是仓库 → 到仓库根再跑，或 `git init` 后 `git add -n .` 看会提交什么。</div>
+      
+      <details>
+        <summary>判据（客观）</summary>
+        <div class="rule">.env / node_modules / 构建产物不许出现在 git 跟踪列表里。没有 git 仓库 = 不适用（判不了，不算通过）</div>
+      </details>
+    </div>
+    <div class="card" style="border-left:4px solid #1a7f37;background:#e8f5e9">
+      <div class="row">
+        <span class="dot" style="background:#1a7f37"></span>
+        <span class="title">没有硬编码的密钥</span>
+        <span class="tag" style="color:#1a7f37">通过</span>
+      </div>
+      <div class="detail">扫了 2 个文件（不含注释行）</div>
+      
+      
+      <details>
+        <summary>判据（客观）</summary>
+        <div class="rule">只认四种**形态可证**的东西：① `sk-` 这类厂商前缀 + 20 位以上字面量；② PEM 私钥头；③ 带账号密码的连接串（`scheme://user:pass@host`）；④ `apiKey/secret/password/apikey` 后直接跟 16 位以上字面量。**不认裸 `token:`** —— 实测在一个真实项目上，`token: 'no-usable-amendment'` 这种描述性字段值被误判成密钥，而那个仓库里根本没有密钥。判据宁可窄：窄了会漏，漏了至少不制造假警报；宽了会让人直接不信这一项。**注释行不扫** —— 注释里举的例子（`value: 'sk-abcdef...'`）是文档，不是凭据。**连接串两边同时是占位符才跳过**（`user:pass`、`username:password`）—— 文档和模板里全是这种写法；单边是占位符照样报，因为真事故里的账号常常就是 `root`/`admin` 这种默认名。</div>
+      </details>
+    </div>
+    <div class="card" style="border-left:4px solid #9e9e9e;background:#f2f2f2">
+      <div class="row">
+        <span class="dot" style="background:#9e9e9e"></span>
+        <span class="title">有 CI 或一键体检脚本</span>
+        <span class="tag" style="color:#9e9e9e">不确定因素</span>
+      </div>
+      <div class="detail">既不是 git 仓库也没有 package.json，判不了 CI 该放哪</div>
+      <div class="gauge"><b>口径（可自证）</b>：有 .github/workflows/*.yml，或 package.json 的 scripts 里有 lint / test / check / verify / ci → 通过；两样都没有 → 红。自证：`ls .github/workflows` + `cat package.json`。</div>
+      
+      <details>
+        <summary>判据（客观）</summary>
+        <div class="rule">有 .github/workflows/*.yml，或者 package.json 里有 lint/test/check 这类可一键跑的脚本。都没有 = 红</div>
+      </details>
+    </div><h2>会不会漏出去</h2>
+    <div class="card" style="border-left:4px solid #c62828;background:#fdecea">
+      <div class="row">
+        <span class="dot" style="background:#c62828"></span>
+        <span class="title">前端页没把内部信息带出去（注释里没有工单号 / 字段名 / 接口 / 踩坑 / 运营数字）</span>
+        <span class="tag" style="color:#c62828">不通过</span>
+      </div>
+      <div class="detail">2 个页面 · 注释 81 段：**22 段带内部信息**（内部字段名 15 / 踩坑记录 6 / 开发理由 6 / 内部日期 1 / 运营数字 1）；另有 14 段开发说明（多句解释，不算内部信息）</div>
+      
+      <div class="evs"><div class="ev" title="C:\tmp\panyiqi-site\maple-open.html">maple-open.html:87 前端页注释带内部信息（内部字段名）：「椅子：chairs[] 里给的是**设备像素**（生成时就按 307/256 出好图，运行时不再乘 --spr），落点照固件 chair_r…」</div><div class="ev" title="C:\tmp\panyiqi-site\maple-open.html">maple-open.html:94 前端页注释带内部信息（内部字段名/踩坑记录/内部日期）：「坐姿：anchor 从 84 挪到椅子落点 120，并按椅子的 lift 抬起来 —— lift 就是固件 ui.c 的 s_chair_l…」</div><div class="ev" title="C:\tmp\panyiqi-site\maple-open.html">maple-open.html:101 前端页注释带内部信息（内部字段名）：「怪物：stand / hit / die 三层叠在同一格，靠 opacity 切帧。 帧号与时序出自固件 maple_mon_layout：…」</div><div class="ev" title="C:\tmp\panyiqi-site\maple-open.html">maple-open.html:111 前端页注释带内部信息（内部字段名/运营数字）：「落地影子。怪物放大到人的 88% 之后，没有影子会明显「浮」在地面上； 宽度按每只怪的可见宽度给（applyJob 里写 --msw），走 …」</div><div class="ev" title="C:\tmp\panyiqi-site\maple-open.html">maple-open.html:128 前端页注释带内部信息（开发理由）：「.doll 和 .mob 现在都带 z-index（人压怪物、怪物压影子），纸面 UI 必须显式提到最上层， 否则人物倒地旋转时会把 HUD…」</div></div>
+      <details>
+        <summary>判据（客观）</summary>
+        <div class="rule">发给浏览器的页面（.html / .htm / .vue）里，HTML 注释、内联 &lt;script&gt; 注释、&lt;style&gt; 注释不许带着内部信息：工单号（P445）、内部日期（2026-12-18）、内部字段 / 状态名（TaskState / repeat_guard）、接口（/api/…）、踩坑记录（踩过 / 修复前 / 复现 / 实测）、运营数字（94.7% / 562 单 / 3.2 万）、开发理由（用户原话 / 因为…）。像密钥的（sk-… / Bearer … / password=…）算 critical。分区 / 标题注释（`&lt;!-- 灯板 --&gt;`）不算；只写&quot;多句说明&quot;的注释算 medium，不点亮红灯。**单独的 .js 不查** —— 分不清是发给浏览器的包还是后端代码，不算进这一项（写在口径里）</div>
+      </details>
+    </div>
+  <div class="foot">
+    「不确定因素」不是通过 —— 它表示这一项在这次目标上没被判出结果（工具没装 / 不是 git 仓库 / 缺必要信息）。每一条都写了「口径（可自证）」：照着做一遍，它就能变成通过或不通过，而不是一直悬着。<br>
+    这个工具没有「通过」这一档：全绿也只是「这 5 类没报问题」，上面那 6 类它一次都没查。<br>
+    「经验阈值」那几项的数值是可调的，调之前请先看抽样，别为了让灯变绿去改阈值。
+  </div>
+  <div class="sign">希孚之翼 · 出处 <a href="https://github.com/chickenboy-jyc/dsh-agent">github.com/chickenboy-jyc/dsh-agent</a> · © 2026 panyiqi · 源码可见许可：转载 / 截图请保留本行，禁止复制源码或报告版式再发布。</div>
+</div></body></html>

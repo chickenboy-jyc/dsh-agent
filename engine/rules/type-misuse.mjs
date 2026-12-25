@@ -17,6 +17,31 @@ export const title = '把变量当成它不可能是的类型用';
 
 export const lastStats = { decls: 0, skippedLet: 0, usagesChecked: 0, skippedScope: 0 };
 
+// 第一条**顶层**逗号的位置（字符串 / 注释里、括号里的逗号不算）。
+//
+// 为什么必须有：一个 `const` 后面可以跟好几个声明 ——
+//   const t=document.getElementById("send-btn"), n=e.value.trim().length>0;
+// readExpression 会一路读到 `;`，把属于 n 的 `, n = … > 0` 也并进 t 的表达式里，
+// 于是 literalType 在顶层看到 `>` → 判成 boolean → `t.classList.toggle(...)`
+// 被报成「t 声明为布尔，却被当作有 .classList 的对象使用」critical。
+// 实测（2026-12-25，panyiqi.com 首页，压缩成单行的第 204 行）：2 条 critical 全是这么来的，
+// 而那行 `t` 是 getElementById 拿到的 DOM 对象，代码完全正确。
+// 压缩过的代码里逗号连声明满地都是，所以这条必须在这里截断，而不是等 literalType 自己"猜"。
+function topCommaAt(s) {
+  const m = maskSource(s);
+  let depth = 0;
+  for (let i = 0; i < m.length; i++) {
+    const c = m[i];
+    if (c === '(' || c === '[' || c === '{') depth++;
+    else if (c === ')' || c === ']' || c === '}') { if (depth === 0) break; depth--; }
+    else if (depth === 0) {
+      if (c === ',') return i;
+      if (c === ';') break;
+    }
+  }
+  return -1;
+}
+
 export function run(file, src) {
   const masked = maskSource(src);
   const lines = readLines(src);
@@ -37,11 +62,29 @@ export function run(file, src) {
   let m;
   while ((m = headRe.exec(masked)) !== null) {
     const kind = m[1];
-    const name = m[2];
-    if (kind !== 'const') { lastStats.skippedLet++; decls.push({ name, offset: m.index, line: lineOf(m.index), type: null, rhs: `(${kind})` }); continue; }
-    const rhsRaw = readExpression(src, m.index + m[0].length);
-    const t = literalType(rhsRaw);
-    decls.push({ name, offset: m.index, line: lineOf(m.index), type: t, rhs: rhsRaw.trim().slice(0, 60) });
+    const name0 = m[2];
+    if (kind !== 'const') { lastStats.skippedLet++; decls.push({ name: name0, offset: m.index, line: lineOf(m.index), type: null, rhs: `(${kind})` }); continue; }
+    // 逗号连声明（`const a = f(), b = x > 1;`）：readExpression 会把 b 的那段也读进来，
+    // 所以在第一个顶层逗号处截断，并接着把逗号后面的声明一个个拆出来 ——
+    // 拆出来的名字同样进 decls（否则它会像当年 `let msg;` 那样靠作用域链往外借类型）。
+    const base = m.index + m[0].length;
+    let cur = base;            // 当前这段 rhs 在 src 里的起点
+    let name = name0;
+    let off = m.index;
+    let rhsRaw = readExpression(src, base);
+    for (;;) {
+      const cut = topCommaAt(rhsRaw);
+      const part = cut === -1 ? rhsRaw : rhsRaw.slice(0, cut);
+      decls.push({ name, offset: off, line: lineOf(off), type: literalType(part), rhs: part.trim().slice(0, 60) });
+      if (cut === -1) break;
+      const rest = rhsRaw.slice(cut + 1);
+      const nm = rest.match(/^\s*([A-Za-z_$][\w$]*)\s*=\s*/);
+      if (!nm) break;                       // 下一个不是 `名字 = …`（解构 / 别的形态）→ 不猜
+      off = cur + cut + 1 + nm[0].search(/[A-Za-z_$]/);
+      cur = cur + cut + 1 + nm[0].length;
+      name = nm[1];
+      rhsRaw = rest.slice(nm[0].length);
+    }
   }
   // for (const c of list) / for (const k in obj)
   const forOfRe = /\b(?:const|let|var)\s+([A-Za-z_$][\w$]*)\s+(?:of|in)\b/g;

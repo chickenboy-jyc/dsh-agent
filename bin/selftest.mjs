@@ -1996,6 +1996,21 @@ function srcOfSafe(p) {
   const bad = tm('t.js', badSrc);
   ok('类型误用：真的"布尔当对象用"仍然报 critical',
     bad.length === 1 && bad[0].severity === 'critical', JSON.stringify(bad.map(f => f.severity)));
+
+  // 逗号连声明（2026-12-25 实测，panyiqi.com 首页 home.html:204 那条压缩成单行的声明）：
+  //   const t=document.getElementById("send-btn"),n=e.value.trim().length>0;
+  // 原来 t 的表达式一路读到 `;`，把 `, n = … > 0` 也读进来 → 顶层见到 `>` → 判成 boolean
+  // → `t.classList.toggle(...)` 报成「布尔当对象用」critical。2 条都是假的。
+  const multi = 'const t=document.getElementById("send-btn"),n=e.value.trim().length>0;\nt.classList.toggle("x",!n);\n';
+  ok('类型误用：逗号连声明不再把 `, n = … > 0` 读进前一个名字（原来报 2 条假 critical）',
+    tm('t.js', multi).length === 0, JSON.stringify(tm('t.js', multi).map(f => f.message)));
+  const multiBad = 'const flag = a > b, ok = 1;\nflag.exec(s);\n';
+  ok('类型误用：逗号连声明里真正那个布尔照报（截断不是把整条声明作废）',
+    tm('t.js', multiBad).length === 1 && tm('t.js', multiBad)[0].severity === 'critical',
+    JSON.stringify(tm('t.js', multiBad).map(f => f.severity)));
+  const multiSecond = 'const a = 1, b = "x";\nb.nope();\n';
+  ok('类型误用：逗号后面那个声明也进声明表（原来它压根没被收集，靠作用域链往外借类型）',
+    tm('t.js', multiSecond).length === 1, JSON.stringify(tm('t.js', multiSecond).map(f => f.message)));
 }
 
 // ---------- 灯板对账：每盏灯的门槛必须可达 ----------
