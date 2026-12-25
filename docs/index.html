@@ -140,6 +140,7 @@
   <div class="wrap top-in">
     <div class="brand">希孚之翼<small>上线前工程化体检 · dsh-agent</small></div>
     <nav class="top-nav">
+      <a href="cases.html">真实案例</a>
       <a href="#why">解决什么</a>
       <a href="#lights">13 盏灯</a>
       <a href="#reports">公开报告</a>
@@ -167,6 +168,25 @@
   </div>
   <p class="note">校验值（SHA-256）：安装包 <code>640bb1df…b3b4ec</code> · 便携版 <code>301b487b…9708e916e</code>，完整值见 <a href="https://github.com/chickenboy-jyc/dsh-agent/releases/tag/v0.4.6">Release 页</a>。命令行用法要 Node ≥ 20.11。</p>
 </div>
+
+<section id="cases" style="padding-top:14px">
+  <div class="wrap">
+    <h2>已经解决过的真事（13 个，先挑 6 个给你看）</h2>
+    <p class="sub">不是功能清单。每条都是「不这样做会看到什么 → 根因 → 现在怎么解决 → 证据」，<a href="cases.html"><b>看全部 13 个案例 →</b></a></p>
+    <table>
+      <thead><tr><th>不这样做，客户/用户会看到什么</th><th>根因</th><th>现在怎么解决</th></tr></thead>
+      <tbody>
+        <tr><td>前端页带着 <b>91 段开发注释</b>（内部编号、字段名、接口、踩坑、运营数字）发给客户，旧 12 项一条没抓到</td><td>静态 HTML 整份跳过，没人读整页原文</td><td>第 13 盏灯 <code>page_leak</code> 上线前逐段数出来</td></tr>
+        <tr><td>2.5MB 路由文件<b>静默跳过</b>，11 盏灰灯却说「也许你给的是别的语言」</td><td>跳过只留在内部数组，不进任何出口</td><td>上限升到 4MB，四个出口都印「跳过 N 个文件 + 理由」</td></tr>
+        <tr><td>agent「下载后变蠢」，<b>76 轮里 72 轮引擎没起来</b>，每轮静默退回旧模式</td><td>启动失败只留半句 stderr，上层照跑并报完成</td><td><code>node bin/envcheck.mjs</code> 3 秒回答「是引擎没起来」</td></tr>
+        <tr><td>同一份扫描两条出口，一条说「可以上」，一条说「不能当通过」</td><td>全绿时主句说没事，未覆盖塞在括号里</td><td><b>取消「可以上」这一档</b>，canShip 恒为 false</td></tr>
+        <tr><td>豆芽 <code>saveConfig</code> 读配置失败当空，再把空配置<b>写回同一文件</b></td><td>读失败没被当成必须中止的错误</td><td>第 2 盏灯 <code>data_loss</code> 专判「读失败当空又写回」</td></tr>
+        <tr><td>工具自己报 <b>16 条 + 2 条假 critical</b>（<code>let msg;</code>、逗号连声明）</td><td>声明收集漏形态，作用域链往外借类型 / 表达式读串</td><td>补齐声明形态 + 顶层逗号截断，断言钉死（609 条全过）</td></tr>
+      </tbody>
+    </table>
+    <p class="note" style="margin-top:14px">另外 7 个（含 panyiqi.com 22 段注释、<code>mmmclaw.com/kf</code> 静默密度 3.85、14 条空 catch 实为 9 条、红队 16 缺口收口、故障演练 7/7）都在 <a href="cases.html">真实案例页</a>。</p>
+  </div>
+</section>
 
 <section id="why">
   <div class="wrap">
