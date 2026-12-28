@@ -9,7 +9,7 @@
 
 给代码做「上线前体检」，回答一个问题：**这东西能不能上。**
 
-> **谁做的 / 个人贡献**：一个人做的。13 盏灯的判据与规则、`engine/`、`bin/` 下的 CLI 与 MCP、`web/` 页面、`electron/` 便携版打包、611 条自测，全部在本仓库；没有团队分工，工程改动借助 AI 编程工具完成，并用自测（`node bin/selftest.mjs`）与真靶子实测逐条验证。
+> **谁做的 / 个人贡献（Solo Developer）**：独立完成产品设计、检测规则、扫描引擎、Agent 工作流、MCP 接口、测试体系及迭代。没有团队分工；工程改动借助 AI 编程工具完成，并用自测（`node bin/selftest.mjs`，611 条）与真靶子实测逐条验证。
 
 **它解决过什么（不是加过什么功能）**：[13 个真实案例，逐条给「现场 → 根因 → 现在 → 证据」](https://chickenboy-jyc.github.io/dsh-agent/cases.html)（仓库内 [`docs/cases.html`](docs/cases.html)）。先挑 6 个：
 
