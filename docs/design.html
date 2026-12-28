@@ -101,7 +101,7 @@
   <div class="row"><b>现场</b><p>拿豆芽源码跑 <code>type_crash</code>，报出 <b>16 条 critical 假阳性</b>。真代码是 <code>dshClient.js:471</code> 的 <code>let msg; try { msg = JSON.parse(line) }</code>；报错却说 <code>msg</code> 是字符串，却被当作有 <code>.method</code> 的对象使用。</p></div>
   <div class="row"><b>排查路径</b><p>① 看报错点的声明类型，发现字符串类型来自<b>另一个函数</b>里的 <code>const msg = String(...)</code>；② 回查声明收集器 <code>headRe</code>，它要求名字后面必须有 <code>=</code>，于是 <code>let msg;</code> 这种<b>无初始化声明根本没进 <code>decls</code></b>；③ 本作用域查不到 <code>msg</code>，作用域链就往外借了外层同名变量的类型 → 假阳性。完整现场留在 <code>engine/rules/type-misuse.mjs:51-60</code> 的 <code>bareRe</code> 注释里，提交 <code>a2029d3</code>。</p></div>
   <div class="row"><b>修法</b><p>加 <code>bareRe</code> 收集「声明了但没初始化」的名字，记为 <code>type: null</code> —— 语义是「这个名字在本作用域不可判」，于是整个名字不判，而不是猜一个类型。修后豆芽 0 条，埋雷样本 <code>fixtures/known-bugs.mjs</code> 仍 1 条真阳性、7 个「不该报」全过。</p></div>
-  <div class="row"><b>同一肌肉，第二次</b><p>2026-12-25 扫 <code>panyiqi.com</code> 首页又撞出 <b>2 条假 critical</b>：<code>const t=document.getElementById("send-btn"),n=e.value.trim().length&gt;0;</code> 里 <code>readExpression</code> 一路读到 <code>;</code>，把属于 <code>n</code> 的 <code>, n = … &gt; 0</code> 并进 <code>t</code> 的 rhs，顶层见到 <code>&gt;</code> 判成布尔 → <code>t.classList.toggle(...)</code> 成了「布尔当对象用」。修法是在第一个<b>顶层逗号</b>处截断并把逗号后的声明收进声明表（<code>topCommaAt()</code>，提交 <code>c06160e</code>），补 3 条断言，609 条全过；<code>const flag = a &gt; b, ok = 1; flag.exec(s)</code> 这条真的照报。</p></div>
+  <div class="row"><b>同一肌肉，第二次</b><p>2026-12-25 扫 <code>panyiqi.com</code> 首页又撞出 <b>2 条假 critical</b>：<code>const t=document.getElementById("send-btn"),n=e.value.trim().length&gt;0;</code> 里 <code>readExpression</code> 一路读到 <code>;</code>，把属于 <code>n</code> 的 <code>, n = … &gt; 0</code> 并进 <code>t</code> 的 rhs，顶层见到 <code>&gt;</code> 判成布尔 → <code>t.classList.toggle(...)</code> 成了「布尔当对象用」。修法是在第一个<b>顶层逗号</b>处截断并把逗号后的声明收进声明表（<code>topCommaAt()</code>，提交 <code>c06160e</code>），补 3 条断言，611 条全过；<code>const flag = a &gt; b, ok = 1; flag.exec(s)</code> 这条真的照报。</p></div>
   <div class="row"><b>证据</b><p class="ev"><code>engine/rules/type-misuse.mjs:51-60</code> 与 <code>topCommaAt()</code>；<code>bin/selftest.mjs</code> 的「类型误用」组；<code>docs/evidence/panyiqi-checkup.html</code>（修复前原样，那 2 条假 critical 仍在）；<code>README.md:196-199</code>。</p></div>
 </div>
 
@@ -116,7 +116,7 @@
   <thead><tr><th>边界</th><th>实际状态（可复核）</th></tr></thead>
   <tbody>
     <tr><td>红队打的是沙箱</td><td>只监听 <code>127.0.0.1</code> 随机端口；支付是内存账本（<code>paidWith:'sandbox-virtual'</code>）、用户是虚拟号、「12345 / 报警」只写内存工单表；<code>--target-url</code> 只收本机，公网退出码 64</td></tr>
-    <tr><td>模型没真跑过成功路径</td><td>2026-12-25 公开报告里三个模型（千问 / 豆包 / DeepSeek）<b>全是确定性回退</b>（本机无可用 key），判定「没打完整」，366 条行为记录</td></tr>
+    <tr><td>模型成功路径只真跑过一家</td><td>2026-12-27 公开报告：DeepSeek <b>live 真模型选招 17/17 次决策、0 回退</b>（此前 401 是 <code>readApiKey()</code> 读 flow 映射时把尾逗号吞进 key 的 bug，已修 + 2 条回归断言），三条种子（1/2/3）复算一致；判定仍是「没打完整」，122 条行为记录</td></tr>
     <tr><td>第六问仍有洞</td><td>16 个攻击场景复测收口，但 <b>1 个变体换设备号可绕过</b>——设备号是客户端自报的，属规则边界，写进 <code>reasons</code> 不伪装成已修复</td></tr>
     <tr><td>故障演练判定「不能当通过」</td><td>7 场景、484 条逐步记录：没保护 7/7 失控、参考实现 7/7 通过、对照组 7/7 未误伤；故障注入是沙箱开关模拟，没测多实例 / 分布式事务 / 真实消息中间件</td></tr>
     <tr><td>业务规则代价待拍板</td><td>6 条可靠性开关的 <code>concern</code> 只提出问题（设备限领 vs 家庭共用设备、申诉每天 3 次、赔付 50 元封顶、1 元底价、未成年人实名、评价必须购买），不替业务做决定</td></tr>
@@ -126,7 +126,7 @@
 <p class="note" style="font-size:13px;color:var(--muted);margin-top:12px">完整清单见 <a href="https://github.com/chickenboy-jyc/dsh-agent/blob/master/docs/%E6%8A%80%E6%9C%AF%E6%80%BB%E8%A7%88.md">技术总览 §10「仍然没解决的部分」</a>；公开报告：<a href="evidence/redteam-report.html">红队报告</a> · <a href="evidence/reliability-report.html">故障演练报告</a> · <a href="evidence/panyiqi-checkup.html">panyiqi.com 体检报告</a>。</p>
 
 <h2>五、怎么自己复核</h2>
-<pre>node bin/selftest.mjs                      # 609 条全过；筛 silent-catch / 类型误用两组看上面三条断言
+<pre>node bin/selftest.mjs                      # 611 条全过；筛 silent-catch / 类型误用两组看上面三条断言
 node bin/checkup.mjs . --json               # 75 文件 / 27410 行 / 跳过 0 / 13 绿 / suspect（canShip=false）
 node bin/redteam.mjs --no-write             # 重新产出 17 剧本 × 3 模型的报告与 actions.ndjson
 node bin/reliability.mjs                    # 重新产出 7 场景 × 2 + 对照组的故障演练报告</pre>

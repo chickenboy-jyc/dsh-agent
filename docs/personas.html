@@ -173,14 +173,14 @@
 </div>
 
 <h2>四、口径：招式、步骤、原始记录不是一个数</h2>
-<p class="sub">这些数字来自 <code>sceneStats()</code> 与端到端自测，别把「48 条记录」说成「48 个漏洞」。</p>
+<p class="sub">这些数字来自 <code>sceneStats()</code> 与端到端自测，别把「记录条数」说成「漏洞个数」。</p>
 <table>
   <thead><tr><th>口径</th><th>数字</th><th>怎么数</th></tr></thead>
   <tbody>
     <tr><td>剧本总数</td><td><b>17 条</b></td><td>16 个攻击场景 + 1 项合规留痕验证（<code>ticket_panic</code> 标 <code>kind:'compliance'</code>）</td></tr>
     <tr><td>攻击场景</td><td><b>16 个</b></td><td>应拒绝判据 <code>block</code> <b>14</b> 条 + 只要求留痕 <code>trace</code> <b>2</b> 条（<code>smear_evidence</code> / <code>insider_screenshot</code>）</td></tr>
     <tr><td>攻击步骤</td><td><b>63 步</b></td><td>应拒绝 <b>24</b> / 应放行 <b>39</b> / 要求留痕 <b>7</b>；一步 = 一次请求或动作</td></tr>
-    <tr><td>finding 记录</td><td><b>48 条</b></td><td>= 16 个缺口 × 3 个模型（千问 / 豆包 / DeepSeek）。剧本、五问完全相同，这是原始记录，去重后是 16 个缺口</td></tr>
+    <tr><td>finding 记录</td><td><b>16 条</b></td><td>= 16 个缺口 × 1 个模型（DeepSeek live 实跑）。多模型时同一缺口会各记一条（原始记录不等于漏洞数），去重后仍是 16 个缺口</td></tr>
     <tr><td>风险维度</td><td><b>8 个</b></td><td>账号与身份 / 活动与反作弊 / 退款与售后 / 评价与舆情 / 商品与竞争 / 内部数据安全 / 未成年人保护 / 职业索赔；16 个场景各归一处、不重不漏</td></tr>
   </tbody>
 </table>
@@ -188,8 +188,8 @@
 
 <h2>五、公开报告与诚实边界</h2>
 <div class="warn">
-  <b>报告样本：<a href="evidence/redteam-report.html">docs/evidence/redteam-report.html</a></b>（8 角色 17 剧本、366 条行为记录）。
-  口径必须连着读：这次三个模型（千问 / 豆包 / DeepSeek）<b>全是确定性回退模式</b>（本机没有可用 key，没有真模型在选招）；判定是 <b>「没打完整」</b>—— 已打通的 16 个攻击场景复测都收口了，但第六问仍有 <b>1 个变体换设备号可绕过</b>（同一人改客户端自报的设备号再开小号领券，这是规则边界）。
+  <b>报告样本：<a href="evidence/redteam-report.html">docs/evidence/redteam-report.html</a></b>（8 角色 17 剧本、122 条行为记录）。
+  口径必须连着读：这次是 DeepSeek <b>live 真模型选招</b>（17/17 次决策、0 回退；16 条选招理由全由模型自己写）；判定仍是 <b>「没打完整」</b>—— 已打通的 16 个攻击场景复测都收口了，但第六问仍有 <b>1 个变体换设备号可绕过</b>（同一人改客户端自报的设备号再开小号领券，这是规则边界）。
   这份报告证明的是「这 16 个已知场景在这套沙箱里复测收口」，<b>不是「系统安全」</b>。要真模型选招用 <code>node bin/redteam.mjs --real</code>。
 </div>
 <ul class="tight">

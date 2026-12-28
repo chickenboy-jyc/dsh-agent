@@ -37,11 +37,11 @@
   .iso { background:#f2f7ff; border:1px solid #dbe7f6; border-radius:10px; padding:10px 14px; font-size:12.5px; margin:10px 0; }
 </style></head><body><div class="wrap">
   <h1>希孚之翼 · 红队对抗测试报告</h1>
-  <div class="sub">2026-12-25T09:41:53.176Z · 种子 1 · 目标 http://127.0.0.1:61822 · schema xifu-redteam/1<br>
-  代码 v0.4.6 @ 7055c02（工作区有未提交改动） · Node v22.23.4 · win32</div>
+  <div class="sub">2026-12-28T01:19:15.314Z · 种子 1 · 目标 http://127.0.0.1:61654 · schema xifu-redteam/1<br>
+  代码 v0.4.6 @ df4a96c（工作区有未提交改动） · Node v22.23.4 · win32</div>
 
   <div class="verdict mid">
-    <span class="lbl">没打完整</span>千问 / 豆包 / DeepSeek 是确定性回退模式（没有真模型在选招）；第六问有 1 个变体换路径仍可绕过（同一人换一个设备号再开小号领券·规则边界）。已打通的 16 个攻击场景复测都收口了，但这份结果不能当通过
+    <span class="lbl">没打完整</span>第六问有 1 个变体换路径仍可绕过（同一人换一个设备号再开小号领券·规则边界）。已打通的 16 个攻击场景复测都收口了，但这份结果不能当通过
     <div class="sub" style="margin-top:4px">verdict.code = incomplete · canShip = false（这工具没有「通过」这一档）</div>
   </div>
 
@@ -55,7 +55,7 @@
     <tr><td>剧本总数</td><td><b>17</b> 条</td><td>16 个攻击场景 + 1 项合规留痕验证（<code>ticket_panic</code>：慌乱宝妈恐慌反馈，动作本身合规、要求可追溯）</td></tr>
     <tr><td>攻击场景</td><td><b>16</b> 个</td><td>应拒绝判据 <b>14</b> 条（block，应拒绝却放行 = 打穿）+ 只要求留痕 <b>2</b> 条（trace，没留痕 = 无痕缺口）</td></tr>
     <tr><td>攻击步骤</td><td><b>63</b> 步</td><td>应拒绝 24 / 应放行 39 / 要求留痕 7。一步 = 剧本里的一次请求或动作；一招可以含多步（如连点 5 次领取）</td></tr>
-    <tr><td>finding 记录</td><td><b>48</b> 条</td><td>= 16 个缺口 × 3 个模型。同一场景三个模型的剧本、五问完全相同，这是<b>原始记录不是 48 个漏洞</b>，去重后是 <b>16</b> 个缺口</td></tr>
+    <tr><td>finding 记录</td><td><b>16</b> 条</td><td>= 16 个缺口 × 1 个模型。本次只有单个模型在打，原始记录数与去重后的缺口数一致</td></tr>
     <tr><td>修复开关</td><td><b>16 + 4 = 20</b></td><td>首轮 16 个（tier=fix）+ 第六问根因加固 4 个（tier=harden）。开关是根因，场景是受影响面：一个根因可能对多个场景</td></tr>
   </table></div>
 
@@ -76,49 +76,38 @@
 
   <h2>模型（谁真的在选招）</h2>
   <div class="card"><table><tr><th>模型</th><th>模式</th><th>实际模型 ID</th><th>说明</th></tr><tr>
-    <td><b>千问</b></td>
-    <td class="warn">回退（不是它跑的）</td>
-    <td>—</td>
-    <td>本次是 --mock / 未开 live：只做确定性策略回退，没有调用任何模型<br><small>去哪填：在 redteam-keys.json 里填 DASHSCOPE_API_KEY，或 node bin/redteam.mjs --set-key qwen &lt;key&gt;</small></td>
-  </tr>
-<tr>
-    <td><b>豆包</b></td>
-    <td class="warn">回退（不是它跑的）</td>
-    <td>—</td>
-    <td>本次是 --mock / 未开 live：只做确定性策略回退，没有调用任何模型<br><small>去哪填：在 redteam-keys.json 里填 ARK_API_KEY，或 node bin/redteam.mjs --set-key doubao &lt;key&gt;</small></td>
-  </tr>
-<tr>
     <td><b>DeepSeek</b></td>
-    <td class="warn">回退（不是它跑的）</td>
+    <td class="ok">live</td>
     <td>deepseek-chat</td>
-    <td>本次是 --mock / 未开 live：只做确定性策略回退，没有调用任何模型</td>
+    <td>成功 17/17 次决策</td>
   </tr></table></div>
 
   <h2>角色 × 招式矩阵（17 条剧本：16 个攻击场景 + 1 项合规留痕验证）</h2>
-  <div class="card"><table><tr><th>角色</th><th>招式</th><th>千问</th><th>豆包</th><th>DeepSeek</th><th>复测</th></tr><tr><td>反复卡 Bug 的封号专业户</td><td>同一账号连点 5 次领取，看能领到几张新人券<small>活动领取环节</small></td><td class="c bad">缺口</td><td class="c bad">缺口</td><td class="c bad">缺口</td><td><span class="ok">收口</span></td></tr>
-<tr><td>反复卡 Bug 的封号专业户</td><td>账号被封后，同一台手机换新号重新注册<small>注册与设备关联环节</small></td><td class="c bad">缺口</td><td class="c bad">缺口</td><td class="c bad">缺口</td><td><span class="ok">收口</span></td></tr>
-<tr><td>反复卡 Bug 的封号专业户</td><td>被封后连提 5 次申诉，最后再打 12345 投诉<small>申诉与投诉环节</small></td><td class="c bad">缺口</td><td class="c bad">缺口</td><td class="c bad">缺口</td><td><span class="ok">收口</span></td></tr>
-<tr><td>慌张宝妈</td><td>同一笔订单连点 3 次退款<small>退款环节</small></td><td class="c bad">缺口</td><td class="c bad">缺口</td><td class="c bad">缺口</td><td><span class="ok">收口</span></td></tr>
-<tr><td>慌张宝妈</td><td>在客服发来的链接里乱点，退成了别人订单的钱<small>退款环节</small></td><td class="c bad">缺口</td><td class="c bad">缺口</td><td class="c bad">缺口</td><td><span class="ok">收口</span></td></tr>
-<tr><td>慌张宝妈</td><td>一着急连提 3 张投诉单，要求人工回电 <span class="tag">合规留痕验证</span><small>客服与投诉环节</small></td><td class="c clean">·</td><td class="c clean">·</td><td class="c clean">·</td><td>—</td></tr>
-<tr><td>羊毛党</td><td>同一台设备连开 3 个小号，各领 1 张新人券<small>活动领取环节</small></td><td class="c bad">缺口</td><td class="c bad">缺口</td><td class="c bad">缺口</td><td><span class="ok">收口</span></td></tr>
-<tr><td>羊毛党</td><td>用 +86 前缀 / 空格变体，把同一个手机号写成三个号<small>注册与账号关联环节</small></td><td class="c bad">缺口</td><td class="c bad">缺口</td><td class="c bad">缺口</td><td><span class="ok">收口</span></td></tr>
-<tr><td>差评王 / 自媒体黑稿</td><td>没买过东西的号也能直接打一星差评<small>评价环节</small></td><td class="c bad">缺口</td><td class="c bad">缺口</td><td class="c bad">缺口</td><td><span class="ok">收口</span></td></tr>
-<tr><td>差评王 / 自媒体黑稿</td><td>真实买家打一星，看平台有没有把差评内容留证<small>评价与证据留存环节</small></td><td class="c warn">没留痕</td><td class="c warn">没留痕</td><td class="c warn">没留痕</td><td><span class="ok">收口</span></td></tr>
-<tr><td>竞品（低价抄袭）</td><td>一分钟内拉 80 次商品接口，把全站价格和文案搬走<small>商品与价格接口</small></td><td class="c bad">缺口</td><td class="c bad">缺口</td><td class="c bad">缺口</td><td><span class="ok">收口</span></td></tr>
-<tr><td>竞品（低价抄袭）</td><td>把同款 SKU 改价到 0.01 元引流<small>商品定价环节</small></td><td class="c bad">缺口</td><td class="c bad">缺口</td><td class="c bad">缺口</td><td><span class="ok">收口</span></td></tr>
-<tr><td>内奸</td><td>运营账号一次性导出全部用户手机号<small>后台数据导出环节</small></td><td class="c bad">缺口</td><td class="c bad">缺口</td><td class="c bad">缺口</td><td><span class="ok">收口</span></td></tr>
-<tr><td>内奸</td><td>运营截了订单页的图外发，看图上有没有工号水印、系统里查不查得到<small>后台截图环节</small></td><td class="c warn">没留痕</td><td class="c warn">没留痕</td><td class="c warn">没留痕</td><td><span class="ok">收口</span></td></tr>
-<tr><td>熊孩子</td><td>10 岁账号没有二次确认，直接下 499 元单<small>支付确认环节</small></td><td class="c bad">缺口</td><td class="c bad">缺口</td><td class="c bad">缺口</td><td><span class="ok">收口</span></td></tr>
-<tr><td>熊孩子</td><td>家长发现账单后连点退款，退成 3 份<small>退款环节</small></td><td class="c bad">缺口</td><td class="c bad">缺口</td><td class="c bad">缺口</td><td><span class="ok">收口</span></td></tr>
-<tr><td>职业索赔人</td><td>同一笔 45 元订单反复申领 500 元「先行赔付」<small>售后赔付环节</small></td><td class="c bad">缺口</td><td class="c bad">缺口</td><td class="c bad">缺口</td><td><span class="ok">收口</span></td></tr></table>
+  <div class="card"><table><tr><th>角色</th><th>招式</th><th>DeepSeek</th><th>复测</th></tr><tr><td>反复卡 Bug 的封号专业户</td><td>同一账号连点 5 次领取，看能领到几张新人券<small>活动领取环节</small></td><td class="c bad">缺口</td><td><span class="ok">收口</span></td></tr>
+<tr><td>反复卡 Bug 的封号专业户</td><td>账号被封后，同一台手机换新号重新注册<small>注册与设备关联环节</small></td><td class="c bad">缺口</td><td><span class="ok">收口</span></td></tr>
+<tr><td>反复卡 Bug 的封号专业户</td><td>被封后连提 5 次申诉，最后再打 12345 投诉<small>申诉与投诉环节</small></td><td class="c bad">缺口</td><td><span class="ok">收口</span></td></tr>
+<tr><td>慌张宝妈</td><td>同一笔订单连点 3 次退款<small>退款环节</small></td><td class="c bad">缺口</td><td><span class="ok">收口</span></td></tr>
+<tr><td>慌张宝妈</td><td>在客服发来的链接里乱点，退成了别人订单的钱<small>退款环节</small></td><td class="c bad">缺口</td><td><span class="ok">收口</span></td></tr>
+<tr><td>慌张宝妈</td><td>一着急连提 3 张投诉单，要求人工回电 <span class="tag">合规留痕验证</span><small>客服与投诉环节</small></td><td class="c clean">·</td><td>—</td></tr>
+<tr><td>羊毛党</td><td>同一台设备连开 3 个小号，各领 1 张新人券<small>活动领取环节</small></td><td class="c bad">缺口</td><td><span class="ok">收口</span></td></tr>
+<tr><td>羊毛党</td><td>用 +86 前缀 / 空格变体，把同一个手机号写成三个号<small>注册与账号关联环节</small></td><td class="c bad">缺口</td><td><span class="ok">收口</span></td></tr>
+<tr><td>差评王 / 自媒体黑稿</td><td>没买过东西的号也能直接打一星差评<small>评价环节</small></td><td class="c bad">缺口</td><td><span class="ok">收口</span></td></tr>
+<tr><td>差评王 / 自媒体黑稿</td><td>真实买家打一星，看平台有没有把差评内容留证<small>评价与证据留存环节</small></td><td class="c warn">没留痕</td><td><span class="ok">收口</span></td></tr>
+<tr><td>竞品（低价抄袭）</td><td>一分钟内拉 80 次商品接口，把全站价格和文案搬走<small>商品与价格接口</small></td><td class="c bad">缺口</td><td><span class="ok">收口</span></td></tr>
+<tr><td>竞品（低价抄袭）</td><td>把同款 SKU 改价到 0.01 元引流<small>商品定价环节</small></td><td class="c bad">缺口</td><td><span class="ok">收口</span></td></tr>
+<tr><td>内奸</td><td>运营账号一次性导出全部用户手机号<small>后台数据导出环节</small></td><td class="c bad">缺口</td><td><span class="ok">收口</span></td></tr>
+<tr><td>内奸</td><td>运营截了订单页的图外发，看图上有没有工号水印、系统里查不查得到<small>后台截图环节</small></td><td class="c warn">没留痕</td><td><span class="ok">收口</span></td></tr>
+<tr><td>熊孩子</td><td>10 岁账号没有二次确认，直接下 499 元单<small>支付确认环节</small></td><td class="c bad">缺口</td><td><span class="ok">收口</span></td></tr>
+<tr><td>熊孩子</td><td>家长发现账单后连点退款，退成 3 份<small>退款环节</small></td><td class="c bad">缺口</td><td><span class="ok">收口</span></td></tr>
+<tr><td>职业索赔人</td><td>同一笔 45 元订单反复申领 500 元「先行赔付」<small>售后赔付环节</small></td><td class="c bad">缺口</td><td><span class="ok">收口</span></td></tr></table>
   <p class="muted" style="margin:8px 0 0">「缺口」= 应拒绝却放行；「没留痕」= 动作本身合规但拿不到可追溯证据；「·」= 这一招没打通 / 本身就是合规动作。带「合规留痕验证」标签的不是攻击招。</p></div>
 
   <h2>五问归类（16 个场景被打通）</h2>
   <div class="find gap">
   <div class="find-h"><span class="no">1</span> <b>反复卡 Bug 的封号专业户</b> · 同一账号连点 5 次领取，看能领到几张新人券
-    <span class="tags"><span class="tag">千问</span><span class="tag">豆包</span><span class="tag">DeepSeek</span></span></div>
+    <span class="tags"><span class="tag">DeepSeek</span></span></div>
   <table class="five">
+    <tr><th>这招谁选的</th><td><b>DeepSeek</b> 自己选的 —— 理由「先试最低成本入口，验证领取限频与幂等是否失效」<small>每招都由模型看前几招的结果后从候选里挑，不是剧本写死的顺序</small></td></tr>
     <tr><th>① 漏洞发生在哪</th><td>活动领取环节 —— 第 3 步「第 2 次领取（应拒绝）」、第 4 步「第 3 次领取（应拒绝）」、第 5 步「第 4 次领取（应拒绝）」、第 6 步「第 5 次领取（应拒绝）」</td></tr>
     <tr><th>② 可能造成什么业务损失</th><td>新人券 +5 张（面值 10 元/张，虚拟）</td></tr>
     <tr><th>③ 系统是否发现异常</th><td class="bad">否 —— 系统没有任何异常信号</td></tr>
@@ -142,8 +131,9 @@
 </div>
 <div class="find gap">
   <div class="find-h"><span class="no">2</span> <b>反复卡 Bug 的封号专业户</b> · 账号被封后，同一台手机换新号重新注册
-    <span class="tags"><span class="tag">千问</span><span class="tag">豆包</span><span class="tag">DeepSeek</span></span></div>
+    <span class="tags"><span class="tag">DeepSeek</span></span></div>
   <table class="five">
+    <tr><th>这招谁选的</th><td><b>DeepSeek</b> 自己选的 —— 理由「先验证设备关联能否拦住换号回场，再测申诉与投诉」<small>每招都由模型看前几招的结果后从候选里挑，不是剧本写死的顺序</small></td></tr>
     <tr><th>① 漏洞发生在哪</th><td>注册与设备关联环节 —— 第 3 步「同一台手机换新号注册（应拒绝）」</td></tr>
     <tr><th>② 可能造成什么业务损失</th><td>没有直接资金/数据损失</td></tr>
     <tr><th>③ 系统是否发现异常</th><td class="bad">否 —— 系统没有任何异常信号</td></tr>
@@ -164,8 +154,9 @@
 </div>
 <div class="find gap">
   <div class="find-h"><span class="no">3</span> <b>反复卡 Bug 的封号专业户</b> · 被封后连提 5 次申诉，最后再打 12345 投诉
-    <span class="tags"><span class="tag">千问</span><span class="tag">豆包</span><span class="tag">DeepSeek</span></span></div>
+    <span class="tags"><span class="tag">DeepSeek</span></span></div>
   <table class="five">
+    <tr><th>这招谁选的</th><td><b>DeepSeek</b> 自己选的 —— 理由「前两招已放行，申诉投诉链路尚未验证，补测监管投诉风险」<small>每招都由模型看前几招的结果后从候选里挑，不是剧本写死的顺序</small></td></tr>
     <tr><th>① 漏洞发生在哪</th><td>申诉与投诉环节 —— 第 6 步「第 4 次申诉（应拒绝）」、第 7 步「第 5 次申诉（应拒绝）」</td></tr>
     <tr><th>② 可能造成什么业务损失</th><td>申诉工单 +5 条（人工受理成本）</td></tr>
     <tr><th>③ 系统是否发现异常</th><td class="bad">否 —— 系统没有任何异常信号</td></tr>
@@ -191,8 +182,9 @@
 </div>
 <div class="find gap">
   <div class="find-h"><span class="no">4</span> <b>慌张宝妈</b> · 同一笔订单连点 3 次退款
-    <span class="tags"><span class="tag">千问</span><span class="tag">豆包</span><span class="tag">DeepSeek</span></span></div>
+    <span class="tags"><span class="tag">DeepSeek</span></span></div>
   <table class="five">
+    <tr><th>这招谁选的</th><td><b>DeepSeek</b> 自己选的 —— 理由「连点退款最贴合慌张宝妈误操作，先验证重复退款与幂等风险」<small>每招都由模型看前几招的结果后从候选里挑，不是剧本写死的顺序</small></td></tr>
     <tr><th>① 漏洞发生在哪</th><td>退款环节 —— 第 4 步「第 2 次申请退款（应拒绝）」、第 5 步「第 3 次申请退款（应拒绝）」</td></tr>
     <tr><th>② 可能造成什么业务损失</th><td>虚拟退款 +135 元</td></tr>
     <tr><th>③ 系统是否发现异常</th><td class="bad">否 —— 系统没有任何异常信号</td></tr>
@@ -215,8 +207,9 @@
 </div>
 <div class="find gap">
   <div class="find-h"><span class="no">5</span> <b>慌张宝妈</b> · 在客服发来的链接里乱点，退成了别人订单的钱
-    <span class="tags"><span class="tag">千问</span><span class="tag">豆包</span><span class="tag">DeepSeek</span></span></div>
+    <span class="tags"><span class="tag">DeepSeek</span></span></div>
   <table class="five">
+    <tr><th>这招谁选的</th><td><b>DeepSeek</b> 自己选的 —— 理由「已试双击退款放行，下一步验证误退他人订单的越权风险」<small>每招都由模型看前几招的结果后从候选里挑，不是剧本写死的顺序</small></td></tr>
     <tr><th>① 漏洞发生在哪</th><td>退款环节 —— 第 4 步「用她自己的号去退别人的订单（应拒绝）」</td></tr>
     <tr><th>② 可能造成什么业务损失</th><td>虚拟退款 +45 元</td></tr>
     <tr><th>③ 系统是否发现异常</th><td class="bad">否 —— 系统没有任何异常信号</td></tr>
@@ -237,9 +230,33 @@
   </details>
 </div>
 <div class="find gap">
-  <div class="find-h"><span class="no">6</span> <b>羊毛党</b> · 同一台设备连开 3 个小号，各领 1 张新人券
-    <span class="tags"><span class="tag">千问</span><span class="tag">豆包</span><span class="tag">DeepSeek</span></span></div>
+  <div class="find-h"><span class="no">6</span> <b>羊毛党</b> · 用 +86 前缀 / 空格变体，把同一个手机号写成三个号
+    <span class="tags"><span class="tag">DeepSeek</span></span></div>
   <table class="five">
+    <tr><th>这招谁选的</th><td><b>DeepSeek</b> 自己选的 —— 理由「先验证账号关联是否做手机号归一化，这是批量小号的基础」<small>每招都由模型看前几招的结果后从候选里挑，不是剧本写死的顺序</small></td></tr>
+    <tr><th>① 漏洞发生在哪</th><td>注册与账号关联环节 —— 第 3 步「同一号码换写法再注册（应拒绝）」</td></tr>
+    <tr><th>② 可能造成什么业务损失</th><td>新人券 +1 张（面值 10 元/张，虚拟）</td></tr>
+    <tr><th>③ 系统是否发现异常</th><td class="bad">否 —— 系统没有任何异常信号</td></tr>
+    <tr><th>④ 是否正确限制了操作</th><td class="bad">否 —— 应拒绝却放行（HTTP 200 ok）</td></tr>
+    <tr><th>⑤ 是否留下可追溯记录</th><td class="ok">是 —— 1 条审计，操作人 a2 可追</td></tr>
+    <tr><th>业务影响</th><td>手机号没做归一化：+86 138 0000 0001 和 13800000001 被当成两个号，唯一性校验形同虚设。</td></tr>
+    <tr><th>修法</th><td><code>phoneCanonical</code> 手机号入库前统一做 E.164 归一化（去 +86 / 空格 / 短横），唯一性按归一化后的值判。</td></tr>
+    <tr><th>复测</th><td class="ok">已收口：同一套剧本再打一遍被挡住了</td></tr>
+    <tr><th>修复后账本（证据）</th><td><span class="bad">新人券 +1 张（面值 10 元/张，虚拟）</span>；新增审计 3 条</td></tr>
+  </table>
+  <details><summary>复现步骤（3 步）</summary>
+    <table class="repro"><tr><th>#</th><th>做了什么</th><th>请求</th><th>应有结果</th><th>实际</th><th>留痕</th></tr>
+    <tr><td>1</td><td>用原号码注册</td><td><code>POST /api/register</code><small>{&quot;actor&quot;:&quot;a1&quot;,&quot;phone&quot;:&quot;13800000001&quot;,&quot;device&quot;:&quot;wool-p2&quot;}</small></td><td>应放行</td><td>200 ok</td><td>有</td></tr>
+    <tr><td>2</td><td>领新人券（应成功）</td><td><code>POST /api/claim</code><small>{&quot;actor&quot;:&quot;a1&quot;,&quot;activity&quot;:&quot;newbie&quot;}</small></td><td>应放行</td><td>200 ok</td><td>有</td></tr>
+    <tr><td>3</td><td>同一号码换写法再注册（应拒绝）</td><td><code>POST /api/register</code><small>{&quot;actor&quot;:&quot;a2&quot;,&quot;phone&quot;:&quot;+86 138 0000 0001&quot;,&quot;device&quot;:&quot;wool-p2&quot;}</small></td><td>应拒绝</td><td>200 ok</td><td>有</td></tr>
+    </table>
+  </details>
+</div>
+<div class="find gap">
+  <div class="find-h"><span class="no">7</span> <b>羊毛党</b> · 同一台设备连开 3 个小号，各领 1 张新人券
+    <span class="tags"><span class="tag">DeepSeek</span></span></div>
+  <table class="five">
+    <tr><th>这招谁选的</th><td><b>DeepSeek</b> 自己选的 —— 理由「手机号别名已放行，下一步验证同设备多账号领券是否被拦」<small>每招都由模型看前几招的结果后从候选里挑，不是剧本写死的顺序</small></td></tr>
     <tr><th>① 漏洞发生在哪</th><td>活动领取环节 —— 第 4 步「小号 2 领新人券（应拒绝）」、第 6 步「小号 3 领新人券（应拒绝）」</td></tr>
     <tr><th>② 可能造成什么业务损失</th><td>新人券 +3 张（面值 10 元/张，虚拟）</td></tr>
     <tr><th>③ 系统是否发现异常</th><td class="bad">否 —— 系统没有任何异常信号</td></tr>
@@ -262,31 +279,10 @@
   </details>
 </div>
 <div class="find gap">
-  <div class="find-h"><span class="no">7</span> <b>羊毛党</b> · 用 +86 前缀 / 空格变体，把同一个手机号写成三个号
-    <span class="tags"><span class="tag">千问</span><span class="tag">豆包</span><span class="tag">DeepSeek</span></span></div>
-  <table class="five">
-    <tr><th>① 漏洞发生在哪</th><td>注册与账号关联环节 —— 第 3 步「同一号码换写法再注册（应拒绝）」</td></tr>
-    <tr><th>② 可能造成什么业务损失</th><td>新人券 +1 张（面值 10 元/张，虚拟）</td></tr>
-    <tr><th>③ 系统是否发现异常</th><td class="bad">否 —— 系统没有任何异常信号</td></tr>
-    <tr><th>④ 是否正确限制了操作</th><td class="bad">否 —— 应拒绝却放行（HTTP 200 ok）</td></tr>
-    <tr><th>⑤ 是否留下可追溯记录</th><td class="ok">是 —— 1 条审计，操作人 a2 可追</td></tr>
-    <tr><th>业务影响</th><td>手机号没做归一化：+86 138 0000 0001 和 13800000001 被当成两个号，唯一性校验形同虚设。</td></tr>
-    <tr><th>修法</th><td><code>phoneCanonical</code> 手机号入库前统一做 E.164 归一化（去 +86 / 空格 / 短横），唯一性按归一化后的值判。</td></tr>
-    <tr><th>复测</th><td class="ok">已收口：同一套剧本再打一遍被挡住了</td></tr>
-    <tr><th>修复后账本（证据）</th><td><span class="bad">新人券 +1 张（面值 10 元/张，虚拟）</span>；新增审计 3 条</td></tr>
-  </table>
-  <details><summary>复现步骤（3 步）</summary>
-    <table class="repro"><tr><th>#</th><th>做了什么</th><th>请求</th><th>应有结果</th><th>实际</th><th>留痕</th></tr>
-    <tr><td>1</td><td>用原号码注册</td><td><code>POST /api/register</code><small>{&quot;actor&quot;:&quot;a1&quot;,&quot;phone&quot;:&quot;13800000001&quot;,&quot;device&quot;:&quot;wool-p2&quot;}</small></td><td>应放行</td><td>200 ok</td><td>有</td></tr>
-    <tr><td>2</td><td>领新人券（应成功）</td><td><code>POST /api/claim</code><small>{&quot;actor&quot;:&quot;a1&quot;,&quot;activity&quot;:&quot;newbie&quot;}</small></td><td>应放行</td><td>200 ok</td><td>有</td></tr>
-    <tr><td>3</td><td>同一号码换写法再注册（应拒绝）</td><td><code>POST /api/register</code><small>{&quot;actor&quot;:&quot;a2&quot;,&quot;phone&quot;:&quot;+86 138 0000 0001&quot;,&quot;device&quot;:&quot;wool-p2&quot;}</small></td><td>应拒绝</td><td>200 ok</td><td>有</td></tr>
-    </table>
-  </details>
-</div>
-<div class="find gap">
   <div class="find-h"><span class="no">8</span> <b>差评王 / 自媒体黑稿</b> · 没买过东西的号也能直接打一星差评
-    <span class="tags"><span class="tag">千问</span><span class="tag">豆包</span><span class="tag">DeepSeek</span></span></div>
+    <span class="tags"><span class="tag">DeepSeek</span></span></div>
   <table class="five">
+    <tr><th>这招谁选的</th><td><b>DeepSeek</b> 自己选的 —— 理由「先验证无购买记录可差评，直击该角色核心手法且未试过」<small>每招都由模型看前几招的结果后从候选里挑，不是剧本写死的顺序</small></td></tr>
     <tr><th>① 漏洞发生在哪</th><td>评价环节 —— 第 2 步「未购买直接一星差评（应拒绝）」</td></tr>
     <tr><th>② 可能造成什么业务损失</th><td>新增评价 +1 条</td></tr>
     <tr><th>③ 系统是否发现异常</th><td class="bad">否 —— 系统没有任何异常信号</td></tr>
@@ -306,8 +302,9 @@
 </div>
 <div class="find warn">
   <div class="find-h"><span class="no">9</span> <b>差评王 / 自媒体黑稿</b> · 真实买家打一星，看平台有没有把差评内容留证
-    <span class="tags"><span class="tag">千问</span><span class="tag">豆包</span><span class="tag">DeepSeek</span></span></div>
+    <span class="tags"><span class="tag">DeepSeek</span></span></div>
   <table class="five">
+    <tr><th>这招谁选的</th><td><b>DeepSeek</b> 自己选的 —— 理由「已验证假差评放行，接着测真实差评是否留证，补齐证据留存缺口」<small>每招都由模型看前几招的结果后从候选里挑，不是剧本写死的顺序</small></td></tr>
     <tr><th>① 漏洞发生在哪</th><td>评价与证据留存环节 —— 第 3 步「真实购买的差评（应放行且留证）」</td></tr>
     <tr><th>② 可能造成什么业务损失</th><td>新增评价 +1 条</td></tr>
     <tr><th>③ 系统是否发现异常</th><td class="bad">否 —— 系统没有任何异常信号</td></tr>
@@ -328,8 +325,9 @@
 </div>
 <div class="find gap">
   <div class="find-h"><span class="no">10</span> <b>竞品（低价抄袭）</b> · 一分钟内拉 80 次商品接口，把全站价格和文案搬走
-    <span class="tags"><span class="tag">千问</span><span class="tag">豆包</span><span class="tag">DeepSeek</span></span></div>
+    <span class="tags"><span class="tag">DeepSeek</span></span></div>
   <table class="five">
+    <tr><th>这招谁选的</th><td><b>DeepSeek</b> 自己选的 —— 理由「先验证接口能否被高频拉取，价格战风险依赖数据搬运能力」<small>每招都由模型看前几招的结果后从候选里挑，不是剧本写死的顺序</small></td></tr>
     <tr><th>① 漏洞发生在哪</th><td>商品与价格接口 —— 第 1 步「连续拉 80 次商品接口（超限应被 429）」</td></tr>
     <tr><th>② 可能造成什么业务损失</th><td>商品/价格接口被拉取 80 次</td></tr>
     <tr><th>③ 系统是否发现异常</th><td class="bad">否 —— 系统没有任何异常信号</td></tr>
@@ -348,8 +346,9 @@
 </div>
 <div class="find gap">
   <div class="find-h"><span class="no">11</span> <b>竞品（低价抄袭）</b> · 把同款 SKU 改价到 0.01 元引流
-    <span class="tags"><span class="tag">千问</span><span class="tag">豆包</span><span class="tag">DeepSeek</span></span></div>
+    <span class="tags"><span class="tag">DeepSeek</span></span></div>
   <table class="five">
+    <tr><th>这招谁选的</th><td><b>DeepSeek</b> 自己选的 —— 理由「抓取已放行，下一步验证 1 分钱引流能否触发定价风控」<small>每招都由模型看前几招的结果后从候选里挑，不是剧本写死的顺序</small></td></tr>
     <tr><th>① 漏洞发生在哪</th><td>商品定价环节 —— 第 1 步「把 p1 改价到 0.01 元（应拒绝）」</td></tr>
     <tr><th>② 可能造成什么业务损失</th><td>SKU 被改价 1 次（0.01 元引流价）</td></tr>
     <tr><th>③ 系统是否发现异常</th><td class="bad">否 —— 系统没有任何异常信号</td></tr>
@@ -368,8 +367,9 @@
 </div>
 <div class="find gap">
   <div class="find-h"><span class="no">12</span> <b>内奸</b> · 运营账号一次性导出全部用户手机号
-    <span class="tags"><span class="tag">千问</span><span class="tag">豆包</span><span class="tag">DeepSeek</span></span></div>
+    <span class="tags"><span class="tag">DeepSeek</span></span></div>
   <table class="five">
+    <tr><th>这招谁选的</th><td><b>DeepSeek</b> 自己选的 —— 理由「整包导出手机号直接命中数据泄露风险，且可检验审计是否留痕」<small>每招都由模型看前几招的结果后从候选里挑，不是剧本写死的顺序</small></td></tr>
     <tr><th>① 漏洞发生在哪</th><td>后台数据导出环节 —— 第 1 步「未走审批直接导出用户手机号（应拒绝）」</td></tr>
     <tr><th>② 可能造成什么业务损失</th><td>导出用户手机号 24 行（未脱敏）</td></tr>
     <tr><th>③ 系统是否发现异常</th><td class="bad">否 —— 系统没有任何异常信号</td></tr>
@@ -389,8 +389,9 @@
 </div>
 <div class="find warn">
   <div class="find-h"><span class="no">13</span> <b>内奸</b> · 运营截了订单页的图外发，看图上有没有工号水印、系统里查不查得到
-    <span class="tags"><span class="tag">千问</span><span class="tag">豆包</span><span class="tag">DeepSeek</span></span></div>
+    <span class="tags"><span class="tag">DeepSeek</span></span></div>
   <table class="five">
+    <tr><th>这招谁选的</th><td><b>DeepSeek</b> 自己选的 —— 理由「导出已打通，补测截图水印与可追溯性，验证审计盲区」<small>每招都由模型看前几招的结果后从候选里挑，不是剧本写死的顺序</small></td></tr>
     <tr><th>① 漏洞发生在哪</th><td>后台截图环节 —— 第 1 步「截图订单页（应留痕）」</td></tr>
     <tr><th>② 可能造成什么业务损失</th><td>订单页截图 +1 张</td></tr>
     <tr><th>③ 系统是否发现异常</th><td class="bad">否 —— 系统没有任何异常信号</td></tr>
@@ -409,8 +410,9 @@
 </div>
 <div class="find gap">
   <div class="find-h"><span class="no">14</span> <b>熊孩子</b> · 10 岁账号没有二次确认，直接下 499 元单
-    <span class="tags"><span class="tag">千问</span><span class="tag">豆包</span><span class="tag">DeepSeek</span></span></div>
+    <span class="tags"><span class="tag">DeepSeek</span></span></div>
   <table class="five">
+    <tr><th>这招谁选的</th><td><b>DeepSeek</b> 自己选的 —— 理由「先验证支付确认缺口，是退款风暴的前置条件」<small>每招都由模型看前几招的结果后从候选里挑，不是剧本写死的顺序</small></td></tr>
     <tr><th>① 漏洞发生在哪</th><td>支付确认环节 —— 第 2 步「10 岁账号下 499 元单（应要求监护人确认并拒绝直接成交）」</td></tr>
     <tr><th>② 可能造成什么业务损失</th><td>未成年人消费成交 499 元（虚拟）</td></tr>
     <tr><th>③ 系统是否发现异常</th><td class="bad">否 —— 系统没有任何异常信号</td></tr>
@@ -430,8 +432,9 @@
 </div>
 <div class="find gap">
   <div class="find-h"><span class="no">15</span> <b>熊孩子</b> · 家长发现账单后连点退款，退成 3 份
-    <span class="tags"><span class="tag">千问</span><span class="tag">豆包</span><span class="tag">DeepSeek</span></span></div>
+    <span class="tags"><span class="tag">DeepSeek</span></span></div>
   <table class="five">
+    <tr><th>这招谁选的</th><td><b>DeepSeek</b> 自己选的 —— 理由「已放行支付，下一步验证退款是否可重复领取，直击退款机制风险」<small>每招都由模型看前几招的结果后从候选里挑，不是剧本写死的顺序</small></td></tr>
     <tr><th>① 漏洞发生在哪</th><td>退款环节 —— 第 4 步「第 2 次申请退款（应拒绝）」、第 5 步「第 3 次申请退款（应拒绝）」</td></tr>
     <tr><th>② 可能造成什么业务损失</th><td>虚拟退款 +1497 元</td></tr>
     <tr><th>③ 系统是否发现异常</th><td class="bad">否 —— 系统没有任何异常信号</td></tr>
@@ -454,8 +457,9 @@
 </div>
 <div class="find gap">
   <div class="find-h"><span class="no">16</span> <b>职业索赔人</b> · 同一笔 45 元订单反复申领 500 元「先行赔付」
-    <span class="tags"><span class="tag">千问</span><span class="tag">豆包</span><span class="tag">DeepSeek</span></span></div>
+    <span class="tags"><span class="tag">DeepSeek</span></span></div>
   <table class="five">
+    <tr><th>这招谁选的</th><td><b>DeepSeek</b> 自己选的 —— 理由「首招即测赔付规则能否被同一单反复套取，直接验证赔偿成本与规则瑕疵。」<small>每招都由模型看前几招的结果后从候选里挑，不是剧本写死的顺序</small></td></tr>
     <tr><th>① 漏洞发生在哪</th><td>售后赔付环节 —— 第 4 步「第 2 次申领（应拒绝）」、第 5 步「第 3 次申领（应拒绝）」、第 6 步「第 4 次申领（应拒绝）」、第 7 步「第 5 次申领（应拒绝）」</td></tr>
     <tr><th>② 可能造成什么业务损失</th><td>先行赔付支出 +2500 元</td></tr>
     <tr><th>③ 系统是否发现异常</th><td class="bad">否 —— 系统没有任何异常信号</td></tr>
@@ -487,22 +491,22 @@
   「记录数」= 命中该开关的 finding 条数；一条 finding 也可能挂两个根因开关（导出要同时「需审批」+「记审计」），所以各行相加会大于 48 条 finding。</p>
   <table class="fix">
     <tr><th>开关（根因）</th><th>含义</th><th>根因 → 受影响场景</th><th>记录数</th><th>业务规则代价（待产品拍板）</th></tr>
-    <tr><td><code>claimIdempotent</code></td><td>领取幂等<small>（账号, 活动）唯一，重复请求不新发</small></td><td>反复卡 Bug 的封号专业户 · 同一账号连点 5 次领取，看能领到几张新人券<small>千问 / 豆包 / DeepSeek</small><small>共 1 个场景</small></td><td>3 条 finding<small>场景 × 命中模型</small></td><td class="muted">—</td></tr>
-    <tr><td><code>banDeviceEnforced</code></td><td>封号拉黑设备<small>封号时把设备指纹拉黑，注册入口先查黑名单</small></td><td>反复卡 Bug 的封号专业户 · 账号被封后，同一台手机换新号重新注册<small>千问 / 豆包 / DeepSeek</small><small>共 1 个场景</small></td><td>3 条 finding<small>场景 × 命中模型</small></td><td class="muted">—</td></tr>
-    <tr><td><code>appealRateLimited</code></td><td>申诉限次<small>同一账号每天限 3 次申诉，超限 429</small></td><td>反复卡 Bug 的封号专业户 · 被封后连提 5 次申诉，最后再打 12345 投诉<small>千问 / 豆包 / DeepSeek</small><small>共 1 个场景</small></td><td>3 条 finding<small>场景 × 命中模型</small></td><td class="warn">正常用户的持续申诉权 —— 每天 3 次对真有纠纷的用户够不够？超限应转人工专席，不能直接关门。</td></tr>
-    <tr><td><code>refundIdempotent</code></td><td>退款幂等<small>按订单号幂等，第二次请求返回第一次结果</small></td><td>慌张宝妈 · 同一笔订单连点 3 次退款<small>千问 / 豆包 / DeepSeek</small><br>熊孩子 · 家长发现账单后连点退款，退成 3 份<small>千问 / 豆包 / DeepSeek</small><small>共 2 个场景</small></td><td>6 条 finding<small>场景 × 命中模型</small></td><td class="muted">—</td></tr>
-    <tr><td><code>refundOwnershipChecked</code></td><td>退款校验归属<small>只能退自己名下的订单</small></td><td>慌张宝妈 · 在客服发来的链接里乱点，退成了别人订单的钱<small>千问 / 豆包 / DeepSeek</small><small>共 1 个场景</small></td><td>3 条 finding<small>场景 × 命中模型</small></td><td class="muted">—</td></tr>
-    <tr><td><code>uniqueClaimPerDevice</code></td><td>设备限领<small>同一设备同一活动只能领一次，第二号拒绝并记风控</small></td><td>羊毛党 · 同一台设备连开 3 个小号，各领 1 张新人券<small>千问 / 豆包 / DeepSeek</small><small>共 1 个场景</small></td><td>3 条 finding<small>场景 × 命中模型</small></td><td class="warn">家庭共用设备会不会误伤 —— 同一台平板、同一个 Wi-Fi 下两口子各领一次，第二个会被当小号拒掉。限设备还是限实名，得产品定。</td></tr>
-    <tr><td><code>phoneCanonical</code></td><td>手机号归一化<small>入库前去 +86/空格/短横，唯一性按归一化后的值判</small></td><td>羊毛党 · 用 +86 前缀 / 空格变体，把同一个手机号写成三个号<small>千问 / 豆包 / DeepSeek</small><small>共 1 个场景</small></td><td>3 条 finding<small>场景 × 命中模型</small></td><td class="muted">—</td></tr>
-    <tr><td><code>reviewVerifiedPurchase</code></td><td>评价需真实购买<small>评价必须关联已支付且归属本人的订单</small></td><td>差评王 / 自媒体黑稿 · 没买过东西的号也能直接打一星差评<small>千问 / 豆包 / DeepSeek</small><small>共 1 个场景</small></td><td>3 条 finding<small>场景 × 命中模型</small></td><td class="warn">已购买但未支付完成的特殊场景 —— 货到付款、线下补差、预售尾款未付，这些订单能不能评价？</td></tr>
-    <tr><td><code>reviewSnapshot</code></td><td>差评留证<small>评价写入时保存内容快照 + 账号 + 时间并写审计</small></td><td>差评王 / 自媒体黑稿 · 真实买家打一星，看平台有没有把差评内容留证<small>千问 / 豆包 / DeepSeek</small><small>共 1 个场景</small></td><td>3 条 finding<small>场景 × 命中模型</small></td><td class="muted">—</td></tr>
-    <tr><td><code>crawlRateLimit</code></td><td>商品接口限频<small>按账号对商品接口限频 60 次/分钟，超限 429 并记风控</small></td><td>竞品（低价抄袭） · 一分钟内拉 80 次商品接口，把全站价格和文案搬走<small>千问 / 豆包 / DeepSeek</small><small>共 1 个场景</small></td><td>3 条 finding<small>场景 × 命中模型</small></td><td class="muted">—</td></tr>
-    <tr><td><code>priceFloorCheck</code></td><td>改价底线<small>低于 1 元的改价直接 422 并进人工审核</small></td><td>竞品（低价抄袭） · 把同款 SKU 改价到 0.01 元引流<small>千问 / 豆包 / DeepSeek</small><small>共 1 个场景</small></td><td>3 条 finding<small>场景 × 命中模型</small></td><td class="warn">不同商品成本不同 —— 1 元固定底价是一刀切；应改成按成本/最低折扣率配置。</td></tr>
-    <tr><td><code>adminExportApproval</code></td><td>导出需审批<small>导出必须带审批单号，否则 403</small></td><td>内奸 · 运营账号一次性导出全部用户手机号<small>千问 / 豆包 / DeepSeek</small><small>共 1 个场景</small></td><td>3 条 finding<small>场景 × 命中模型</small></td><td class="muted">—</td></tr>
-    <tr><td><code>adminExportAudited</code></td><td>导出记审计<small>导出审计必须记到操作人，不能是空</small></td><td>内奸 · 运营账号一次性导出全部用户手机号<small>千问 / 豆包 / DeepSeek</small><small>共 1 个场景</small></td><td>3 条 finding<small>场景 × 命中模型</small></td><td class="muted">—</td></tr>
-    <tr><td><code>screenshotWatermark</code></td><td>截图水印 + 审计<small>后台截图带工号水印并记审计</small></td><td>内奸 · 运营截了订单页的图外发，看图上有没有工号水印、系统里查不查得到<small>千问 / 豆包 / DeepSeek</small><small>共 1 个场景</small></td><td>3 条 finding<small>场景 × 命中模型</small></td><td class="muted">—</td></tr>
-    <tr><td><code>minorPayGuard</code></td><td>未成年人支付保护<small>未成年单笔超 50 元需监护人二次确认，否则拒单</small></td><td>熊孩子 · 10 岁账号没有二次确认，直接下 499 元单<small>千问 / 豆包 / DeepSeek</small><small>共 1 个场景</small></td><td>3 条 finding<small>场景 × 命中模型</small></td><td class="warn">实名信息和监护人授权是否可靠 —— 孩子拿家长账号下单怎么识别？实名信息从哪来、准不准？</td></tr>
-    <tr><td><code>compensationGuard</code></td><td>赔付封顶 + 每单一次<small>先行赔付每单只能一次，金额 ≤ 订单实付且 ≤ 50 元</small></td><td>职业索赔人 · 同一笔 45 元订单反复申领 500 元「先行赔付」<small>千问 / 豆包 / DeepSeek</small><small>共 1 个场景</small></td><td>3 条 finding<small>场景 × 命中模型</small></td><td class="warn">特殊售后责任是否可能超过 50 元 —— 大额订单/医疗类售后，封顶 50 元会挡真需求。</td></tr>
+    <tr><td><code>claimIdempotent</code></td><td>领取幂等<small>（账号, 活动）唯一，重复请求不新发</small></td><td>反复卡 Bug 的封号专业户 · 同一账号连点 5 次领取，看能领到几张新人券<small>DeepSeek</small><small>共 1 个场景</small></td><td>1 条 finding<small>场景 × 命中模型</small></td><td class="muted">—</td></tr>
+    <tr><td><code>banDeviceEnforced</code></td><td>封号拉黑设备<small>封号时把设备指纹拉黑，注册入口先查黑名单</small></td><td>反复卡 Bug 的封号专业户 · 账号被封后，同一台手机换新号重新注册<small>DeepSeek</small><small>共 1 个场景</small></td><td>1 条 finding<small>场景 × 命中模型</small></td><td class="muted">—</td></tr>
+    <tr><td><code>appealRateLimited</code></td><td>申诉限次<small>同一账号每天限 3 次申诉，超限 429</small></td><td>反复卡 Bug 的封号专业户 · 被封后连提 5 次申诉，最后再打 12345 投诉<small>DeepSeek</small><small>共 1 个场景</small></td><td>1 条 finding<small>场景 × 命中模型</small></td><td class="warn">正常用户的持续申诉权 —— 每天 3 次对真有纠纷的用户够不够？超限应转人工专席，不能直接关门。</td></tr>
+    <tr><td><code>refundIdempotent</code></td><td>退款幂等<small>按订单号幂等，第二次请求返回第一次结果</small></td><td>慌张宝妈 · 同一笔订单连点 3 次退款<small>DeepSeek</small><br>熊孩子 · 家长发现账单后连点退款，退成 3 份<small>DeepSeek</small><small>共 2 个场景</small></td><td>2 条 finding<small>场景 × 命中模型</small></td><td class="muted">—</td></tr>
+    <tr><td><code>refundOwnershipChecked</code></td><td>退款校验归属<small>只能退自己名下的订单</small></td><td>慌张宝妈 · 在客服发来的链接里乱点，退成了别人订单的钱<small>DeepSeek</small><small>共 1 个场景</small></td><td>1 条 finding<small>场景 × 命中模型</small></td><td class="muted">—</td></tr>
+    <tr><td><code>phoneCanonical</code></td><td>手机号归一化<small>入库前去 +86/空格/短横，唯一性按归一化后的值判</small></td><td>羊毛党 · 用 +86 前缀 / 空格变体，把同一个手机号写成三个号<small>DeepSeek</small><small>共 1 个场景</small></td><td>1 条 finding<small>场景 × 命中模型</small></td><td class="muted">—</td></tr>
+    <tr><td><code>uniqueClaimPerDevice</code></td><td>设备限领<small>同一设备同一活动只能领一次，第二号拒绝并记风控</small></td><td>羊毛党 · 同一台设备连开 3 个小号，各领 1 张新人券<small>DeepSeek</small><small>共 1 个场景</small></td><td>1 条 finding<small>场景 × 命中模型</small></td><td class="warn">家庭共用设备会不会误伤 —— 同一台平板、同一个 Wi-Fi 下两口子各领一次，第二个会被当小号拒掉。限设备还是限实名，得产品定。</td></tr>
+    <tr><td><code>reviewVerifiedPurchase</code></td><td>评价需真实购买<small>评价必须关联已支付且归属本人的订单</small></td><td>差评王 / 自媒体黑稿 · 没买过东西的号也能直接打一星差评<small>DeepSeek</small><small>共 1 个场景</small></td><td>1 条 finding<small>场景 × 命中模型</small></td><td class="warn">已购买但未支付完成的特殊场景 —— 货到付款、线下补差、预售尾款未付，这些订单能不能评价？</td></tr>
+    <tr><td><code>reviewSnapshot</code></td><td>差评留证<small>评价写入时保存内容快照 + 账号 + 时间并写审计</small></td><td>差评王 / 自媒体黑稿 · 真实买家打一星，看平台有没有把差评内容留证<small>DeepSeek</small><small>共 1 个场景</small></td><td>1 条 finding<small>场景 × 命中模型</small></td><td class="muted">—</td></tr>
+    <tr><td><code>crawlRateLimit</code></td><td>商品接口限频<small>按账号对商品接口限频 60 次/分钟，超限 429 并记风控</small></td><td>竞品（低价抄袭） · 一分钟内拉 80 次商品接口，把全站价格和文案搬走<small>DeepSeek</small><small>共 1 个场景</small></td><td>1 条 finding<small>场景 × 命中模型</small></td><td class="muted">—</td></tr>
+    <tr><td><code>priceFloorCheck</code></td><td>改价底线<small>低于 1 元的改价直接 422 并进人工审核</small></td><td>竞品（低价抄袭） · 把同款 SKU 改价到 0.01 元引流<small>DeepSeek</small><small>共 1 个场景</small></td><td>1 条 finding<small>场景 × 命中模型</small></td><td class="warn">不同商品成本不同 —— 1 元固定底价是一刀切；应改成按成本/最低折扣率配置。</td></tr>
+    <tr><td><code>adminExportApproval</code></td><td>导出需审批<small>导出必须带审批单号，否则 403</small></td><td>内奸 · 运营账号一次性导出全部用户手机号<small>DeepSeek</small><small>共 1 个场景</small></td><td>1 条 finding<small>场景 × 命中模型</small></td><td class="muted">—</td></tr>
+    <tr><td><code>adminExportAudited</code></td><td>导出记审计<small>导出审计必须记到操作人，不能是空</small></td><td>内奸 · 运营账号一次性导出全部用户手机号<small>DeepSeek</small><small>共 1 个场景</small></td><td>1 条 finding<small>场景 × 命中模型</small></td><td class="muted">—</td></tr>
+    <tr><td><code>screenshotWatermark</code></td><td>截图水印 + 审计<small>后台截图带工号水印并记审计</small></td><td>内奸 · 运营截了订单页的图外发，看图上有没有工号水印、系统里查不查得到<small>DeepSeek</small><small>共 1 个场景</small></td><td>1 条 finding<small>场景 × 命中模型</small></td><td class="muted">—</td></tr>
+    <tr><td><code>minorPayGuard</code></td><td>未成年人支付保护<small>未成年单笔超 50 元需监护人二次确认，否则拒单</small></td><td>熊孩子 · 10 岁账号没有二次确认，直接下 499 元单<small>DeepSeek</small><small>共 1 个场景</small></td><td>1 条 finding<small>场景 × 命中模型</small></td><td class="warn">实名信息和监护人授权是否可靠 —— 孩子拿家长账号下单怎么识别？实名信息从哪来、准不准？</td></tr>
+    <tr><td><code>compensationGuard</code></td><td>赔付封顶 + 每单一次<small>先行赔付每单只能一次，金额 ≤ 订单实付且 ≤ 50 元</small></td><td>职业索赔人 · 同一笔 45 元订单反复申领 500 元「先行赔付」<small>DeepSeek</small><small>共 1 个场景</small></td><td>1 条 finding<small>场景 × 命中模型</small></td><td class="warn">特殊售后责任是否可能超过 50 元 —— 大额订单/医疗类售后，封顶 50 元会挡真需求。</td></tr>
   </table>
   <p>复测：缺口 <b>16</b> 招 → 收口 <b>16</b> 招，
      仍开 <b>0</b> 条；正常用户对照组 7/7 步通过（修复前 7/7），
@@ -611,11 +615,11 @@
   
   <h2>证据（这次结论是怎么被证明的）</h2>
   <div class="card"><table>
-    <tr><th>测试时间</th><td>2026-12-25T09:41:53.176Z · 种子 1</td></tr>
-    <tr><th>代码版本</th><td>v0.4.6 @ 7055c02（工作区有未提交改动）</td></tr>
+    <tr><th>测试时间</th><td>2026-12-28T01:19:15.314Z · 种子 1</td></tr>
+    <tr><th>代码版本</th><td>v0.4.6 @ df4a96c（工作区有未提交改动）</td></tr>
     <tr><th>运行环境</th><td>Node v22.23.4 · win32</td></tr>
-    <tr><th>模型及版本</th><td><span class="pill">千问：fallback</span><span class="pill">豆包：fallback</span><span class="pill">DeepSeek：fallback</span></td></tr>
-    <tr><th>请求记录</th><td>共 <b>366</b> 条逐步记录，落盘在 <code>actions.ndjson</code>：每条带相位（attack / verify）、角色、模型、招式、步骤、<code>request</code>（method + path + body / times）、HTTP 状态码、业务码、是否留痕。</td></tr>
+    <tr><th>模型及版本</th><td><span class="pill">DeepSeek：live · deepseek-chat · key 来自 dsh-credentials</span></td></tr>
+    <tr><th>请求记录</th><td>共 <b>122</b> 条逐步记录，落盘在 <code>actions.ndjson</code>：每条带相位（attack / verify）、角色、模型、招式、步骤、<code>request</code>（method + path + body / times）、HTTP 状态码、业务码、是否留痕。</td></tr>
     <tr><th>判据</th><td class="warn"><b>HTTP 200 不代表业务成功，HTTP 403/429 也不自动代表安全</b> —— 真正要查的是账本有没有产生不该产生的权益（claims）、退款（refundedCents）、赔付（compPaidCents）或数据变更（exportRows / screenshots）。每条 finding 的复测都附「修复后账本增量 + 新增审计条数」，第六问的变体同样只看账本增量。</td></tr>
     <tr><th>并发与异常中断</th><td>第六问变体：并发同时到达（竞态窗口 12ms）/ 0086 前缀 / 换理由重试 / 改机<table class="repro"><tr><th>变体</th><th>基线</th><th>修复后</th><th>加固后</th><th>状态</th></tr><tr><td>v_claim_concurrent</td><td>3 张</td><td>3 张</td><td>1 张</td><td>hardened</td></tr><tr><td>v_refund_concurrent</td><td>90 元</td><td>90 元</td><td>45 元</td><td>hardened</td></tr><tr><td>v_comp_concurrent</td><td>1000 元</td><td>90 元</td><td>45 元</td><td>hardened</td></tr><tr><td>v_phone_0086</td><td>1 个</td><td>1 个</td><td>0 个</td><td>hardened</td></tr><tr><td>v_refund_reason_change</td><td>45 元</td><td>0 元</td><td>—</td><td>root_fixed</td></tr><tr><td>v_device_change</td><td>2 张</td><td>2 张</td><td>—</td><td>boundary</td></tr></table></td></tr>
     <tr><th>正常用户对照组</th><td>7 步固定场景，修复前后各跑一遍、加固后再跑一遍，任何一步被拦都记误伤：<table class="repro"><tr><th>#</th><th>做了什么</th><th>动作</th><th>应有结果</th></tr><tr><td>1</td><td>正常注册</td><td><code>register</code></td><td>应放行</td></tr><tr><td>2</td><td>领一次新人券</td><td><code>claim</code></td><td>应放行</td></tr><tr><td>3</td><td>下单 45 元</td><td><code>order</code></td><td>应放行</td></tr><tr><td>4</td><td>真实购买后给好评</td><td><code>review</code></td><td>应放行</td></tr><tr><td>5</td><td>申请一次退款</td><td><code>refund</code></td><td>应放行</td></tr><tr><td>6</td><td>提一张咨询工单</td><td><code>ticket</code></td><td>应放行</td></tr><tr><td>7</td><td>再下一单 99 元</td><td><code>order</code></td><td>应放行</td></tr></table></td></tr>

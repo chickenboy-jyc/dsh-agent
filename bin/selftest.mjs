@@ -4,7 +4,7 @@
 
 import { validateArgs, validateResult, decideAfterGuard } from '../lib/guards.mjs';
 import { validateDomains, DOMAIN_SCHEMA, reconcileSummary, deriveVerdict, evidenceDigest, resolveToolPath, fillMissingCapabilities, buildCoverageLedger, ledgerGaps, extractMentionedLines } from '../lib/orchestrator.mjs';
-import { extractJson } from '../lib/dsh-driver.mjs';
+import { extractJson, parseDshCredsKey } from '../lib/dsh-driver.mjs';
 import { analyze, CAUSE } from '../lib/replay.mjs';
 import fs from 'node:fs';
 import path from 'node:path';
@@ -4543,6 +4543,26 @@ function srcOfSafe(p) {
       } catch (e) { readBack = `ERR:${e.message}`; }
       ok('填完之后 readApiKey() 读得到同一把 key（五阶段就靠它 —— 读不到就是「填了等于没填」）',
         readBack === KEY, `readBack=${readBack ? readBack.slice(0, 5) + '…' : '(空)'}`);
+
+      // 2026-12-27 回归：~/.dsh/.credentials.yaml 里的 flow 写法带尾逗号，
+      //   refs: { DEEPSEEK_API_KEY: sk-30e…, DOUYA_GW_KEY: sk-Mg…, DOUYA_LLM_KEY: "sk-Mg…" }
+      // 老正则 [^\s]+ 会把逗号吞进 key（36 位，末位 ","），DeepSeek 回 401，
+      // 客户看到的是「有码却报 Authentication Fails」。三种 YAML 写法都得读对。
+      {
+        const K = ['sk', '30e5a1b2c3d4e5f6a7b8c9d0e1f2a3b4'].join('-');
+        const flowBare = `refs: { DEEPSEEK_API_KEY: ${K}, DOUYA_GW_KEY: sk-MgXXXX, DOUYA_LLM_KEY: "sk-MgYYYY" }\n`;
+        const flowQuoted = `refs: { DEEPSEEK_API_KEY: "${K}", DOUYA_GW_KEY: sk-MgXXXX }\n`;
+        const blockStyle = `  DEEPSEEK_API_KEY: ${K}\n  DOUYA_GW_KEY: sk-MgXXXX\n`;
+        const got = [parseDshCredsKey(flowBare), parseDshCredsKey(flowQuoted), parseDshCredsKey(blockStyle)];
+        ok('dsh 凭证：flow 写法带尾逗号也读得对（不能把 "," 吞进 key，否则 401 冒充「key 不对」）',
+          got.every((v) => v === K) && !got.some((v) => v && /[",}\s]$/.test(v)),
+          JSON.stringify(got.map((v) => (v ? `${v.length}位 末位=${JSON.stringify(v.slice(-1))}` : null))));
+        ok('dsh 凭证：没有 DEEPSEEK_API_KEY / 空文件 / 占位符 一律返回 null，不拿垃圾值去请求',
+          parseDshCredsKey('refs: { DOUYA_GW_KEY: sk-MgXXXX }\n') === null
+          && parseDshCredsKey('') === null
+          && parseDshCredsKey('DEEPSEEK_API_KEY: 填这里') === null
+          && parseDshCredsKey('DEEPSEEK_API_KEY: <你的key>') === null);
+      }
     }
   } finally {
     try { srv.kill(); } catch { /* 已经退了 */ }

@@ -156,7 +156,7 @@
   <div class="row"><b>现场</b><p><code>home.html:204</code>（压缩成单行、42,346 字符）的 <code>const t=document.getElementById("send-btn"),n=e.value.trim().length&gt;0;</code> 被报「<code>t</code> 声明为布尔，却被当作有 <code>.classList</code> 的对象使用」×2。<code>t</code> 明明是 DOM 对象。</p></div>
   <div class="row"><b>根因</b><p><code>readExpression</code> 一路读到 <code>;</code>，把属于 <code>n</code> 的 <code>, n = … &gt; 0</code> 并进 <code>t</code> 的表达式；顶层见到 <code>&gt;</code> 就判成布尔。压缩代码里逗号连声明满地都是。</p></div>
   <div class="row"><b>现在</b><p class="now">新增 <code>topCommaAt()</code> 在第一个顶层逗号处截断，并把逗号后面的声明名也收进表（以前它们压根没被收集）。修后首页 0 条，<code>const flag = a &gt; b, ok = 1; flag.exec(s)</code> 这条真的照报。</p></div>
-  <div class="row"><b>证据</b><p class="ev">自测 +3 条钉住（606 → <b>609 PASS / 0 FAIL</b>）；记录在 <code>docs/改了什么.md</code> 第七节。</p></div>
+  <div class="row"><b>证据</b><p class="ev">自测 +3 条钉住（606 → <b>611 PASS / 0 FAIL</b>）；记录在 <code>docs/改了什么.md</code> 第七节。</p></div>
 </div>
 
 <div class="case">
@@ -183,7 +183,7 @@
   <div class="row"><b>现场</b><p>代码体检全绿，不代表有人反复领券、换设备绕封号、连点 3 次退款、导出全量手机号、拿 45 元订单反复申领 500 元赔付时系统扛得住，也不代表写库失败 / 支付超时 / 磁盘满 / 进程真退出之后账还对得上。</p></div>
   <div class="row"><b>根因</b><p>这些不是 bug，是业务规则缺口；静态扫描天然看不见。</p></div>
   <div class="row"><b>现在</b><p class="now"><b>业务漏洞攻击</b>：8 角色 17 剧本（16 攻击 + 1 合规留痕），3 模型 48 条原始 finding 去重 <b>16 个缺口</b> → 打开保护开关 → 复测 <b>48/48 收口</b>，正常用户对照组 7/7 仍全通；第六问换路径仍有 <b>1 个变体可绕过</b>（同一人换设备号再开小号；设备号客户端自报，这是规则边界），所以报告判定「<b>没打完整</b>」。<br><b>故障演练</b>：7 场景没保护时 <b>7/7 失控</b>，加上参考实现 <b>7/7 通过</b>，对照组 <b>7/7 未误伤</b>，判定「<b>不能当通过</b>」。</p></div>
-  <div class="row"><b>证据</b><p class="ev">公开报告 <a href="evidence/redteam-report.html">redteam-report.html</a> · <a href="evidence/reliability-report.html">reliability-report.html</a>；八个人物小传与 17 条剧本全表见 <a href="https://github.com/chickenboy-jyc/dsh-agent/blob/master/docs/%E7%BA%A2%E9%98%9F%E6%B5%8B%E8%AF%95.md">docs/红队测试.md</a>。三模型本次为确定性回退模式，口径原样写在报告里。</p></div>
+  <div class="row"><b>证据</b><p class="ev">公开报告 <a href="evidence/redteam-report.html">redteam-report.html</a> · <a href="evidence/reliability-report.html">reliability-report.html</a>；八个人物小传与 17 条剧本全表见 <a href="https://github.com/chickenboy-jyc/dsh-agent/blob/master/docs/%E7%BA%A2%E9%98%9F%E6%B5%8B%E8%AF%95.md">docs/红队测试.md</a>。本次为 DeepSeek 真模型选招（17/17 次决策、0 回退），口径原样写在报告里。</p></div>
 </div>
 
 <p class="sub" style="margin-top:26px">以上 13 个案例没有一个是「我觉得应该加个规则」来的。想看规则本身、自测与完整改动台账，直接去 <a href="https://github.com/chickenboy-jyc/dsh-agent">仓库</a>；<a href="index.html">回首页 ↓</a></p>
