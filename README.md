@@ -11,6 +11,12 @@
 
 > **谁做的 / 个人贡献（Solo Developer）**：独立完成产品设计、检测规则、扫描引擎、Agent 工作流、MCP 接口、测试体系及迭代。没有团队分工；工程改动借助 AI 编程工具完成，并用自测（`node bin/selftest.mjs`，611 条）与真靶子实测逐条验证。
 
+**演示（2026-12-29 本机实录，18 秒）**：输入目录 → 第 0 步画像 → ① 代码体检 → 13 盏灯 → 判定「不能当通过」。
+
+![希孚之翼演示：输入目录 → 第 0 步画像 → 13 盏灯 → 判定不能当通过](docs/demo/dsh-agent-demo.gif)
+
+[▶ 看 MP4（1280×800，带判定句的那一屏）](docs/demo/dsh-agent-demo.mp4)
+
 **它解决过什么（不是加过什么功能）**：[13 个真实案例，逐条给「现场 → 根因 → 现在 → 证据」](https://chickenboy-jyc.github.io/dsh-agent/cases.html)（仓库内 [`docs/cases.html`](docs/cases.html)）。先挑 6 个：
 
 | 不这样做，客户 / 用户会看到什么 | 根因 | 现在怎么解决 |
